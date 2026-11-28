@@ -63,9 +63,12 @@ const seedMode = localSeedMode(Astro.request, env);
   @media (max-width: 760px) {
     .posts-workspace { padding: 1.5rem 1rem; }
     .posts-new-action { padding-inline: 0.6rem; white-space: nowrap; }
-    .post-row-link { grid-template-columns: 64px minmax(0, 1fr); gap: 0.9rem; }
-    .post-row-image, .post-row-image-missing { width: 64px; height: 64px; }
-    .post-row-meta { grid-column: 2; justify-content: flex-start; }
+    .post-row-link { grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 0.75rem; row-gap: 0.2rem; padding: 0.65rem 0.25rem; }
+    .post-row-image, .post-row-image-missing { grid-row: 1 / span 2; width: 52px; height: 52px; }
+    .post-row-title { line-height: 1.25; }
+    .post-row-meta { grid-column: 2; grid-row: 2; justify-content: flex-start; gap: 0.6rem; line-height: 1.2; }
+    .post-skeleton { gap: 0.75rem; padding: 0.65rem 0.25rem; }
+    .post-skeleton > span { width: 52px; height: 52px; }
     .post-row-arrow { display: none; }
   }
 </style>
