@@ -2,6 +2,8 @@
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { canPublish } from "../writing/policy";
 import { env } from "cloudflare:workers";
+import { localSeedMode } from "../writing/auth";
+const seedMode = localSeedMode(Astro.request, env);
 ---
 <BaseLayout title="Admin · Nicholas Romero" description="Manage posts">
   <section class="w-full max-w-4xl py-6" aria-labelledby="admin-heading">
@@ -9,15 +11,15 @@ import { env } from "cloudflare:workers";
       <h1 id="admin-heading" class="text-xl font-semibold">Posts</h1>
       <nav aria-label="Post actions" class="flex gap-4 text-slate-500 dark:text-white">
         <a href="/admin/posts/new" data-new-document="posts">New post</a>
-        <a href="/api/auth/signout">Sign out</a>
+        {!seedMode && <a href="/api/auth/signout">Sign out</a>}
       </nav>
     </header>
-    {!canPublish(Astro.url.hostname) && <p role="alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
+    {!canPublish(Astro.url.hostname) && !seedMode && <p role="alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
     {!env.SERVICE_TOKEN && <p role="alert">Writing is awaiting its repository connection. Configure SERVICE_TOKEN with access to this website repository to save and publish.</p>}
-    {canPublish(Astro.url.hostname) && <section data-collection="posts" aria-label="Editable posts">
+    {(canPublish(Astro.url.hostname) || seedMode) && <section data-collection="posts" aria-label="Editable posts">
       <div class="listing-controls">
       <label>Search <input type="search" data-search placeholder="Title, tags, or text" /></label>
-      <button type="button" data-refresh>Refresh from GitHub</button>
+      <button type="button" data-refresh hidden={seedMode}>Refresh from GitHub</button>
     </div>
     <p data-cache-status class="listing-cache-status"></p>
     <p role="status">Loading documents…</p>

@@ -22,9 +22,10 @@ wrangler d1 export WRITING_CACHE --remote --skip-confirmation --output /path/to/
 wrangler d1 execute WRITING_CACHE --local --file /path/to/private-cache.sql
 ```
 
-Set `LOCAL_SEED_MODE=true` and `SERVICE_TOKEN=local-seed-placeholder` in the
-ignored `code/web/.dev.vars`. On `localhost`, `bun run dev` then opens the admin
-editor without Google sign-in. Document API writes are blocked, and the editor
+Set `LOCAL_SEED_MODE=true`, a random `LOCAL_SEED_PASSWORD`, and
+`SERVICE_TOKEN=local-seed-placeholder` in the ignored `code/web/.dev.vars`.
+`bun run dev` then opens the admin editor with HTTP Basic authentication
+(username `seed`) on local and network addresses. Document API writes are blocked, and the editor
 disables saving and publishing. The snapshot stays in that worktree's
 `code/web/.wrangler/state`.
 

@@ -20,9 +20,9 @@ const seedMode = localSeedMode(Astro.request, env);
   <div class="w-full">
     {!env.SERVICE_TOKEN && <p role="alert">Writing is awaiting its repository connection (SERVICE_TOKEN). Saving and publishing are unavailable.</p>}
     {seedMode && <p role="status" class="seed-notice">Local production data snapshot. Saving and publishing are disabled.</p>}
-    {!canPublish(Astro.url.hostname) && <p role="alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
+    {!canPublish(Astro.url.hostname) && !seedMode && <p role="alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
     <EditorShell collection={collection} seedMode={seedMode} />
-    {canPublish(Astro.url.hostname) && <div id="writing" data-document-id={documentId} data-collection={collection}></div>}
+    {(canPublish(Astro.url.hostname) || seedMode) && <div id="writing" data-document-id={documentId} data-collection={collection}></div>}
     <script>
     import { localDrafts } from "@quiescent/editor/local-drafts";
     import { mountDocumentApp } from "@quiescent/editor/writing";
