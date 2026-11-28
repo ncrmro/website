@@ -8,17 +8,10 @@ import { localSeedMode } from "../writing/auth";
 const seedMode = localSeedMode(Astro.request, env);
 ---
 <AdminLayout title="Posts · Nicholas Romero" description="Manage posts">
-  <section class="posts-workspace" aria-labelledby="admin-heading">
-    <header class="posts-heading">
-      <div class="posts-heading-copy">
-        <h1 id="admin-heading">Your posts</h1>
-        <p>Draft, revise, and publish in one place.</p>
-      </div>
-      <a href="/admin/posts/new" data-new-document="posts" class:list={[buttonVariants({ size: "lg" }), "posts-new-action"]}>＋ New post</a>
-    </header>
+  <section class="posts-workspace" aria-label="Posts">
     {!canPublish(Astro.url.hostname) && !seedMode && <p role="alert" class="posts-alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
     {!env.SERVICE_TOKEN && <p role="alert" class="posts-alert">Writing is awaiting its repository connection. Configure SERVICE_TOKEN to save and publish.</p>}
-    {(canPublish(Astro.url.hostname) || seedMode) && <section data-collection="posts" data-seed-mode={seedMode} aria-label="Posts library">
+    {(canPublish(Astro.url.hostname) || seedMode) ? <section data-collection="posts" data-seed-mode={seedMode} aria-label="Posts library">
       <div class="posts-toolbar">
         <label class="posts-search">
           <span class="sr-only">Search posts</span>
@@ -26,6 +19,7 @@ const seedMode = localSeedMode(Astro.request, env);
           <Input type="search" data-search placeholder="Search titles, tags, or text" autoComplete="off" />
         </label>
         <Button type="button" variant="outline" data-refresh hidden={seedMode}>Refresh</Button>
+        <a href="/admin/posts/new" data-new-document="posts" class:list={[buttonVariants({ size: "lg" }), "posts-new-action"]}>＋ New post</a>
       </div>
       <div class="posts-list-summary">
         <p role="status">Loading posts…</p>
@@ -34,7 +28,7 @@ const seedMode = localSeedMode(Astro.request, env);
       <ul class="admin-post-list">
         {Array.from({ length: 3 }, () => <li class="post-skeleton" aria-hidden="true"><span></span><div><i></i><i></i></div></li>)}
       </ul>
-    </section>}
+    </section> : <div class="posts-toolbar"><a href="/admin/posts/new" data-new-document="posts" class:list={[buttonVariants({ size: "lg" }), "posts-new-action"]}>＋ New post</a></div>}
   </section>
   <script>
     import { mountDocumentList } from "../writing/document-list";
@@ -46,13 +40,10 @@ const seedMode = localSeedMode(Astro.request, env);
 
 <style is:global>
   .posts-workspace { max-width: 1160px; margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem); }
-  .posts-heading { display: flex; align-items: end; justify-content: space-between; gap: 1.5rem; padding-bottom: 2.5rem; }
-  .posts-heading-copy h1 { margin: 0.8rem 0 0.45rem; font-size: clamp(2.1rem, 4vw, 3.3rem); font-weight: 630; letter-spacing: -0.055em; line-height: 1.05; }
-  .posts-heading-copy p { color: var(--muted-foreground); font-size: 0.95rem; }
-  .posts-new-action { text-decoration: none; }
+  .posts-new-action { flex: none; margin-left: auto; text-decoration: none; }
   .posts-alert { padding: 0.8rem 1rem; margin-bottom: 1rem; border: 1px solid var(--border); border-radius: 0.7rem; color: var(--destructive); }
   .posts-toolbar { display: flex; align-items: center; gap: 0.75rem; padding-bottom: 1rem; }
-  .posts-search { position: relative; display: block; width: min(100%, 430px); }
+  .posts-search { position: relative; display: block; flex: 1; min-width: 0; max-width: 430px; }
   .posts-search input { padding-left: 2.3rem; background: var(--background); }
   .search-icon { position: absolute; top: 50%; left: 0.75rem; transform: translateY(-55%); font-size: 1.25rem; color: var(--muted-foreground); pointer-events: none; }
   .posts-list-summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 0.8rem; }
@@ -76,8 +67,6 @@ const seedMode = localSeedMode(Astro.request, env);
   .post-row-arrow { font-size: 1.1rem; }
   @media (max-width: 760px) {
     .posts-workspace { padding: 1.5rem 1rem; }
-    .posts-heading { align-items: start; padding-bottom: 2rem; }
-    .posts-heading-copy p { max-width: 18rem; }
     .posts-new-action { padding-inline: 0.6rem; white-space: nowrap; }
     .post-row-link { grid-template-columns: 64px minmax(0, 1fr); gap: 0.9rem; }
     .post-row-image, .post-row-image-missing { width: 64px; height: 64px; }
