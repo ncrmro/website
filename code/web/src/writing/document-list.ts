@@ -1,4 +1,4 @@
-import { cacheLabel, fetchListing, matchesSearch } from "./listing-view";
+import { fetchListing, matchesSearch } from "./listing-view";
 import { documentEditPath } from "./navigation";
 import { localDrafts } from "@quiescent/editor/local-drafts";
 import type { DocumentDraft } from "@quiescent/server/contracts";
@@ -67,7 +67,6 @@ export async function mountDocumentList(section: HTMLElement) {
   const api = `/api/documents/${collection}`;
   const list = section.querySelector("ul")!;
   const status = section.querySelector<HTMLElement>("[role=status]")!;
-  const freshness = section.querySelector<HTMLElement>("[data-cache-status]")!;
   const search = section.querySelector<HTMLInputElement>("[data-search]")!;
   const refresh = section.querySelector<HTMLButtonElement>("[data-refresh]")!;
   let documents = new Map(localDrafts(api).list().map(draft => [draft.document.id, draft]));
@@ -81,7 +80,7 @@ export async function mountDocumentList(section: HTMLElement) {
       empty.textContent = search.value ? "No posts match your search." : "No posts yet.";
       list.replaceChildren(empty);
     }
-    status.textContent = search.value ? `${visible.length} of ${documents.size} posts` : `${documents.size} posts · Newest first`;
+    status.textContent = search.value ? `${visible.length} matching posts` : "";
   };
   search.addEventListener("input", render);
   render();
@@ -92,12 +91,13 @@ export async function mountDocumentList(section: HTMLElement) {
       const saved = await fetchListing(api, force);
       documents = new Map(localDrafts(api).list().map(draft => [draft.document.id, draft]));
       for (const draft of saved.documents) documents.set(draft.document.id, draft);
-      freshness.textContent = cacheLabel(saved.cache);
       render();
       if (saved.cache.refreshing && polls++ < 3)
         setTimeout(() => { if (section.isConnected) void load(); }, 2000);
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : "Could not load documents.";
+      status.classList.remove("sr-only");
+      status.classList.add("posts-alert");
       if (documents.size === 0) {
         const failure = document.createElement("li");
         failure.className = "post-empty";

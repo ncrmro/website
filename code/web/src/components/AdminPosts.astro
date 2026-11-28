@@ -21,10 +21,7 @@ const seedMode = localSeedMode(Astro.request, env);
         <Button type="button" variant="outline" data-refresh hidden={seedMode}>Refresh</Button>
         <a href="/admin/posts/new" data-new-document="posts" class:list={[buttonVariants({ size: "lg" }), "posts-new-action"]}>＋ New post</a>
       </div>
-      <div class="posts-list-summary">
-        <p role="status">Loading posts…</p>
-        <p data-cache-status></p>
-      </div>
+      <p role="status" class="sr-only">Loading posts…</p>
       <ul class="admin-post-list">
         {Array.from({ length: 3 }, () => <li class="post-skeleton" aria-hidden="true"><span></span><div><i></i><i></i></div></li>)}
       </ul>
@@ -46,8 +43,6 @@ const seedMode = localSeedMode(Astro.request, env);
   .posts-search { position: relative; display: block; flex: 1; min-width: 0; max-width: 430px; }
   .posts-search input { padding-left: 2.3rem; background: var(--background); }
   .search-icon { position: absolute; top: 50%; left: 0.75rem; transform: translateY(-55%); font-size: 1.25rem; color: var(--muted-foreground); pointer-events: none; }
-  .posts-list-summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 0.8rem; }
-  .posts-list-summary p { margin: 0; }
   .admin-post-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
   .admin-post-list li { border-bottom: 1px solid var(--border); }
   .post-skeleton { display: flex; align-items: center; gap: 1.25rem; padding: 1.15rem 0.35rem; }
