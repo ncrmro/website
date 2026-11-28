@@ -1,4 +1,4 @@
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   body.writing-page {
     .editor-header {
       transform: translateY(var(--viewport-top, 0px));
@@ -45,7 +45,7 @@
         grid-column: 1;
         grid-row: 1;
       }
-      [data-save-status] {
+      .editor-status-area {
         grid-column: 2;
         grid-row: 1;
       }

@@ -11,8 +11,10 @@ const label = "Post";
 <section id="editor-shell" aria-label="Document editor">
   <header class="editor-header">
     <a data-document-control href="/admin/posts" aria-label="Back to posts" class:list={[buttonVariants({ variant: "ghost", size: "sm" }), "editor-back"]}>‹ Posts</a>
-    <div data-save-status></div>
-    <button data-slot="button" type="button" class:list={[buttonVariants({ variant: "outline", size: "sm" }), "desktop-details-action"]} data-open="post-details">Details</button>
+    <div class="editor-status-area"><div data-save-status></div><div data-result-slot></div></div>
+    <button data-slot="button" type="button" class:list={[buttonVariants({ variant: "outline", size: "sm" }), "mobile-details-action"]} data-open="post-details">Details</button>
+    <button data-slot="button" type="button" class:list={[buttonVariants({ variant: "outline", size: "sm" }), "desktop-preview-action"]} data-show-preview>Preview</button>
+    <div data-desktop-save-slot hidden={seedMode}></div>
     <button data-slot="button" type="button" class={buttonVariants({ size: "sm" })} data-primary data-document-control data-seed-disabled={seedMode} disabled>Save</button>
     <button data-slot="button"
       type="button"
@@ -27,10 +29,26 @@ const label = "Post";
     <div data-formatting-slot></div>
     <p data-editor-notice aria-hidden="true" hidden></p>
   </header>
-  <div data-editor-content>
-    <div data-title-slot></div>
-    <div data-body-slot class="prose max-w-none"></div>
-    <div data-result-slot></div>
+  <div data-editor-content class="editor-workspace">
+    <div class="editor-canvas">
+      <div class="editor-canvas-inner">
+        <div data-desktop-formatting-slot></div>
+        <div class="editor-cover-block">
+          <div data-desktop-cover-slot></div>
+          <p class="image-save-hint">Save this draft before uploading images.</p>
+        </div>
+        <div data-title-slot></div>
+        <div data-body-slot class="prose max-w-none"></div>
+      </div>
+    </div>
+    <aside class="editor-inspector" aria-labelledby="inspector-heading">
+      <div class="inspector-heading">
+        <h2 id="inspector-heading">Post settings</h2>
+        <p>How this post appears on your site.</p>
+      </div>
+      <div data-inspector-details-slot></div>
+      <div data-inspector-delete-slot></div>
+    </aside>
   </div>
   <dialog id="post-details" class="editor-sheet" aria-labelledby="details-heading">
     <div class="sheet-heading">

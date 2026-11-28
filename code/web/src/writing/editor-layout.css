@@ -81,7 +81,7 @@ body.writing-page {
   }
   .editor-header {
     position: sticky;
-    top: 0;
+    top: 68px;
     z-index: 5;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto auto;
@@ -96,9 +96,7 @@ body.writing-page {
   [data-formatting-slot] {
     display: contents;
   }
-  .desktop-details-action {
-    display: none;
-  }
+  .desktop-preview-action { display: none; }
   .finish-writing {
     display: none;
   }
@@ -113,6 +111,8 @@ body.writing-page {
     min-width: 0;
     text-align: center;
   }
+  .editor-status-area { min-width: 0; }
+  .editor-header [data-desktop-save-slot]:empty { display: none; }
   [role="status"] {
     margin: 0;
     font-size: 0.75rem;
@@ -136,6 +136,12 @@ body.writing-page {
     margin: auto;
     padding: 1rem 1rem 7rem;
   }
+  .editor-canvas, .editor-canvas-inner { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .editor-inspector { display: none; }
+  .editor-cover-block { display: none; }
+  .inspector-advanced { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+  .inspector-advanced summary { color: var(--muted-foreground); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+  .inspector-advanced[open] summary { margin-bottom: 1.25rem; }
 
   [data-body-slot],
   [data-body-slot] > [data-editor] {
@@ -301,35 +307,77 @@ body.writing-page {
   .preview-sheet {
     width: min(100%, 760px);
   }
-  @media (min-width: 701px) {
+  @media (min-width: 761px) {
     .editor-header {
-      grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+      display: flex;
       gap: 0.75rem;
-      padding: 0.75rem max(1.5rem, calc((100% - 1100px) / 2));
+      padding: 0.75rem clamp(1.5rem, 3vw, 3rem);
       min-height: 0;
     }
-    .desktop-details-action {
-      display: inline-block;
-    }
+    .mobile-details-action { display: none; }
+    .desktop-preview-action { display: inline-flex; }
+    .editor-header [data-open="editor-menu"] { display: none; }
+    .editor-header [data-desktop-save-slot] button { min-height: 28px; padding: 0.25rem 0.7rem; border-radius: 0.5rem; background: var(--background); font-size: 0.8rem; }
+    #writing:not([data-persisted="true"]) [data-desktop-save-slot],
+    #writing[data-published="true"] [data-desktop-save-slot] { display: none; }
     [data-editor-content] {
-      max-width: 900px;
-      padding: 3rem 2rem 5rem;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) clamp(290px, 25vw, 350px);
+      align-items: stretch;
+      max-width: none;
+      min-height: calc(100dvh - 132px);
+      margin: 0;
+      padding: 0;
     }
+    .editor-canvas { padding: clamp(2.5rem, 5vw, 5rem) clamp(2rem, 5vw, 5rem) 7rem; }
+    .editor-canvas-inner { width: min(100%, 760px); margin: 0 auto; }
+    [data-desktop-formatting-slot] { padding-bottom: 1.5rem; margin-bottom: 2.5rem; border-bottom: 1px solid var(--border); }
+    .editor-cover-block { display: block; padding: 0.8rem 1rem; margin-bottom: 2rem; border: 1px dashed var(--border); border-radius: 0.65rem; background: var(--card); }
+    .editor-cover-block [data-header-tools] button { margin: 0; min-height: 32px; padding: 0.25rem 0.55rem; font-size: 0.8rem; }
+    .editor-cover-block [data-header-preview] { max-height: 240px; }
+    .editor-cover-block .image-save-hint { margin: 0.6rem 0 0; font-size: 0.75rem; }
+    .editor-inspector {
+      display: block;
+      position: sticky;
+      top: calc(68px + var(--editor-header-height, 112px));
+      align-self: start;
+      height: calc(100dvh - 68px - var(--editor-header-height, 112px));
+      overflow-y: auto;
+      padding: 2rem clamp(1.25rem, 2vw, 2rem) 4rem;
+      border-left: 1px solid var(--border);
+      background: var(--card);
+    }
+    .inspector-heading { padding-bottom: 1.5rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
+    .inspector-heading h2 { margin: 0; font-size: 0.95rem; font-weight: 650; }
+    .inspector-heading p { margin: 0.35rem 0 0; color: var(--muted-foreground); font-size: 0.78rem; line-height: 1.5; }
+    .editor-inspector [data-metadata-field] { margin-bottom: 1.5rem; }
+    .editor-inspector [data-metadata-field] label { display: grid; gap: 0.5rem; color: var(--foreground); font-size: 0.78rem; font-weight: 600; }
+    .editor-inspector :is(input:not([type="checkbox"]), textarea, select) {
+      width: 100%; padding: 0.6rem 0.7rem; border: 1px solid var(--border); border-radius: 0.5rem;
+      background: var(--background); color: var(--foreground); font-size: 0.85rem; font-weight: 400;
+    }
+    .editor-inspector input[type="checkbox"] { display: inline-block; width: auto; margin-right: 0.5rem; }
+    [data-inspector-delete-slot] { padding-top: 1.5rem; margin-top: 2rem; border-top: 1px solid var(--border); }
+    [data-inspector-delete-slot] button { width: 100%; text-align: left; font-size: 0.8rem; }
+    .editor-status-area { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; margin-left: auto; }
+    .editor-header [data-save-status] { text-align: right; }
+    .editor-header [data-save-status] [role="status"] { font-size: 0.8rem; }
+    .editor-header [data-result-slot] { white-space: nowrap; font-size: 0.8rem; }
+    .editor-header [data-result-slot] button { min-height: 28px; margin-left: 0; padding: 0.25rem 0.6rem; }
+    .editor-header [data-formatting-slot] { display: none; }
+    [data-desktop-formatting-slot] .writing-toolbar > button { min-height: 34px; min-width: 34px; padding: 0.35rem 0.55rem; font-size: 0.8rem; }
     [data-title] {
-      font-size: 2.5rem;
-      line-height: 1.15;
-      padding-bottom: 1rem;
+      font-size: clamp(2.6rem, 4vw, 3.5rem);
+      line-height: 1.12;
+      padding-bottom: 1.2rem;
     }
     .writing-toolbar {
       position: static;
-      grid-column: 1 / -1;
-      grid-row: 2;
       transform: none;
       width: 100%;
       justify-content: flex-start;
-      padding: 0.5rem 0 0;
+      padding: 0;
       border: 0;
-      border-top: 1px solid var(--border);
       border-radius: 0;
       background: transparent;
     }
@@ -337,6 +385,8 @@ body.writing-page {
       flex: 0 0 auto;
       min-width: 44px;
     }
+    .formatting-options { inset: auto auto auto 4rem; }
+    .formatting-options:popover-open { top: min(40dvh, 320px); }
     .editor-sheet {
       inset: 0;
       width: min(640px, calc(100vw - 3rem));
@@ -351,7 +401,7 @@ body.writing-page {
     }
   }
 }
-html:has(.editor-sheet[open]) {
+html:has(.editor-sheet:modal) {
   overflow: hidden;
 }
 
