@@ -26,7 +26,7 @@ export function editorLayout(root: HTMLElement, host: EditorHost) {
   title.setAttribute("aria-label", "Title");
   title.closest("label")?.classList.add("title-field");
   const primary = find<HTMLButtonElement>("[data-primary]");
-  primary.disabled = false;
+  primary.disabled = primary.dataset.seedDisabled === "true";
   const dialogs = Array.from(root.querySelectorAll("dialog"));
   function closeSheets() {
     for (const dialog of dialogs) dialog.close();
@@ -112,7 +112,7 @@ export function editorStatus(root: HTMLElement, state: EditorState) {
     status.title = message;
   }
   const primary = root.querySelector<HTMLButtonElement>("[data-primary]");
-  if (primary) primary.disabled = state.busy;
+  if (primary) primary.disabled = state.busy || primary.dataset.seedDisabled === "true";
   if (state.publicationConfirmed) {
     root.dataset.published = "true";
     if (primary) primary.hidden = true;

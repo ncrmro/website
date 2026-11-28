@@ -84,7 +84,7 @@ body.writing-page {
     top: 0;
     z-index: 5;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
     align-items: center;
     gap: 0.5rem;
     min-height: 64px;
@@ -95,6 +95,9 @@ body.writing-page {
   }
   [data-formatting-slot] {
     display: contents;
+  }
+  .desktop-details-action {
+    display: none;
   }
   .finish-writing {
     display: none;
@@ -208,29 +211,6 @@ body.writing-page {
   .writing-toolbar [data-command="italic"] {
     font-style: italic;
   }
-  [data-dictation-interim] {
-    display: none;
-  }
-  #writing[data-dictation-used]:not([data-published="true"]) [data-dictation-interim]:not(:empty),
-  #writing[data-dictation-active]:not([data-published="true"]) [data-dictation-interim] {
-    display: block;
-    grid-column: 1 / -1;
-    grid-row: 2;
-    padding: 0.5rem 0;
-    height: 3.5rem;
-    overflow-y: auto;
-    overflow-wrap: anywhere;
-    color: var(--muted);
-    font-size: 0.875rem;
-  }
-  .editor-header:has([data-dictation-interim]) {
-    height: auto;
-  }
-  .writing-toolbar [data-command="dictate"] {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .formatting-options {
     inset: auto 1rem calc(var(--keyboard-inset, 0px) + 76px) auto;
     margin: 0;
@@ -315,7 +295,7 @@ body.writing-page {
   [data-result-slot] button {
     margin-left: 1rem;
   }
-  #writing[data-published="true"] :is(.writing-toolbar, [data-review], [data-save-slot], [data-dictation-interim]) {
+  #writing[data-published="true"] :is(.writing-toolbar, [data-review], [data-save-slot]) {
     display: none;
   }
   .preview-sheet {
@@ -323,18 +303,51 @@ body.writing-page {
   }
   @media (min-width: 701px) {
     .editor-header {
-      padding-inline: max(1rem, calc((100% - 900px) / 2));
+      grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+      gap: 0.75rem;
+      padding: 0.75rem max(1.5rem, calc((100% - 1100px) / 2));
+      min-height: 0;
+    }
+    .desktop-details-action {
+      display: inline-block;
+    }
+    [data-editor-content] {
+      max-width: 900px;
+      padding: 3rem 2rem 5rem;
+    }
+    [data-title] {
+      font-size: 2.5rem;
+      line-height: 1.15;
+      padding-bottom: 1rem;
     }
     .writing-toolbar {
-      left: 50%;
-      right: auto;
-      transform: translateX(-50%);
-      width: 480px;
-      border: 1px solid var(--border);
-      border-radius: 12px 12px 0 0;
+      position: static;
+      grid-column: 1 / -1;
+      grid-row: 2;
+      transform: none;
+      width: 100%;
+      justify-content: flex-start;
+      padding: 0.5rem 0 0;
+      border: 0;
+      border-top: 1px solid var(--border);
+      border-radius: 0;
+      background: transparent;
     }
-    .writing-toolbar [data-command="dictate"] {
-      flex-basis: 9rem;
+    .writing-toolbar > button {
+      flex: 0 0 auto;
+      min-width: 44px;
+    }
+    .editor-sheet {
+      inset: 0;
+      width: min(640px, calc(100vw - 3rem));
+      max-height: min(80dvh, 800px);
+      margin: auto;
+      padding: 2rem;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+    }
+    .preview-sheet {
+      width: min(900px, calc(100vw - 3rem));
     }
   }
 }

@@ -2,8 +2,9 @@
 
 interface Props {
   collection: "posts";
+  seedMode?: boolean;
 }
-const { collection } = Astro.props;
+const { collection, seedMode = false } = Astro.props;
 const label = collection === "posts" ? "Post" : "Recipe";
 ---
 
@@ -11,7 +12,8 @@ const label = collection === "posts" ? "Post" : "Recipe";
   <header class="editor-header">
     <a data-document-control href="/admin" aria-label="Back to documents">‹ Documents</a>
     <div data-save-status></div>
-    <button type="button" data-primary data-document-control disabled>Save</button>
+    <button type="button" class="desktop-details-action" data-open="post-details">Post details</button>
+    <button type="button" data-primary data-document-control data-seed-disabled={seedMode} disabled>Save</button>
     <button
       type="button"
       data-document-control
@@ -45,9 +47,9 @@ const label = collection === "posts" ? "Post" : "Recipe";
     </div>
     <div class="editor-menu-actions">
       <button type="button" data-open="post-details">{label} details</button>
-      <button type="button" data-review>Review and publish</button>
+      <button type="button" data-review hidden={seedMode}>Review and publish</button>
       <button type="button" data-show-preview>Preview</button>
-      <div data-save-slot></div>
+      <div data-save-slot hidden={seedMode}></div>
       <div data-delete-slot></div>
       <a href={`/admin/${collection}/new`} data-new-document={collection}>New {label.toLowerCase()}</a>
       <a href="/">Stories</a>
@@ -64,7 +66,7 @@ const label = collection === "posts" ? "Post" : "Recipe";
     <p>Your latest text and details will be saved together and made public.</p>
     <button type="button" data-show-preview>Preview</button>
     <button type="button" data-open="post-details">Review details</button>
-    <div data-publish-slot></div>
+    <div data-publish-slot hidden={seedMode}></div>
   </dialog>
   <dialog id="editor-preview" class="editor-sheet preview-sheet" aria-label="Preview">
     <div class="sheet-heading">

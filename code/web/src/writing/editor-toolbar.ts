@@ -3,7 +3,7 @@ import { mobileToolbar } from "./mobile-toolbar";
 
 /** A single row of common actions. Extra commands stay in a native popover. */
 export function editorToolbar(toolbar: HTMLElement, context: EditorToolbar) {
-  const primary = ["add-image", "bold", "italic", "link", "dictate"];
+  const primary = ["add-image", "bold", "italic", "link"];
   const labels: Record<string, string> = {
     "add-image": "+",
     bold: "B",
@@ -31,7 +31,7 @@ export function editorToolbar(toolbar: HTMLElement, context: EditorToolbar) {
     toolbar.appendChild(button);
   }
   for (const [id, command] of context.commands) {
-    if (primary.includes(id)) continue;
+    if (primary.includes(id) || id === "dictate") continue;
     menu.appendChild(command);
     command.addEventListener("click", () => menu.hidePopover());
   }
@@ -42,20 +42,13 @@ export function editorToolbar(toolbar: HTMLElement, context: EditorToolbar) {
   const positionLink = () => {
     if (!link) return;
     if (narrow.matches) menu.insertBefore(link, menu.firstChild);
-    else toolbar.insertBefore(link, context.commands.get("dictate") ?? more);
+    else toolbar.insertBefore(link, more);
   };
   const closeLinkMenu = () => menu.hidePopover();
   link?.addEventListener("click", closeLinkMenu);
   narrow.addEventListener("change", positionLink);
   positionLink();
-  const interim = toolbar.querySelector<HTMLElement>("[data-dictation-interim]");
-  const root = document.getElementById("writing")!;
   const header = document.querySelector<HTMLElement>(".editor-header")!;
-  const dictate = context.commands.get("dictate");
-  const showDictation = () => { root.dataset.dictationUsed = "true"; };
-  dictate?.addEventListener("click", showDictation, { capture: true });
-  // A normal-flow row in the sticky header stays visible without covering text.
-  if (interim) header.appendChild(interim);
   const disposeMobile = mobileToolbar(toolbar, menu, context.editable);
   // The browser visual viewport follows the on-screen keyboard and browser chrome.
   const viewport = window.visualViewport;
@@ -77,11 +70,8 @@ export function editorToolbar(toolbar: HTMLElement, context: EditorToolbar) {
   return () => {
     headerSize.disconnect();
     shell.style.removeProperty("--editor-header-height");
-    dictate?.removeEventListener("click", showDictation, { capture: true });
-    delete root.dataset.dictationUsed;
     narrow.removeEventListener("change", positionLink);
     link?.removeEventListener("click", closeLinkMenu);
-    interim?.remove();
     disposeMobile();
     shell.style.removeProperty("--viewport-top");
     viewport?.removeEventListener("resize", position);

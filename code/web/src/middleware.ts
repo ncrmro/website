@@ -1,7 +1,7 @@
 import { canPublish } from "./writing/policy";
 import { defineMiddleware } from "astro:middleware";
 import { env } from "cloudflare:workers";
-import { writingAuthor } from "./writing/auth";
+import { localSeedMode, writingAuthor } from "./writing/auth";
 export const onRequest = defineMiddleware(async (context, next) => {
   const path = context.url.pathname;
   const editor = path === "/admin" || path.startsWith("/admin/");
@@ -12,6 +12,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const response = editor ? context.redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent(context.url.pathname + context.url.search)}`) : new Response("Sign in to write", { status: 401 });
     response.headers.set("Cache-Control", "private, no-store"); return response;
   }
+  if (api && localSeedMode(context.request, env) && !["GET", "HEAD", "OPTIONS"].includes(context.request.method))
+    return new Response("Local seed mode is read-only", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   if (path.startsWith("/api/documents/") && !canPublish(context.url.hostname))
     return new Response("Publishing is available on ncrmro.com. Version previews are read-only.", {status: 403, headers: {"Cache-Control": "private, no-store"}});
   if (api && !["GET", "HEAD", "OPTIONS"].includes(context.request.method) && context.request.headers.get("Origin") !== context.url.origin)
