@@ -1,18 +1,11 @@
 import { requireAdminSession, type AuthEnv } from "../lib/auth";
-type SeedEnv = AuthEnv & { LOCAL_SEED_MODE?: string; LOCAL_SEED_PASSWORD?: string };
+type SeedEnv = AuthEnv & { LOCAL_SEED_MODE?: string };
 export function localSeedConfigured(env: AuthEnv): boolean {
   const seed = env as SeedEnv;
-  return import.meta.env.DEV && seed.LOCAL_SEED_MODE === "true" && !!seed.LOCAL_SEED_PASSWORD;
+  return import.meta.env.DEV && seed.LOCAL_SEED_MODE === "true";
 }
-export function localSeedMode(request: Request, env: AuthEnv): boolean {
-  if (!localSeedConfigured(env)) return false;
-  const authorization = request.headers.get("Authorization") ?? "";
-  if (!authorization.startsWith("Basic ")) return false;
-  try {
-    return atob(authorization.slice(6)) === `seed:${(env as SeedEnv).LOCAL_SEED_PASSWORD}`;
-  } catch {
-    return false;
-  }
+export function localSeedMode(_request: Request, env: AuthEnv): boolean {
+  return localSeedConfigured(env);
 }
 export async function writingAuthor(request: Request, env: AuthEnv): Promise<boolean> {
   if (localSeedMode(request, env)) return true;

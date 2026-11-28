@@ -11,10 +11,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (path.startsWith("/api/auth/") && localSeedConfigured(env))
     return context.redirect("/admin");
   if ((editor || api) && !(await writingAuthor(context.request, env))) {
-    const response = localSeedConfigured(env)
-      ? new Response("Local seed access required", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="Local website seed"' } })
-      : editor ? context.redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent(context.url.pathname + context.url.search)}`)
-        : new Response("Sign in to write", { status: 401 });
+    const response = editor
+      ? context.redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent(context.url.pathname + context.url.search)}`)
+      : new Response("Sign in to write", { status: 401 });
     response.headers.set("Cache-Control", "private, no-store"); return response;
   }
   if (api && localSeedMode(context.request, env) && !["GET", "HEAD", "OPTIONS"].includes(context.request.method))
