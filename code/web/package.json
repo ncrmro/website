@@ -16,27 +16,36 @@
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.3.3",
+    "@astrojs/react": "^7.1.9",
     "@astrojs/rss": "^4.0.18",
     "@auth/core": "^0.34.3",
     "@deck.gl/core": "^9.3.3",
     "@deck.gl/geo-layers": "^9.3.3",
     "@deck.gl/layers": "^9.3.3",
-    "astro": "^7.3.5",
-    "sharp": "0.35.5",
     "@quiescent/astro": "0.1.0",
     "@quiescent/editor": "0.4.0",
     "@quiescent/git": "0.3.0",
     "@quiescent/server": "0.3.0",
+    "astro": "^7.3.5",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
     "marked": "^17.0.0",
-    "sanitize-html": "^2.17.0"
+    "radix-ui": "^1.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sanitize-html": "^2.17.0",
+    "shadcn": "4.23.1",
+    "sharp": "0.35.5"
   },
   "devDependencies": {
+    "@astrojs/check": "^0.9.10",
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "^4.3.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/sanitize-html": "^2.16.0",
     "tailwindcss": "^4.3.0",
-    "wrangler": "^4.144.0",
-    "@astrojs/check": "^0.9.10",
     "typescript": "^5.8.0",
-    "@types/sanitize-html": "^2.16.0"
+    "wrangler": "^4.144.0"
   }
 }

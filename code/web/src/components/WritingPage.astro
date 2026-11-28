@@ -5,7 +5,7 @@ import { localSeedMode } from "../writing/auth";
 import EditorShell from "./EditorShell.astro";
 import "../writing/editor-layout.css";
 import "../writing/mobile-toolbar.css";
-import BaseLayout from "../layouts/BaseLayout.astro";
+import AdminLayout from "../layouts/AdminLayout.astro";
 import "../writing/tag-picker.css";
 
 interface Props {
@@ -16,11 +16,11 @@ const { documentId, collection = "posts" } = Astro.props;
 const seedMode = localSeedMode(Astro.request, env);
 ---
 
-<BaseLayout title={`${documentId ? "Edit" : "New"} post · Nicholas Romero`} description="Write a post" bodyClass="writing-page" fullScreen>
+<AdminLayout title={`${documentId ? "Edit" : "New"} post · Nicholas Romero`} description="Write a post" editor>
   <div class="w-full">
     {!env.SERVICE_TOKEN && <p role="alert">Writing is awaiting its repository connection (SERVICE_TOKEN). Saving and publishing are unavailable.</p>}
     {!canPublish(Astro.url.hostname) && !seedMode && <p role="alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
-    <EditorShell collection={collection} seedMode={seedMode} />
+    <EditorShell seedMode={seedMode} />
     {(canPublish(Astro.url.hostname) || seedMode) && <div id="writing" data-document-id={documentId} data-collection={collection}></div>}
     <script>
     import { localDrafts } from "@quiescent/editor/local-drafts";
@@ -73,4 +73,4 @@ const seedMode = localSeedMode(Astro.request, env);
     }
     </script>
   </div>
-</BaseLayout>
+</AdminLayout>

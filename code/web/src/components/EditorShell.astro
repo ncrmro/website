@@ -1,24 +1,25 @@
 ---
+import { buttonVariants } from "./ui/button";
 
 interface Props {
-  collection: "posts";
   seedMode?: boolean;
 }
-const { collection, seedMode = false } = Astro.props;
-const label = collection === "posts" ? "Post" : "Recipe";
+const { seedMode = false } = Astro.props;
+const label = "Post";
 ---
 
 <section id="editor-shell" aria-label="Document editor">
   <header class="editor-header">
-    <a data-document-control href="/admin" aria-label="Back to documents">‹ Documents</a>
+    <a data-document-control href="/admin/posts" aria-label="Back to posts" class:list={[buttonVariants({ variant: "ghost", size: "sm" }), "editor-back"]}>‹ Posts</a>
     <div data-save-status></div>
-    <button type="button" class="desktop-details-action" data-open="post-details">Post details</button>
-    <button type="button" data-primary data-document-control data-seed-disabled={seedMode} disabled>Save</button>
-    <button
+    <button data-slot="button" type="button" class:list={[buttonVariants({ variant: "outline", size: "sm" }), "desktop-details-action"]} data-open="post-details">Details</button>
+    <button data-slot="button" type="button" class={buttonVariants({ size: "sm" })} data-primary data-document-control data-seed-disabled={seedMode} disabled>Save</button>
+    <button data-slot="button"
       type="button"
+      class={buttonVariants({ variant: "ghost", size: "icon" })}
       data-document-control
       data-open="editor-menu"
-      aria-label="Editor options"
+      aria-label="More post actions"
       aria-haspopup="dialog"
     >
       ⋯
@@ -28,13 +29,13 @@ const label = collection === "posts" ? "Post" : "Recipe";
   </header>
   <div data-editor-content>
     <div data-title-slot></div>
-    <div data-body-slot class="prose dark:prose-invert max-w-none"></div>
+    <div data-body-slot class="prose max-w-none"></div>
     <div data-result-slot></div>
   </div>
   <dialog id="post-details" class="editor-sheet" aria-labelledby="details-heading">
     <div class="sheet-heading">
       <h2 id="details-heading">{label} details</h2>
-      <button type="button" data-close>Done</button>
+      <button data-slot="button" type="button" class={buttonVariants({ variant: "outline", size: "sm" })} data-close>Done</button>
     </div>
     <div data-details-slot></div>
     <div data-cover-slot></div>
@@ -43,35 +44,33 @@ const label = collection === "posts" ? "Post" : "Recipe";
   <dialog id="editor-menu" class="editor-sheet" aria-label="Editor options">
     <div class="sheet-heading">
       <h2>Options</h2>
-      <button type="button" data-close>Done</button>
+      <button data-slot="button" type="button" data-close>Done</button>
     </div>
     <div class="editor-menu-actions">
-      <button type="button" data-open="post-details">{label} details</button>
-      <button type="button" data-review hidden={seedMode}>Review and publish</button>
-      <button type="button" data-show-preview>Preview</button>
+      <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-open="post-details">{label} details</button>
+      <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-review hidden={seedMode}>Review and publish</button>
+      <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-show-preview>Preview</button>
       <div data-save-slot hidden={seedMode}></div>
       <div data-delete-slot></div>
-      <a href={`/admin/${collection}/new`} data-new-document={collection}>New {label.toLowerCase()}</a>
-      <a href="/">Stories</a>
     </div>
   </dialog>
   <dialog id="publish-review" class="editor-sheet" aria-labelledby="publish-heading">
     <div class="sheet-heading">
       <h2 id="publish-heading">Ready to publish?</h2>
-      <button type="button" data-close>Back to writing</button>
+      <button data-slot="button" type="button" class={buttonVariants({ variant: "outline", size: "sm" })} data-close>Back to writing</button>
     </div>
     <h3 data-review-title>Untitled</h3>
     <p data-review-url></p>
     <p data-review-tags></p>
     <p>Your latest text and details will be saved together and made public.</p>
-    <button type="button" data-show-preview>Preview</button>
-    <button type="button" data-open="post-details">Review details</button>
+    <button data-slot="button" type="button" class={buttonVariants({ variant: "outline" })} data-show-preview>Preview</button>
+    <button data-slot="button" type="button" class={buttonVariants({ variant: "outline" })} data-open="post-details">Review details</button>
     <div data-publish-slot hidden={seedMode}></div>
   </dialog>
   <dialog id="editor-preview" class="editor-sheet preview-sheet" aria-label="Preview">
     <div class="sheet-heading">
       <h2>Preview</h2>
-      <button type="button" data-close>Back to writing</button>
+      <button data-slot="button" type="button" class={buttonVariants({ variant: "outline", size: "sm" })} data-close>Back to writing</button>
     </div>
     <h3 data-preview-title>Untitled</h3>
     <div data-preview-slot></div>

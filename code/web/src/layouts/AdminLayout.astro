@@ -1,0 +1,73 @@
+---
+import BaseHead from "../components/BaseHead.astro";
+import { Button, buttonVariants } from "../components/ui/button";
+import { env } from "cloudflare:workers";
+import { localSeedMode } from "../writing/auth";
+import "../styles/admin.css";
+
+interface Props {
+  title: string;
+  description: string;
+  editor?: boolean;
+}
+const { title, description, editor = false } = Astro.props;
+const inPosts = Astro.url.pathname === "/admin" || Astro.url.pathname.startsWith("/admin/posts");
+const seedMode = localSeedMode(Astro.request, env);
+---
+<!doctype html>
+<html lang="en" class="admin-root">
+  <head>
+    <BaseHead title={title} description={description} />
+    <script is:inline>
+      try {
+        const preference = localStorage.getItem("admin-theme") ?? "system";
+        document.documentElement.dataset.theme = preference;
+        document.documentElement.classList.toggle("dark", preference === "dark" || (preference === "system" && matchMedia("(prefers-color-scheme: dark)").matches));
+      } catch {}
+    </script>
+  </head>
+  <body class:list={["admin-body", { "writing-page": editor }]}>
+    <div class="admin-frame">
+      <header class="admin-rail">
+        <div class="admin-brand">
+          <span class="admin-brand-mark" aria-hidden="true">n.</span>
+          <div><strong>Nicholas Romero</strong><span>Writing studio</span></div>
+        </div>
+        <nav class="admin-navigation" aria-label="Admin navigation">
+          <a href="/admin/posts" class:list={[buttonVariants({ variant: inPosts ? "secondary" : "ghost" }), "admin-nav-link"]} aria-current={inPosts ? "page" : undefined}>
+            <span aria-hidden="true">▤</span> Posts
+          </a>
+        </nav>
+        <div class="admin-rail-bottom">
+          <a href="/" class:list={[buttonVariants({ variant: "ghost" }), "admin-nav-link"]}>View site ↗</a>
+          {!seedMode && <a href="/api/auth/signout" class:list={[buttonVariants({ variant: "ghost" }), "admin-nav-link"]}>Sign out</a>}
+          <Button id="admin-theme-toggle" type="button" variant="outline" size="sm" aria-label="Cycle appearance">Theme</Button>
+        </div>
+      </header>
+      <main class:list={["admin-main", { "admin-main-editor": editor }]}>
+        <slot />
+      </main>
+    </div>
+    <script>
+      const toggle = document.getElementById("admin-theme-toggle");
+      const choices = ["system", "light", "dark"];
+      function applyTheme(preference: string) {
+        document.documentElement.dataset.theme = preference;
+        document.documentElement.classList.toggle("dark", preference === "dark" || (preference === "system" && matchMedia("(prefers-color-scheme: dark)").matches));
+        if (toggle) toggle.textContent = `Theme: ${preference[0]?.toUpperCase()}${preference.slice(1)}`;
+        toggle?.setAttribute("aria-label", `Theme: ${preference}. Cycle appearance`);
+      }
+      toggle?.addEventListener("click", () => {
+        const current = document.documentElement.dataset.theme ?? "system";
+        const next = choices[(choices.indexOf(current) + 1) % choices.length]!;
+        if (next === "system") localStorage.removeItem("admin-theme");
+        else localStorage.setItem("admin-theme", next);
+        applyTheme(next);
+      });
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+        if (document.documentElement.dataset.theme === "system") applyTheme("system");
+      });
+      applyTheme(document.documentElement.dataset.theme ?? "system");
+    </script>
+  </body>
+</html>

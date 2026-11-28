@@ -11,9 +11,9 @@ body.writing-page {
     display: none;
   }
   a {
-    color: var(--accent);
+    color: var(--primary);
   }
-  button {
+  button:not([data-slot="button"]) {
     min-height: 44px;
     padding: 0.5rem 0.8rem;
     border: 1px solid var(--border);
@@ -23,10 +23,10 @@ body.writing-page {
     font: inherit;
     cursor: pointer;
   }
-  button:hover {
+  button:not([data-slot="button"]):hover {
     background: var(--hover);
   }
-  button:disabled {
+  button:not([data-slot="button"]):disabled {
     opacity: 0.55;
     cursor: wait;
   }
@@ -44,12 +44,12 @@ body.writing-page {
   }
   input::placeholder,
   textarea::placeholder {
-    color: var(--muted);
+    color: var(--muted-foreground);
     opacity: 1;
   }
   label {
     display: block;
-    color: var(--muted);
+    color: var(--muted-foreground);
   }
   [data-metadata-field] {
     margin-bottom: 1rem;
@@ -116,13 +116,13 @@ body.writing-page {
   [role="status"] {
     margin: 0;
     font-size: 0.75rem;
-    color: var(--muted);
+    color: var(--muted-foreground);
     overflow-wrap: anywhere;
   }
   [data-primary],
   [data-publish] {
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
   [data-primary] {
     min-width: 72px;
@@ -172,7 +172,7 @@ body.writing-page {
   .tiptap:has(> p:only-child > br:only-child)::before {
     content: "Start writing…";
     position: absolute;
-    color: var(--muted);
+    color: var(--muted-foreground);
     pointer-events: none;
   }
   .tiptap img,
@@ -182,7 +182,7 @@ body.writing-page {
     border-radius: 8px;
   }
   .tiptap .ProseMirror-selectednode {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--primary);
   }
   blockquote {
     border-left: 3px solid var(--border);
@@ -280,10 +280,10 @@ body.writing-page {
   }
   [data-review-url] {
     overflow-wrap: anywhere;
-    color: var(--muted);
+    color: var(--muted-foreground);
   }
   .image-save-hint {
-    color: var(--muted);
+    color: var(--muted-foreground);
     font-size: 0.875rem;
   }
   #writing[data-persisted="true"] .image-save-hint {

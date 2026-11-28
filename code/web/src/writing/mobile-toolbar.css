@@ -62,11 +62,11 @@
         width: 7px;
         height: 7px;
         border-radius: 50%;
-        background: var(--accent);
+        background: var(--primary);
       }
       [data-save-status][data-state="busy"]::after {
         background: transparent;
-        border: 1px solid var(--accent);
+        border: 1px solid var(--primary);
       }
       [data-save-status][data-state="notice"]::after {
         background: var(--error);
