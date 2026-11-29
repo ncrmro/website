@@ -40,10 +40,12 @@ export function editorToolbar(toolbar: HTMLElement, context: EditorToolbar) {
     const primary = narrow.matches ? mobilePrimary : desktopPrimary;
     const image = context.commands.get("add-image");
     if (image) image.textContent = narrow.matches ? "+" : "＋ Image";
+    for (const id of primary) {
+      const command = context.commands.get(id);
+      if (command) toolbar.insertBefore(command, more);
+    }
     for (const [id, command] of context.commands) {
-      if (id === "dictate") continue;
-      if (primary.includes(id)) toolbar.insertBefore(command, more);
-      else menu.appendChild(command);
+      if (id !== "dictate" && !primary.includes(id)) menu.appendChild(command);
     }
     const target = narrow.matches ? "[data-formatting-slot]" : "[data-desktop-formatting-slot]";
     document.getElementById("writing")!.querySelector(target)!.appendChild(toolbar);
