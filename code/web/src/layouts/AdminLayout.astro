@@ -30,6 +30,7 @@ const seedMode = localSeedMode(Astro.request, env);
       <header class="admin-rail">
         <div class="admin-rail-inner">
           <a class="admin-brand" href="/" aria-label="NCRMRO home">NCRMRO</a>
+          <slot name="header-actions" />
           {!seedMode && <div class="admin-rail-bottom"><a href="/api/auth/signout" class:list={[buttonVariants({ variant: "ghost" }), "admin-nav-link"]}>Sign out</a></div>}
         </div>
       </header>

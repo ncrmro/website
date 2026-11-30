@@ -67,8 +67,9 @@ export async function mountDocumentList(section: HTMLElement) {
   const api = `/api/documents/${collection}`;
   const list = section.querySelector("ul")!;
   const status = section.querySelector<HTMLElement>("[role=status]")!;
-  const search = section.querySelector<HTMLInputElement>("[data-search]")!;
-  const refresh = section.querySelector<HTMLButtonElement>("[data-refresh]")!;
+  const frame = section.closest<HTMLElement>(".admin-frame")!;
+  const search = frame.querySelector<HTMLInputElement>("[data-search]")!;
+  const refresh = frame.querySelector<HTMLButtonElement>("[data-refresh]")!;
   let documents = new Map(localDrafts(api).list().map(draft => [draft.document.id, draft]));
   let polls = 0;
   const render = () => {

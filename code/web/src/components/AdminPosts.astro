@@ -6,26 +6,27 @@ import { canPublish } from "../writing/policy";
 import { env } from "cloudflare:workers";
 import { localSeedMode } from "../writing/auth";
 const seedMode = localSeedMode(Astro.request, env);
+const listEnabled = canPublish(Astro.url.hostname) || seedMode;
 ---
 <AdminLayout title="Posts · Nicholas Romero" description="Manage posts">
+  <div slot="header-actions" class="posts-toolbar">
+    {listEnabled && <label class="posts-search">
+      <span class="sr-only">Search posts</span>
+      <span aria-hidden="true" class="search-icon">⌕</span>
+      <Input type="search" data-search aria-controls="admin-post-list" placeholder="Search posts" autoComplete="off" />
+    </label>}
+    {listEnabled && <Button type="button" variant="outline" data-refresh hidden={seedMode}>Refresh</Button>}
+    <a href="/admin/posts/new" data-new-document="posts" class:list={[buttonVariants({ size: "lg" }), "posts-new-action"]}>＋ New post</a>
+  </div>
   <section class="posts-workspace" aria-label="Posts">
     {!canPublish(Astro.url.hostname) && !seedMode && <p role="alert" class="posts-alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
     {!env.SERVICE_TOKEN && <p role="alert" class="posts-alert">Writing is awaiting its repository connection. Configure SERVICE_TOKEN to save and publish.</p>}
-    {(canPublish(Astro.url.hostname) || seedMode) ? <section data-collection="posts" data-seed-mode={seedMode} aria-label="Posts library">
-      <div class="posts-toolbar">
-        <label class="posts-search">
-          <span class="sr-only">Search posts</span>
-          <span aria-hidden="true" class="search-icon">⌕</span>
-          <Input type="search" data-search placeholder="Search titles, tags, or text" autoComplete="off" />
-        </label>
-        <Button type="button" variant="outline" data-refresh hidden={seedMode}>Refresh</Button>
-        <a href="/admin/posts/new" data-new-document="posts" class:list={[buttonVariants({ size: "lg" }), "posts-new-action"]}>＋ New post</a>
-      </div>
+    {listEnabled && <section data-collection="posts" data-seed-mode={seedMode} aria-label="Posts library">
       <p role="status" class="sr-only">Loading posts…</p>
-      <ul class="admin-post-list">
+      <ul id="admin-post-list" class="admin-post-list">
         {Array.from({ length: 3 }, () => <li class="post-skeleton" aria-hidden="true"><span></span><div><i></i><i></i></div></li>)}
       </ul>
-    </section> : <div class="posts-toolbar"><a href="/admin/posts/new" data-new-document="posts" class:list={[buttonVariants({ size: "lg" }), "posts-new-action"]}>＋ New post</a></div>}
+    </section>}
   </section>
   <script>
     import { mountDocumentList } from "../writing/document-list";
@@ -36,10 +37,10 @@ const seedMode = localSeedMode(Astro.request, env);
 </AdminLayout>
 
 <style is:global>
-  .posts-workspace { max-width: 1160px; margin: 0 auto; padding: clamp(1.5rem, 4vw, 4rem); }
+  .posts-workspace { max-width: 1160px; margin: 0 auto; padding: 1rem clamp(1.5rem, 4vw, 4rem) 4rem; }
   .posts-new-action { flex: none; margin-left: auto; text-decoration: none; }
   .posts-alert { padding: 0.8rem 1rem; margin-bottom: 1rem; border: 1px solid var(--border); border-radius: 0.7rem; color: var(--destructive); }
-  .posts-toolbar { display: flex; align-items: center; gap: 0.75rem; padding-bottom: 1rem; }
+  .posts-toolbar { display: flex; align-items: center; flex: 1; min-width: 0; gap: 0.75rem; margin-left: clamp(1rem, 3vw, 2rem); }
   .posts-search { position: relative; display: block; flex: 1; min-width: 0; max-width: 430px; }
   .posts-search input { padding-left: 2.3rem; background: var(--background); }
   .search-icon { position: absolute; top: 50%; left: 0.75rem; transform: translateY(-55%); font-size: 1.25rem; color: var(--muted-foreground); pointer-events: none; }
@@ -61,7 +62,8 @@ const seedMode = localSeedMode(Astro.request, env);
   .post-row-meta { display: flex; align-items: center; justify-content: flex-end; gap: 0.8rem; color: var(--muted-foreground); font-size: 0.78rem; white-space: nowrap; }
   .post-row-arrow { font-size: 1.1rem; }
   @media (max-width: 760px) {
-    .posts-workspace { padding: 1.5rem 1rem; }
+    .posts-workspace { padding: 0 1rem 2rem; }
+    .posts-toolbar { gap: 0.4rem; margin-left: 0.75rem; }
     .posts-new-action { padding-inline: 0.6rem; white-space: nowrap; }
     .post-row-link { grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 0.75rem; row-gap: 0.2rem; padding: 0.65rem 0.25rem; }
     .post-row-image, .post-row-image-missing { grid-row: 1 / span 2; width: 52px; height: 52px; }
