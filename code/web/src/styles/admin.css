@@ -133,15 +133,11 @@ html.admin-root.dark .prose {
 }
 .admin-brand { flex: none; color: var(--foreground); font-size: 0.9rem; font-weight: 800; letter-spacing: 0.12em; line-height: 1; text-decoration: none; }
 .admin-brand:hover { color: var(--muted-foreground); }
-.admin-rail-bottom { display: flex; align-items: center; gap: 0.25rem; }
-.admin-nav-link { gap: 0.55rem; text-decoration: none; }
-.admin-rail-bottom { margin-left: auto; }
+.admin-footer { max-width: 1160px; width: 100%; margin: 0 auto; padding: 0.5rem clamp(1rem, 4vw, 4rem); }
 .admin-main { flex: 1; min-width: 0; }
 .admin-main-editor { padding: 0; }
 .writing-page .admin-rail { display: none; }
 @media (max-width: 760px) {
   .admin-rail, .admin-rail-inner { height: 58px; min-height: 58px; }
   .admin-rail-inner { padding: 0.35rem 1rem; }
-  .admin-nav-link { padding-inline: 0.5rem; }
-  .admin-rail-bottom > a { display: none; }
 }

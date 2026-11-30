@@ -1,7 +1,7 @@
 ---
 import { canPublish } from "../writing/policy";
 import { env } from "cloudflare:workers";
-import { localSeedMode } from "../writing/auth";
+import { localSeedConfigured } from "../writing/auth";
 import EditorShell from "./EditorShell.astro";
 import "../writing/editor-layout.css";
 import "../writing/mobile-toolbar.css";
@@ -13,7 +13,7 @@ interface Props {
   collection?: "posts";
 }
 const { documentId, collection = "posts" } = Astro.props;
-const seedMode = localSeedMode(Astro.request, env);
+const seedMode = localSeedConfigured(env);
 ---
 
 <AdminLayout title={`${documentId ? "Edit" : "New"} post · Nicholas Romero`} description="Write a post" editor>

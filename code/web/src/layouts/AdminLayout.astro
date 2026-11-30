@@ -2,7 +2,7 @@
 import BaseHead from "../components/BaseHead.astro";
 import { buttonVariants } from "../components/ui/button";
 import { env } from "cloudflare:workers";
-import { localSeedMode } from "../writing/auth";
+import { localSeedConfigured } from "../writing/auth";
 import "../styles/admin.css";
 
 interface Props {
@@ -11,7 +11,7 @@ interface Props {
   editor?: boolean;
 }
 const { title, description, editor = false } = Astro.props;
-const seedMode = localSeedMode(Astro.request, env);
+const seedMode = localSeedConfigured(env);
 ---
 <!doctype html>
 <html lang="en" class="admin-root">
@@ -31,12 +31,12 @@ const seedMode = localSeedMode(Astro.request, env);
         <div class="admin-rail-inner">
           <a class="admin-brand" href="/" aria-label="NCRMRO home">NCRMRO</a>
           <slot name="header-actions" />
-          {!seedMode && <div class="admin-rail-bottom"><a href="/api/auth/signout" class:list={[buttonVariants({ variant: "ghost" }), "admin-nav-link"]}>Sign out</a></div>}
         </div>
       </header>
       <main class:list={["admin-main", { "admin-main-editor": editor }]}>
         <slot />
       </main>
+      {!editor && !seedMode && <footer class="admin-footer"><a href="/api/auth/signout" class={buttonVariants({ variant: "ghost" })}>Sign out</a></footer>}
     </div>
     <script>
       const toggles = document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]");

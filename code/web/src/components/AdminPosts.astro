@@ -4,8 +4,8 @@ import { Button, buttonVariants } from "./ui/button";
 import { Input } from "./ui/input";
 import { canPublish } from "../writing/policy";
 import { env } from "cloudflare:workers";
-import { localSeedMode } from "../writing/auth";
-const seedMode = localSeedMode(Astro.request, env);
+import { localSeedConfigured } from "../writing/auth";
+const seedMode = localSeedConfigured(env);
 const listEnabled = canPublish(Astro.url.hostname) || seedMode;
 ---
 <AdminLayout title="Posts · Nicholas Romero" description="Manage posts">
@@ -19,9 +19,11 @@ const listEnabled = canPublish(Astro.url.hostname) || seedMode;
     <a href="/admin/posts/new" data-new-document="posts" class:list={[buttonVariants({ size: "lg" }), "posts-new-action"]}>＋ New post</a>
   </div>
   <section class="posts-workspace" aria-label="Posts">
+    <h1 class="sr-only">Posts</h1>
     {!canPublish(Astro.url.hostname) && !seedMode && <p role="alert" class="posts-alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
     {!env.SERVICE_TOKEN && <p role="alert" class="posts-alert">Writing is awaiting its repository connection. Configure SERVICE_TOKEN to save and publish.</p>}
     {listEnabled && <section data-collection="posts" data-seed-mode={seedMode} aria-label="Posts library">
+      <p data-list-error role="alert" class="posts-alert" hidden></p>
       <p role="status" class="sr-only">Loading posts…</p>
       <ul id="admin-post-list" class="admin-post-list">
         {Array.from({ length: 3 }, () => <li class="post-skeleton" aria-hidden="true"><span></span><div><i></i><i></i></div></li>)}

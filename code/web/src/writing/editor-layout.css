@@ -316,7 +316,6 @@ body.writing-page {
     }
     .mobile-details-action { display: none; }
     .desktop-preview-action { display: inline-flex; }
-    .editor-header [data-open="editor-menu"] { display: none; }
     .editor-header [data-desktop-save-slot] button { min-height: 28px; padding: 0.25rem 0.7rem; border-radius: 0.5rem; background: var(--background); font-size: 0.8rem; }
     #writing:not([data-persisted="true"]) [data-desktop-save-slot],
     #writing[data-published="true"] [data-desktop-save-slot] { display: none; }

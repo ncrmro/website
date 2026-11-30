@@ -67,6 +67,7 @@ export async function mountDocumentList(section: HTMLElement) {
   const api = `/api/documents/${collection}`;
   const list = section.querySelector("ul")!;
   const status = section.querySelector<HTMLElement>("[role=status]")!;
+  const errorMessage = section.querySelector<HTMLElement>("[data-list-error]")!;
   const frame = section.closest<HTMLElement>(".admin-frame")!;
   const search = frame.querySelector<HTMLInputElement>("[data-search]")!;
   const refresh = frame.querySelector<HTMLButtonElement>("[data-refresh]")!;
@@ -83,8 +84,9 @@ export async function mountDocumentList(section: HTMLElement) {
     }
     status.textContent = search.value ? `${visible.length} matching posts` : "";
   };
-  search.addEventListener("input", render);
-  render();
+  let hasListing = documents.size > 0;
+  search.addEventListener("input", () => { if (hasListing) render(); });
+  if (hasListing) render();
   async function load(force = false) {
     section.setAttribute("aria-busy", "true");
     refresh.disabled = true;
@@ -92,13 +94,16 @@ export async function mountDocumentList(section: HTMLElement) {
       const saved = await fetchListing(api, force);
       documents = new Map(localDrafts(api).list().map(draft => [draft.document.id, draft]));
       for (const draft of saved.documents) documents.set(draft.document.id, draft);
+      hasListing = true;
+      errorMessage.hidden = true;
+      errorMessage.textContent = "";
       render();
       if (saved.cache.refreshing && polls++ < 3)
         setTimeout(() => { if (section.isConnected) void load(); }, 2000);
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : "Could not load documents.";
-      status.classList.remove("sr-only");
-      status.classList.add("posts-alert");
+      status.textContent = "";
+      errorMessage.hidden = false;
+      errorMessage.textContent = error instanceof Error ? error.message : "Could not load documents.";
       if (documents.size === 0) {
         const failure = document.createElement("li");
         failure.className = "post-empty";

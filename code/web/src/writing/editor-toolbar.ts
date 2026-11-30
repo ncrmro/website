@@ -26,7 +26,6 @@ export function editorToolbar(toolbar: HTMLElement, context: EditorToolbar) {
   more.popoverTargetElement = menu;
   more.addEventListener("pointerdown", (event) => event.preventDefault());
   for (const [id, command] of context.commands) {
-    if (id === "dictate") continue;
     if (labels[id]) command.textContent = labels[id];
     command.title = command.getAttribute("aria-label")!;
     command.addEventListener("click", () => menu.hidePopover());
@@ -45,7 +44,7 @@ export function editorToolbar(toolbar: HTMLElement, context: EditorToolbar) {
       if (command) toolbar.insertBefore(command, more);
     }
     for (const [id, command] of context.commands) {
-      if (id !== "dictate" && !primary.includes(id)) menu.appendChild(command);
+      if (!primary.includes(id)) menu.appendChild(command);
     }
     const target = narrow.matches ? "[data-formatting-slot]" : "[data-desktop-formatting-slot]";
     document.getElementById("writing")!.querySelector(target)!.appendChild(toolbar);

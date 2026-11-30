@@ -5,7 +5,6 @@ interface Props {
   seedMode?: boolean;
 }
 const { seedMode = false } = Astro.props;
-const label = "Post";
 ---
 
 <section id="editor-shell" aria-label="Document editor">
@@ -52,7 +51,7 @@ const label = "Post";
   </div>
   <dialog id="post-details" class="editor-sheet" aria-labelledby="details-heading">
     <div class="sheet-heading">
-      <h2 id="details-heading">{label} details</h2>
+      <h2 id="details-heading">Post details</h2>
       <button data-slot="button" type="button" class={buttonVariants({ variant: "outline", size: "sm" })} data-close>Done</button>
     </div>
     <div data-details-slot></div>
@@ -62,15 +61,16 @@ const label = "Post";
   <dialog id="editor-menu" class="editor-sheet" aria-label="Editor options">
     <div class="sheet-heading">
       <h2>Options</h2>
-      <button data-slot="button" type="button" data-close>Done</button>
+      <button data-slot="button" type="button" class={buttonVariants({ variant: "outline", size: "sm" })} data-close>Done</button>
     </div>
     <div class="editor-menu-actions">
       <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-theme-toggle data-theme-label>Appearance</button>
-      <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-open="post-details">{label} details</button>
+      <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-open="post-details">Post details</button>
       <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-review hidden={seedMode}>Review and publish</button>
       <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-show-preview>Preview</button>
       <div data-save-slot hidden={seedMode}></div>
       <div data-delete-slot></div>
+      {!seedMode && <a href="/api/auth/signout" class={buttonVariants({ variant: "ghost" })}>Sign out</a>}
     </div>
   </dialog>
   <dialog id="publish-review" class="editor-sheet" aria-labelledby="publish-heading">
