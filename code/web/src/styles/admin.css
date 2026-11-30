@@ -118,10 +118,10 @@ html.admin-root.dark .prose {
 .admin-root.dark .admin-theme-moon { display: block; }
 .admin-main { flex: 1; min-width: 0; }
 .admin-main-editor { padding: 0; }
+.writing-page .admin-rail { display: none; }
 @media (max-width: 760px) {
   .admin-rail { height: 58px; min-height: 58px; gap: 0.35rem; padding: 0.35rem 0.6rem; }
   .admin-nav-link { padding-inline: 0.5rem; }
   .admin-rail-bottom > a { display: none; }
   .admin-rail-bottom > button { padding-inline: 0.5rem; }
-  .writing-page .editor-header { top: 58px; }
 }

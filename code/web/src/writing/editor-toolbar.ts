@@ -52,30 +52,15 @@ export function editorToolbar(toolbar: HTMLElement, context: EditorToolbar) {
   };
   narrow.addEventListener("change", placeCommands);
   placeCommands();
-  // The browser visual viewport follows the on-screen keyboard and browser chrome.
-  const viewport = window.visualViewport;
   const shell = document.getElementById("editor-shell")!;
   const sizeHeader = () => shell.style.setProperty("--editor-header-height", `${header.getBoundingClientRect().height}px`);
   const headerSize = new ResizeObserver(sizeHeader);
   headerSize.observe(header);
   sizeHeader();
-  const position = () => {
-    const inset = viewport
-      ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-      : 0;
-    toolbar.style.setProperty("--keyboard-inset", `${inset}px`);
-    shell.style.setProperty("--viewport-top", `${viewport?.offsetTop ?? 0}px`);
-  };
-  viewport?.addEventListener("resize", position);
-  viewport?.addEventListener("scroll", position);
-  position();
   return () => {
     headerSize.disconnect();
     shell.style.removeProperty("--editor-header-height");
     narrow.removeEventListener("change", placeCommands);
     disposeMobile();
-    shell.style.removeProperty("--viewport-top");
-    viewport?.removeEventListener("resize", position);
-    viewport?.removeEventListener("scroll", position);
   };
 }

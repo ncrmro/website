@@ -65,6 +65,7 @@ const label = "Post";
       <button data-slot="button" type="button" data-close>Done</button>
     </div>
     <div class="editor-menu-actions">
+      <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-theme-toggle data-theme-label>Appearance</button>
       <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-open="post-details">{label} details</button>
       <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-review hidden={seedMode}>Review and publish</button>
       <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-show-preview>Preview</button>

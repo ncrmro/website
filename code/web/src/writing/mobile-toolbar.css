@@ -1,7 +1,6 @@
 @media (max-width: 760px) {
   body.writing-page {
     .editor-header {
-      transform: translateY(var(--viewport-top, 0px));
       height: 48px;
       min-height: 48px;
       padding: 2px max(0.5rem, env(safe-area-inset-right)) 2px
@@ -32,7 +31,7 @@
       display: block;
     }
     .formatting-options {
-      inset: calc(var(--viewport-top, 0px) + var(--editor-header-height, 48px) + 4px) 0.5rem auto auto;
+      inset: calc(var(--editor-header-height, 48px) + 4px) 0.5rem auto auto;
       max-height: calc(100dvh - 64px);
       overflow-y: auto;
     }
