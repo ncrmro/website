@@ -1,10 +1,11 @@
 ---
 import { canPublish } from "../writing/policy";
 import { env } from "cloudflare:workers";
+import { localSeedConfigured } from "../writing/auth";
 import EditorShell from "./EditorShell.astro";
 import "../writing/editor-layout.css";
 import "../writing/mobile-toolbar.css";
-import BaseLayout from "../layouts/BaseLayout.astro";
+import AdminLayout from "../layouts/AdminLayout.astro";
 import "../writing/tag-picker.css";
 
 interface Props {
@@ -12,15 +13,15 @@ interface Props {
   collection?: "posts";
 }
 const { documentId, collection = "posts" } = Astro.props;
+const seedMode = localSeedConfigured(env);
 ---
 
-<BaseLayout title={`${documentId ? "Edit" : "New"} post · Nicholas Romero`} description="Write a post" bodyClass="writing-page" fullScreen>
+<AdminLayout title={`${documentId ? "Edit" : "New"} post · Nicholas Romero`} description="Write a post" editor>
   <div class="w-full">
     {!env.SERVICE_TOKEN && <p role="alert">Writing is awaiting its repository connection (SERVICE_TOKEN). Saving and publishing are unavailable.</p>}
-    {!canPublish(Astro.url.hostname) && <p role="alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
-    <p id="dictation-status" role="status" aria-live="polite" hidden></p>
-    <EditorShell collection={collection} />
-    {canPublish(Astro.url.hostname) && <div id="writing" data-document-id={documentId} data-collection={collection}></div>}
+    {!canPublish(Astro.url.hostname) && !seedMode && <p role="alert">This preview is read-only. Open ncrmro.com/admin to save and publish.</p>}
+    <EditorShell seedMode={seedMode} />
+    {(canPublish(Astro.url.hostname) || seedMode) && <div id="writing" data-document-id={documentId} data-collection={collection}></div>}
     <script>
     import { localDrafts } from "@quiescent/editor/local-drafts";
     import { mountDocumentApp } from "@quiescent/editor/writing";
@@ -30,7 +31,6 @@ const { documentId, collection = "posts" } = Astro.props;
     import { editorToolbar } from "../writing/editor-toolbar";
     import { documentEditPath, wireNewLinks } from "../writing/navigation";
     import { tagPicker } from "../writing/tag-picker";
-    import { localDictation } from "../writing/local-dictation";
 
     wireNewLinks();
     const root = document.getElementById("writing");
@@ -43,11 +43,6 @@ const { documentId, collection = "posts" } = Astro.props;
         .find((draft) => draft.document.id === pending);
       const initialId = root.dataset.documentId ?? resumed?.document.id;
       mountDocumentApp(root, {
-        localDictation: localDictation((message) => {
-          const status = document.getElementById("dictation-status")!;
-          status.textContent = message;
-          status.hidden = !message;
-        }),
         layout: editorLayout,
         configureToolbar: editorToolbar,
         onState: (state) => editorStatus(root, state),
@@ -78,4 +73,4 @@ const { documentId, collection = "posts" } = Astro.props;
     }
     </script>
   </div>
-</BaseLayout>
+</AdminLayout>

@@ -1,7 +1,6 @@
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   body.writing-page {
     .editor-header {
-      transform: translateY(var(--viewport-top, 0px));
       height: 48px;
       min-height: 48px;
       padding: 2px max(0.5rem, env(safe-area-inset-right)) 2px
@@ -20,25 +19,27 @@
       padding: 0;
       border: 0;
       gap: 0.25rem;
+      overflow: hidden;
     }
     .writing-toolbar > button {
-      padding: 0.5rem;
-      flex: 1 1 44px;
-    }
-    .writing-toolbar [data-command="dictate"] {
-      flex: 2 1 80px;
-      min-width: 80px;
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 36px;
+      padding: 0.3rem 0.25rem;
     }
     .writing-toolbar .finish-writing {
       display: block;
     }
     .formatting-options {
-      inset: calc(var(--viewport-top, 0px) + var(--editor-header-height, 48px) + 4px) 0.5rem auto auto;
+      inset: calc(var(--editor-header-height, 48px) + 4px) 0.5rem auto auto;
       max-height: calc(100dvh - 64px);
       overflow-y: auto;
     }
     #writing[data-body-focused] {
       [data-document-control] {
+        display: none;
+      }
+      .mobile-details-action {
         display: none;
       }
       .editor-header {
@@ -49,7 +50,7 @@
         grid-column: 1;
         grid-row: 1;
       }
-      [data-save-status] {
+      .editor-status-area {
         grid-column: 2;
         grid-row: 1;
       }
@@ -66,11 +67,11 @@
         width: 7px;
         height: 7px;
         border-radius: 50%;
-        background: var(--accent);
+        background: var(--primary);
       }
       [data-save-status][data-state="busy"]::after {
         background: transparent;
-        border: 1px solid var(--accent);
+        border: 1px solid var(--primary);
       }
       [data-save-status][data-state="notice"]::after {
         background: var(--error);

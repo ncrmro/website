@@ -1,18 +1,25 @@
 import { canPublish } from "./writing/policy";
 import { defineMiddleware } from "astro:middleware";
 import { env } from "cloudflare:workers";
-import { writingAuthor } from "./writing/auth";
+import { localSeedConfigured, writingAuthor } from "./writing/auth";
 export const onRequest = defineMiddleware(async (context, next) => {
   const path = context.url.pathname;
   const editor = path === "/admin" || path.startsWith("/admin/");
   const api = path.startsWith("/api/documents/") || path.startsWith("/api/tags/");
   const privateRoute = editor || api || path.startsWith("/api/auth/") || path.startsWith("/_server-islands/");
   if (privateRoute) context.cache.set(false);
+  const seedMode = localSeedConfigured(env);
+  if (path.startsWith("/api/auth/") && seedMode)
+    return context.redirect("/admin");
   if ((editor || api) && !(await writingAuthor(context.request, env))) {
-    const response = editor ? context.redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent(context.url.pathname + context.url.search)}`) : new Response("Sign in to write", { status: 401 });
+    const response = editor
+      ? context.redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent(context.url.pathname + context.url.search)}`)
+      : new Response("Sign in to write", { status: 401 });
     response.headers.set("Cache-Control", "private, no-store"); return response;
   }
-  if (path.startsWith("/api/documents/") && !canPublish(context.url.hostname))
+  if (api && seedMode && !["GET", "HEAD", "OPTIONS"].includes(context.request.method))
+    return new Response("Local seed mode is read-only", { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  if (path.startsWith("/api/documents/") && !canPublish(context.url.hostname) && !seedMode)
     return new Response("Publishing is available on ncrmro.com. Version previews are read-only.", {status: 403, headers: {"Cache-Control": "private, no-store"}});
   if (api && !["GET", "HEAD", "OPTIONS"].includes(context.request.method) && context.request.headers.get("Origin") !== context.url.origin)
     return new Response("Invalid origin", { status: 403, headers: { "Cache-Control": "private, no-store" } });

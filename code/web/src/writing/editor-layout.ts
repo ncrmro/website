@@ -1,7 +1,7 @@
 import type { EditorHost, EditorState } from "@quiescent/editor/writing";
 import { sizeTitle } from "./editor-title";
 
-/** Example-only layout: keep Quiescent's controls and their existing event handlers. */
+/** Place Quiescent's live controls in the desktop inspector or mobile sheet. */
 export function editorLayout(root: HTMLElement, host: EditorHost) {
   const shell = document.getElementById("editor-shell")!;
   const find = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
@@ -10,14 +10,30 @@ export function editorLayout(root: HTMLElement, host: EditorHost) {
   const move = (source: HTMLElement, target: string) => find(target).appendChild(source);
   move(slots.status, "[data-save-status]");
   move(slots.metadataFields.get("title")!.container, "[data-title-slot]");
-  move(slots.metadata, "[data-details-slot]");
-  move(slots.cover, "[data-cover-slot]");
+  const advanced = document.createElement("details");
+  advanced.className = "inspector-advanced";
+  const advancedHeading = document.createElement("summary");
+  advancedHeading.textContent = "Advanced settings";
+  advanced.appendChild(advancedHeading);
+  for (const name of ["kind", "canonical", "publish_at", "syndication"]) {
+    const field = slots.metadataFields.get(name)?.container;
+    if (field) advanced.appendChild(field);
+  }
+  slots.metadata.appendChild(advanced);
+  const desktop = window.matchMedia("(min-width: 761px)");
+  const placeDetails = () => {
+    find<HTMLDialogElement>("#post-details").close();
+    move(slots.metadata, desktop.matches ? "[data-inspector-details-slot]" : "[data-details-slot]");
+    move(slots.cover, desktop.matches ? "[data-desktop-cover-slot]" : "[data-cover-slot]");
+    move(slots.save, desktop.matches ? "[data-desktop-save-slot]" : "[data-save-slot]");
+    move(slots.delete, desktop.matches ? "[data-inspector-delete-slot]" : "[data-delete-slot]");
+  };
+  desktop.addEventListener("change", placeDetails);
+  placeDetails();
   move(slots.body, "[data-body-slot]");
   move(slots.markdown, "[data-body-slot]");
   move(slots.preview, "[data-preview-slot]");
   move(slots.result, "[data-result-slot]");
-  move(slots.save, "[data-save-slot]");
-  move(slots.delete, "[data-delete-slot]");
   move(slots.publish, "[data-publish-slot]");
   const title = slots.metadataFields.get("title")!.input as HTMLTextAreaElement;
   const resizeTitle = () => sizeTitle(title);
@@ -26,13 +42,17 @@ export function editorLayout(root: HTMLElement, host: EditorHost) {
   title.setAttribute("aria-label", "Title");
   title.closest("label")?.classList.add("title-field");
   const primary = find<HTMLButtonElement>("[data-primary]");
-  primary.disabled = false;
+  primary.disabled = primary.dataset.seedDisabled === "true";
   const dialogs = Array.from(root.querySelectorAll("dialog"));
   function closeSheets() {
     for (const dialog of dialogs) dialog.close();
   }
   function openSheet(id: string) {
     closeSheets();
+    if (id === "post-details" && desktop.matches) {
+      find(".editor-inspector").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
     find<HTMLDialogElement>(`#${id}`).showModal();
   }
   function review() {
@@ -83,19 +103,21 @@ export function editorLayout(root: HTMLElement, host: EditorHost) {
   }
   // Reveal validation failures even when the invalid field lives in a closed sheet.
   const validation = new MutationObserver(() => {
-    const invalid = find("[data-details-slot]").querySelector<HTMLElement>('[aria-invalid="true"]');
+    const invalid = slots.metadata.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (invalid) {
+      invalid.closest("details")?.setAttribute("open", "");
       openSheet("post-details");
       invalid.focus();
     }
   });
-  validation.observe(find("[data-details-slot]"), {
+  validation.observe(slots.metadata, {
     subtree: true,
     attributes: true,
     attributeFilter: ["aria-invalid"],
   });
   return () => {
     window.removeEventListener("resize", resizeTitle);
+    desktop.removeEventListener("change", placeDetails);
     validation.disconnect();
     closeSheets();
   };
@@ -112,7 +134,7 @@ export function editorStatus(root: HTMLElement, state: EditorState) {
     status.title = message;
   }
   const primary = root.querySelector<HTMLButtonElement>("[data-primary]");
-  if (primary) primary.disabled = state.busy;
+  if (primary) primary.disabled = state.busy || primary.dataset.seedDisabled === "true";
   if (state.publicationConfirmed) {
     root.dataset.published = "true";
     if (primary) primary.hidden = true;

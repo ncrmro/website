@@ -1,7 +1,7 @@
 ---
 import { documentEditPath } from "../writing/navigation";
 import { env } from "quiescent:runtime";
-import { writingAuthor } from "../writing/auth";
+import { hasAdminSession } from "../writing/auth";
 
 interface Props {
   documentId: string;
@@ -9,7 +9,7 @@ interface Props {
 }
 Astro.cache.set(false);
 Astro.response.headers.set("Cache-Control", "private, no-store");
-const canEdit = await writingAuthor(Astro.request, env);
+const canEdit = await hasAdminSession(Astro.request, env);
 ---
 
 {canEdit && (

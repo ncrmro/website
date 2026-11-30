@@ -13,6 +13,21 @@ bun run build
 servers. Use the shell-provided Playwright browsers; do not install another set.
 Do not hand-edit `bun.lock`.
 
+For layout work, a production document cache snapshot can be loaded into the
+worktree's local D1 database. From `code/web`, export it to a private file outside
+the repository, then import it locally:
+
+```sh
+wrangler d1 export WRITING_CACHE --remote --skip-confirmation --output /path/to/private-cache.sql
+wrangler d1 execute WRITING_CACHE --local --file /path/to/private-cache.sql
+```
+
+Set `LOCAL_SEED_MODE=true` and `SERVICE_TOKEN=local-seed-placeholder` in the
+ignored `code/web/.dev.vars`. `bun run dev` then opens the admin editor without
+sign-in on local and network addresses. Document API writes are blocked, and the
+editor disables saving and publishing. The snapshot stays in that worktree's
+`code/web/.wrangler/state`.
+
 Post changes use `/admin` and Quiescent. Preserve UUIDs, slugs, historical dates,
 original media bytes and draft visibility. The migration manifest and import
 scripts verify the initial cutover. They are not an ongoing second content source.
