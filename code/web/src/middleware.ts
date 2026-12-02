@@ -6,7 +6,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const path = context.url.pathname;
   const editor = path === "/admin" || path.startsWith("/admin/");
   const api = path.startsWith("/api/documents/") || path.startsWith("/api/tags/");
-  const privateRoute = editor || api || path.startsWith("/api/auth/") || path.startsWith("/_server-islands/");
+  const connector = path === "/mcp" || path.startsWith("/api/mcp-auth/") || path.startsWith("/connect/");
+  const privateRoute = connector || editor || api || path.startsWith("/api/auth/") || path.startsWith("/_server-islands/");
   if (privateRoute) context.cache.set(false);
   const seedMode = localSeedConfigured(env);
   if (path.startsWith("/api/auth/") && seedMode)
@@ -31,5 +32,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   const response = await next();
   if (privateRoute) response.headers.set("Cache-Control", "private, no-store");
+  if (connector) {
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  }
   return response;
 });
