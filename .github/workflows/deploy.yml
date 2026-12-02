@@ -10,6 +10,7 @@ on:
       - 'code/web/package.json'
       - 'code/web/bun.lock'
       - 'code/web/migrations/mcp-auth/**'
+      - 'code/web/scripts/deploy.sh'
       - 'code/web/astro.config.mjs'
       - 'code/web/wrangler.jsonc'
       - '.github/workflows/deploy.yml'
@@ -57,12 +58,6 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
-
-      - name: Apply MCP authorization migrations
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: bunx wrangler d1 migrations apply MCP_AUTH --remote --config wrangler.jsonc
 
       - name: Deploy Astro to Cloudflare
         uses: ./.github/actions/cloudflare-deploy

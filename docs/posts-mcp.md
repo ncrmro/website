@@ -32,11 +32,11 @@ again before continuing.
    redirect URIs on the site's existing Google OAuth client. Keep the existing
    Auth.js callback for the browser editor. The Worker uses its existing
    `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` secrets.
-2. From `code/web`, provision the dedicated D1 database once with
-   `wrangler d1 create ncrmro-website-mcp-auth`. The `MCP_AUTH` binding
-   resolves the database by name. Production CI needs D1 edit permission to
-   apply migrations before deploying. This database holds live grants,
-   sessions and signing keys. Only `WRITING_CACHE` is a disposable seed.
+2. Give the production deploy token D1 edit permission. On upload, Wrangler
+   creates or reuses the named `MCP_AUTH` database declared in `wrangler.jsonc`.
+   The deploy applies its migrations before routing traffic to the new version.
+   This database holds live grants, sessions and signing keys. Only
+   `WRITING_CACHE` is a disposable seed.
 3. After deploy, an unauthenticated request to `/mcp` returns a 401 challenge
    pointing to `/.well-known/oauth-protected-resource/mcp`. Follow its
    authorization server to discover registration, authorization and token

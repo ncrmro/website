@@ -10,7 +10,7 @@
     "build": "astro build",
     "preview": "astro build && astro preview",
     "astro": "astro",
-    "deploy": "astro build && wrangler deploy --config dist/server/wrangler.json",
+    "deploy": "astro build && bash scripts/deploy.sh",
     "cf-typegen": "wrangler types",
     "check": "astro check"
   },
