@@ -1,4 +1,5 @@
 interface Env {
+ LOCAL_SEED_MODE?: string;
  SERVICE_TOKEN?: string;
  AUTH_SECRET?: string;
  AUTH_GOOGLE_ID?: string;

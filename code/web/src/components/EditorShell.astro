@@ -70,7 +70,7 @@ const { seedMode = false } = Astro.props;
       <button data-slot="button" type="button" class={buttonVariants({ variant: "ghost" })} data-show-preview>Preview</button>
       <div data-save-slot hidden={seedMode}></div>
       <div data-delete-slot></div>
-      {!seedMode && <a href="/api/auth/signout" class={buttonVariants({ variant: "ghost" })}>Sign out</a>}
+      {!seedMode && <button type="button" data-sign-out class={buttonVariants({ variant: "ghost" })}>Sign out</button>}
     </div>
   </dialog>
   <dialog id="publish-review" class="editor-sheet" aria-labelledby="publish-heading">

@@ -27,7 +27,7 @@ LFS; GIF delivery retains original animation. Browser uploads are limited to
 ## Administration and authentication
 
 `/admin` wraps the app-owned post list component. `/admin/posts/new` and
-`/admin/posts/<UUID>/edit` share the responsive editor. Google Auth.js JWT sessions
+`/admin/posts/<UUID>/edit` share the responsive editor. Google-backed Better Auth sessions
 retain the single-account allowlist; there is no database-backed session store.
 All admin/document APIs are private and noncacheable. Preview hosts cannot access
 document APIs even with GET, because opening a document can create a draft branch.

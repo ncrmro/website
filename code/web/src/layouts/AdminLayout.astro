@@ -36,9 +36,18 @@ const seedMode = localSeedConfigured(env);
       <main class:list={["admin-main", { "admin-main-editor": editor }]}>
         <slot />
       </main>
-      {!editor && !seedMode && <footer class="admin-footer"><a href="/api/auth/signout" class={buttonVariants({ variant: "ghost" })}>Sign out</a></footer>}
+      {!editor && !seedMode && <footer class="admin-footer"><button type="button" data-sign-out class={buttonVariants({ variant: "ghost" })}>Sign out</button></footer>}
     </div>
     <script>
+      for (const button of document.querySelectorAll("[data-sign-out]")) {
+        button.addEventListener("click", async () => {
+          try {
+            const result = await fetch("/api/auth/sign-out", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+            if (result.ok) return location.assign("/");
+          } catch {}
+          window.alert("Sign out failed. Please try again.");
+        });
+      }
       const toggles = document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]");
       function applyTheme(preference: string) {
         document.documentElement.dataset.theme = preference;

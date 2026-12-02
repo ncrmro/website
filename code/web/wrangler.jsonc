@@ -26,10 +26,6 @@
   "images": {
     "binding": "IMAGES"
   },
-  "vars": {
-    "AUTH_URL": "https://ncrmro.com/api/auth",
-    "AUTH_REDIRECT_PROXY_URL": "https://ncrmro.com/api/auth"
-  },
   "observability": {
     "enabled": true
   },

@@ -28,10 +28,9 @@ again before continuing.
 
 ## Operator setup
 
-1. Add `https://ncrmro.com/api/mcp-auth/callback/google` to the authorized
-   redirect URIs on the site's existing Google OAuth client. Keep the existing
-   Auth.js callback for the browser editor. The Worker uses its existing
-   `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` secrets.
+1. The admin and MCP use the same Better Auth session and the existing Google
+   redirect URI `https://ncrmro.com/api/auth/callback/google`. Both use
+   the Worker's `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`.
 2. Give the production deploy token D1 edit permission. On upload, Wrangler
    creates or reuses the named `MCP_AUTH` database declared in `wrangler.jsonc`.
    The deploy applies its migrations before routing traffic to the new version.

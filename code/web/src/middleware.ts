@@ -6,15 +6,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const path = context.url.pathname;
   const editor = path === "/admin" || path.startsWith("/admin/");
   const api = path.startsWith("/api/documents/") || path.startsWith("/api/tags/");
-  const connector = path === "/mcp" || path.startsWith("/api/mcp-auth/") || path.startsWith("/connect/");
-  const privateRoute = connector || editor || api || path.startsWith("/api/auth/") || path.startsWith("/_server-islands/");
+  const connector = path === "/mcp" || path.startsWith("/api/auth/") || path.startsWith("/connect/");
+  const privateRoute = connector || editor || api || path.startsWith("/_server-islands/");
   if (privateRoute) context.cache.set(false);
   const seedMode = localSeedConfigured(env);
-  if (path.startsWith("/api/auth/") && seedMode)
-    return context.redirect("/admin");
   if ((editor || api) && !(await writingAuthor(context.request, env))) {
     const response = editor
-      ? context.redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent(context.url.pathname + context.url.search)}`)
+      ? context.redirect(`/connect/login?returnTo=${encodeURIComponent(context.url.pathname + context.url.search)}`)
       : new Response("Sign in to write", { status: 401 });
     response.headers.set("Cache-Control", "private, no-store"); return response;
   }
