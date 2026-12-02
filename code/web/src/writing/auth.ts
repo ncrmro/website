@@ -1,12 +1,16 @@
-import { requireAdminSession, type AuthEnv } from "../lib/auth";
-type SeedEnv = AuthEnv & { LOCAL_SEED_MODE?: string };
-export function localSeedConfigured(env: AuthEnv): boolean {
-  const seed = env as SeedEnv;
-  return import.meta.env.DEV && seed.LOCAL_SEED_MODE === "true";
+import { hasOwnerSession } from "../lib/auth";
+import { provider, authOrigin } from "../lib/auth-runtime";
+
+export function localSeedConfigured(env: { LOCAL_SEED_MODE?: string }): boolean {
+  return import.meta.env.DEV && env.LOCAL_SEED_MODE === "true";
 }
-export async function hasAdminSession(request: Request, env: AuthEnv): Promise<boolean> {
-  try { await requireAdminSession(request, env); return true; } catch { return false; }
+
+export async function hasAdminSession(request: Request): Promise<boolean> {
+  const origin = authOrigin(request);
+  if (!origin || !request.headers.has("cookie")) return false;
+  return hasOwnerSession(provider(origin), request.headers);
 }
-export async function writingAuthor(request: Request, env: AuthEnv): Promise<boolean> {
-  return localSeedConfigured(env) || hasAdminSession(request, env);
+
+export async function writingAuthor(request: Request, env: { LOCAL_SEED_MODE?: string }): Promise<boolean> {
+  return localSeedConfigured(env) || hasAdminSession(request);
 }

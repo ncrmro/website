@@ -2,14 +2,15 @@
 export async function continueAuthorization(
   endpoint: string,
   fields: Record<string, unknown>,
+  oauthRequest = true,
 ) {
   try {
-    const response = await fetch("/api/mcp-auth/" + endpoint, {
+    const response = await fetch("/api/auth/" + endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...fields,
-        oauth_query: location.search.slice(1),
+        ...(oauthRequest && { oauth_query: location.search.slice(1) }),
       }),
     });
     const result = (await response.json()) as {

@@ -1,8 +1,7 @@
 ---
-import { env } from 'cloudflare:workers';
 import { hasAdminSession } from '../writing/auth';
 Astro.cache.set(false);
 Astro.response.headers.set('Cache-Control', 'private, no-store');
-const admin = await hasAdminSession(Astro.request, env);
+const admin = await hasAdminSession(Astro.request);
 ---
 {admin && <a href="/admin">Admin</a>}

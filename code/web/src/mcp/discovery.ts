@@ -1,8 +1,8 @@
 import type { APIRoute } from "astro";
-import { issuerPath } from "./auth";
-import { mcpOrigin, provider } from "./runtime";
+import { issuerPath } from "../lib/auth";
+import { authOrigin, provider } from "../lib/auth-runtime";
 export const metadata: APIRoute = ({ request }) => {
-  const origin = mcpOrigin(request);
+  const origin = authOrigin(request);
   if (!origin) return new Response(null, { status: 404 });
   const url = new URL(request.url);
   if (

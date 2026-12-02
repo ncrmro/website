@@ -1,7 +1,7 @@
 ---
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
-import { mcpOrigin, provider } from "../../mcp/runtime";
-const origin = mcpOrigin(Astro.request);
+import { authOrigin, provider } from "../../lib/auth-runtime";
+const origin = authOrigin(Astro.request);
 if (!origin) return new Response(null, { status: 404 });
 const auth = provider(origin);
 const query = Astro.url.searchParams;

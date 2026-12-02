@@ -18,7 +18,6 @@
     "@astrojs/cloudflare": "^14.3.3",
     "@astrojs/react": "^7.1.9",
     "@astrojs/rss": "^4.0.18",
-    "@auth/core": "^0.34.3",
     "@better-auth/mcp": "1.7.29",
     "@better-auth/oauth-provider": "1.7.29",
     "@deck.gl/core": "^9.3.3",

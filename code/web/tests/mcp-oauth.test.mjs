@@ -5,8 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { testUtils } from "better-auth/plugins";
-import { websiteAuth, protectPosts, issuerPath } from "../src/mcp/auth.ts";
-import { ALLOWED_EMAIL } from "../src/lib/auth.ts";
+import { protectPosts } from "../src/mcp/auth.ts";
+import { websiteAuth, hasOwnerSession, issuerPath, ALLOWED_EMAIL } from "../src/lib/auth.ts";
 
 test("a registered client needs owner consent and PKCE for a scoped posts token", async () => {
   const origin = "https://website.example";
@@ -38,6 +38,15 @@ test("a registered client needs owner consent and PKCE for a scoped posts token"
   assert.equal(discovery.issuer, issuer);
   const redirect = "http://127.0.0.1:5555/callback";
   const json = { "Content-Type": "application/json" };
+  assert.equal(issuerPath, "/api/auth");
+  const signIn = await call(issuer + "/sign-in/social", {
+    method: "POST", headers: { ...json, origin },
+    body: JSON.stringify({ provider: "google", callbackURL: "/admin/posts/new" }),
+  });
+  assert.equal(signIn.status, 200);
+  const google = new URL((await signIn.json()).url);
+  assert.equal(google.hostname, "accounts.google.com");
+  assert.equal(google.searchParams.get("redirect_uri"), origin + "/api/auth/callback/google");
   const client = await (
     await call(discovery.registration_endpoint, {
       method: "POST",
@@ -79,6 +88,8 @@ test("a registered client needs owner consent and PKCE for a scoped posts token"
     ctx.test.createUser({ email: ALLOWED_EMAIL, emailVerified: true }),
   );
   const headers = await ctx.test.getAuthHeaders({ userId: user.id });
+  assert.equal(await hasOwnerSession(auth, new Headers()), false);
+  assert.equal(await hasOwnerSession(auth, headers), true);
   async function decision(accept) {
     const consent = await redirectFrom(await call(url, { headers }));
     assert.equal(consent.pathname, "/connect/consent");
@@ -138,5 +149,12 @@ test("a registered client needs owner consent and PKCE for a scoped posts token"
   assert.ok((await check(refreshed.access_token)).has("posts:read"));
   db.exec('delete from "oauthConsent"');
   assert.equal(await check(refreshed.access_token), null);
+  await call(issuer + "/sign-out", {
+    method: "POST", headers: { ...json, cookie: headers.get("cookie"), origin }, body: "{}",
+  });
+  assert.equal(await hasOwnerSession(auth, headers), false);
+  db.exec("UPDATE user SET email = 'other@example.invalid'");
+  const other = await ctx.test.getAuthHeaders({ userId: user.id });
+  assert.equal(await hasOwnerSession(auth, other), false);
   db.close();
 });

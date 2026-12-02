@@ -1,16 +1,24 @@
 ---
-import { mcpOrigin } from "../../mcp/runtime";
-if (!mcpOrigin(Astro.request)) return new Response(null, { status: 404 });
+import { authOrigin } from "../../lib/auth-runtime";
+if (!authOrigin(Astro.request)) return new Response(null, { status: 404 });
+const target = Astro.url.searchParams.get("returnTo");
+const url = target === null ? null : URL.parse(target, Astro.url.origin);
+const adminPath = url?.origin === Astro.url.origin && (url.pathname === "/admin" || url.pathname.startsWith("/admin/"))
+  ? url.pathname + url.search : "/admin";
 ---
 <html lang="en">
   <head><title>Connect to NCRMRO</title><meta name="viewport" content="width=device-width" /></head>
   <body><main>
     <h1>Connect to NCRMRO</h1>
-    <button type="button">Sign in with Google</button>
+    <button type="button" data-admin-path={target === null ? undefined : adminPath}>Sign in with Google</button>
     <p role="alert"></p>
   </main></body>
 </html>
 <script>
   import { continueAuthorization } from "../../mcp/browser";
-  document.querySelector("button")!.onclick = () => continueAuthorization("sign-in/social", { provider: "google" });
+  const button = document.querySelector("button")!;
+  button.onclick = () => {
+    const callbackURL = button.dataset.adminPath;
+    return continueAuthorization("sign-in/social", { provider: "google", callbackURL }, !callbackURL);
+  };
 </script>

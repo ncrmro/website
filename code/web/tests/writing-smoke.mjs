@@ -1,7 +1,6 @@
 import { documentEditPath } from '../src/writing/navigation.ts';
 import { publicSlug, reservedSlugs, canPublish } from '../src/writing/policy.ts';
 import assert from 'node:assert/strict';
-import { encode } from '@auth/core/jwt';
 import { defineDocumentConfig, configuredCollection } from '@quiescent/server/documents';
 import configuration from '../quiescent.config.json' with { type: 'json' };
 
@@ -41,19 +40,14 @@ assert.equal((await request('/api/documents/posts', {method: 'POST', headers: {O
 for (const path of ['/admin', '/admin/posts', '/admin/posts/new', '/admin/posts/00000000-0000-0000-0000-000000000000/edit']) {
   const response = await request(path);
   assert.equal(response.status, 302);
-  assert.match(response.headers.get('location'), /\/api\/auth\/signin/);
-  assert.equal(new URL(response.headers.get('location'), base).searchParams.get('callbackUrl'), path);
+  assert.match(response.headers.get('location'), /\/connect\/login/);
+  assert.equal(new URL(response.headers.get('location'), base).searchParams.get('returnTo'), path);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
 }
-// Local-only signed test sessions exercise the real JWT allowlist without an OAuth round trip.
-if (process.env.TEST_AUTH_SECRET) {
+// Use an existing Better Auth session from this local Worker.
+if (process.env.TEST_SESSION_COOKIE) {
   assert.ok(['127.0.0.1', 'localhost'].includes(new URL(base).hostname));
-  const session = async email => {
-    const name = 'authjs.session-token';
-    const token = await encode({secret: process.env.TEST_AUTH_SECRET, salt: name, token: {email, name: 'Local test'}});
-    return {Cookie: `${name}=${token}`};
-  };
-  const headers = await session('ncrmro@gmail.com');
+  const headers = { Cookie: process.env.TEST_SESSION_COOKIE };
   for (const path of ['/admin', '/admin/posts/new']) {
     const response = await request(path, {headers});
     assert.equal(response.status, 200, path);
@@ -82,6 +76,6 @@ if (process.env.TEST_AUTH_SECRET) {
   }
   assert.equal((await request('/api/documents/posts', {headers})).status, 503);
   assert.equal((await request('/api/documents/posts', {method: 'POST', headers: {...headers, Origin: 'https://other.invalid'}})).status, 403);
-  assert.equal((await request('/api/documents/posts', {headers: await session('other@example.invalid')})).status, 401);
+  assert.equal((await request('/api/documents/posts', {headers: { Cookie: 'invalid=1' }})).status, 401);
 }
-console.log('Writing smoke passed: configured branch, post availability, private routes and optional local JWT checks.');
+console.log('Writing smoke passed: configured branch, post availability, private routes and optional local session checks.');

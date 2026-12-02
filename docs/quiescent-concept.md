@@ -45,7 +45,7 @@ state determines publication; private drafts never become public to import them.
 
 `/admin` wraps the app-owned post list. `/admin/posts/new` and
 `/admin/posts/<UUID>/edit` share the mobile editor. `/admin/posts` redirects to
-`/admin`; `/write` is removed. The existing Google JWT allowlist protects the
+`/admin`; `/write` is removed. The verified Google owner session protects the
 whole admin namespace, `/api/documents/posts` and `/api/tags/posts`. Mutations
 require same-origin requests. Private responses are `private, no-store`, and
 public navigation resolves admin links through a noncacheable server island.
@@ -67,7 +67,7 @@ publish_date survived metadata save and schema validation.
 
 ## Bindings and deployment
 
-Retain the existing Google/Auth.js secrets and vars. Configure:
+Retain the existing Google client credentials and auth secret. Configure:
 
 - `SERVICE_TOKEN`: GitHub token restricted to `ncrmro/website`, contents read/write,
   including draft branches, publication commits and Git LFS. Never commit it.
@@ -76,7 +76,7 @@ Retain the existing Google/Auth.js secrets and vars. Configure:
 - `WRITING_SELF`: service binding to `ncrmro-website` for publication cache warming.
 - `IMAGES`: Cloudflare Images for responsive delivery transforms.
 
-Astro sessions are disabled because authentication uses JWT; no SESSION KV or
+Astro sessions are disabled because Better Auth stores sessions in D1; no SESSION KV or
 Turso database is used. Repository routing comes from JSON, not env overrides.
 Writing is allowed on `ncrmro.com`, `ncrmro-website.ncrmro.workers.dev` and local
 loopback hosts. Version previews are read-only: **all** document API methods are
@@ -137,8 +137,8 @@ If the Ocean cache is unavailable, prefix with
 For a built local Worker, allocate a free checkout-specific port and run
 `bunx wrangler dev --config dist/server/wrangler.json --local --port <port>`.
 Run `BASE_URL=http://127.0.0.1:<port> EXPECT_POSTS_UNAVAILABLE=1 node tests/writing-smoke.mjs`
-when no repository token is configured. Optional `TEST_AUTH_SECRET` exercises
-local JWT allowlist checks using matching local Worker auth vars; it refuses
+when no repository token is configured. Optional `TEST_SESSION_COOKIE` exercises
+authenticated checks using a session cookie from the local Worker; it refuses
 non-loopback hosts. A separate local Worker with
 `--local-upstream concept-preview-ncrmro-website.ncrmro.workers.dev --upstream-protocol http`
 can be passed as `PREVIEW_URL` to check all-method preview API denial.
