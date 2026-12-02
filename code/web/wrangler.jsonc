@@ -35,6 +35,11 @@
   },
   "d1_databases": [
     {
+      "binding": "MCP_AUTH",
+      "database_name": "ncrmro-website-mcp-auth",
+      "migrations_dir": "migrations/mcp-auth"
+    },
+    {
       "binding": "WRITING_CACHE",
       "database_name": "ncrmro-website-document-cache",
       "database_id": "aae5ac8a-b9d6-4b15-8c2c-2a0eafb09ed1"

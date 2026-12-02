@@ -105,7 +105,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
-      run: bunx wrangler deploy --config dist/server/wrangler.json
+      run: bash scripts/deploy.sh
 
     # `wrangler versions upload` creates a versioned preview without
     # touching the production alias. `--preview-alias` gives it a
@@ -122,6 +122,15 @@ runs:
         PREVIEW_ALIAS: ${{ inputs.preview-alias }}
       run: |
         set -o pipefail
+        # Versioned preview hosts do not serve MCP. Keep owner sessions and grants
+        # out of those Workers and avoid granting preview CI access to the auth DB.
+        node --input-type=module <<'JS'
+        import { readFileSync, writeFileSync } from 'node:fs';
+        const path = 'dist/server/wrangler.json';
+        const config = JSON.parse(readFileSync(path, 'utf8'));
+        config.d1_databases = config.d1_databases.filter(db => db.binding !== 'MCP_AUTH');
+        writeFileSync(path, JSON.stringify(config));
+        JS
         passthrough=()
         if [ -n "$PREVIEW_ALIAS" ]; then
           passthrough+=(--preview-alias "$PREVIEW_ALIAS")

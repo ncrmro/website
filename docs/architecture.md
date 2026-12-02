@@ -33,7 +33,8 @@ All admin/document APIs are private and noncacheable. Preview hosts cannot acces
 document APIs even with GET, because opening a document can create a draft branch.
 
 Only the jobs collection remains in Astro content collections, for the résumé.
-No Drizzle/Turso or authentication database is used. A disposable D1 document
+The [posts MCP connector](posts-mcp.md) uses Better Auth and a dedicated durable
+D1 database for agent authorization. A separate disposable D1 document
 listing cache (`WRITING_CACHE`) serves private admin lists without GitHub reads.
 Quiescent updates it after successful Git mutations, builds it on first read, and
 refreshes stale entries in the background after one hour. Git remains authoritative.

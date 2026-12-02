@@ -1,0 +1,52 @@
+---
+import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
+import { mcpOrigin, provider } from "../../mcp/runtime";
+const origin = mcpOrigin(Astro.request);
+if (!origin) return new Response(null, { status: 404 });
+const auth = provider(origin);
+const query = Astro.url.searchParams;
+if (!await verifyOAuthQueryParams(query.toString(), (await auth.$context).secret))
+  return new Response("Invalid or expired connection request.", { status: 400 });
+const headers = Astro.request.headers;
+if (!await auth.api.getSession({ headers }))
+  return Astro.redirect("/connect/login" + Astro.url.search);
+const client = await auth.api.getOAuthClientPublic({ headers, query: { client_id: query.get("client_id")! } });
+const redirect = new URL(query.get("redirect_uri")!);
+const permissions: Record<string, string> = {
+  "posts:read": "Read posts, including unpublished drafts",
+  "posts:edit": "Create and edit drafts",
+  "posts:publish": "Publish drafts to the public site",
+  "offline_access": "Stay connected between sessions",
+};
+---
+<html lang="en">
+  <head><title>Authorize client · NCRMRO</title><meta name="viewport" content="width=device-width" /></head>
+  <body><main>
+    <h1>Connect a client to NCRMRO</h1>
+    <p>This client identifies itself as <strong>{client.client_name || "Unnamed client"}</strong>.
+      The authorization result will go to <code>{redirect.host || redirect.href}</code>.</p>
+    <form>
+      <fieldset><legend>Allow this client to</legend>
+        {(query.get("scope") ?? "").split(" ").filter(Boolean).map(scope =>
+          <p><label><input type="checkbox" name="scope" value={scope} checked /> {permissions[scope] ?? scope}</label></p>)}
+      </fieldset>
+      <button type="submit" value="approve">Approve</button>
+      <button type="submit" value="deny">Deny</button>
+    </form>
+    <p role="alert"></p>
+  </main></body>
+</html>
+<script>
+  import { continueAuthorization } from "../../mcp/browser";
+  const form = document.querySelector("form")!;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const accept = (event.submitter as HTMLButtonElement)?.value === "approve";
+    const scopes = new FormData(form).getAll("scope").map(String);
+    if (accept && !scopes.some(scope => scope.startsWith("posts:"))) {
+      document.querySelector("[role=alert]")!.textContent = "Choose at least one post permission or deny the request.";
+      return;
+    }
+    await continueAuthorization("oauth2/consent", { accept, ...(accept && { scope: scopes.join(" ") }) });
+  };
+</script>

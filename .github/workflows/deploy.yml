@@ -9,6 +9,8 @@ on:
       - 'code/web/public/**'
       - 'code/web/package.json'
       - 'code/web/bun.lock'
+      - 'code/web/migrations/mcp-auth/**'
+      - 'code/web/scripts/deploy.sh'
       - 'code/web/astro.config.mjs'
       - 'code/web/wrangler.jsonc'
       - '.github/workflows/deploy.yml'
