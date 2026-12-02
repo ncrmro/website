@@ -6,6 +6,7 @@ on:
       - 'content/posts/**'
       - 'code/web/quiescent.config.json'
       - 'code/web/src/**'
+      - 'code/web/tests/mcp-worker.mjs'
       - 'code/web/public/**'
       - 'code/web/package.json'
       - 'code/web/bun.lock'
@@ -61,3 +62,6 @@ jobs:
       # a green/red signal without granting them deploy access.
       - name: Build
         run: bun run astro build
+
+      - name: Verify MCP token exchange through the built Worker
+        run: node tests/mcp-worker.mjs
