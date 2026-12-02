@@ -1,4 +1,5 @@
 ---
+import { Font } from "astro:assets";
 import BaseHead from "../components/BaseHead.astro";
 import { buttonVariants } from "../components/ui/button";
 import { env } from "cloudflare:workers";
@@ -9,14 +10,22 @@ interface Props {
   title: string;
   description: string;
   editor?: boolean;
+  connect?: boolean;
 }
-const { title, description, editor = false } = Astro.props;
+const { title, description, editor = false, connect = false } = Astro.props;
 const seedMode = localSeedConfigured(env);
 ---
 <!doctype html>
 <html lang="en" class="admin-root">
   <head>
-    <BaseHead title={title} description={description} />
+    {connect ? <>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <meta name="robots" content="noindex" />
+      <link rel="icon" href="/favicon.svg" />
+      <Font cssVariable="--font-atkinson" preload />
+      <title>{title}</title>
+    </> : <BaseHead title={title} description={description} />}
     <script is:inline>
       try {
         const preference = localStorage.getItem("admin-theme") ?? "system";
@@ -36,7 +45,7 @@ const seedMode = localSeedConfigured(env);
       <main class:list={["admin-main", { "admin-main-editor": editor }]}>
         <slot />
       </main>
-      {!editor && !seedMode && <footer class="admin-footer"><button type="button" data-sign-out class={buttonVariants({ variant: "ghost" })}>Sign out</button></footer>}
+      {!connect && !editor && !seedMode && <footer class="admin-footer"><button type="button" data-sign-out class={buttonVariants({ variant: "ghost" })}>Sign out</button></footer>}
     </div>
     <script>
       for (const button of document.querySelectorAll("[data-sign-out]")) {

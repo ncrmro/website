@@ -1,0 +1,8 @@
+---
+import ConnectLayout from "../../layouts/ConnectLayout.astro";
+Astro.response.status = 400;
+---
+<ConnectLayout title="Connection unsuccessful">
+  <p>Open the app you were connecting and start again. If you were signing in to the website, return to the <a href="/admin">admin page</a>.</p>
+</ConnectLayout>
+<style>a { color: var(--primary); text-decoration: underline; }</style>
