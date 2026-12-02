@@ -20,6 +20,7 @@ export function websiteAuth(
     appName: "NCRMRO",
     baseURL: origin,
     basePath: issuerPath,
+    onAPIError: { errorURL: origin + "/connect/error" },
     database,
     secret,
     advanced: { cookiePrefix: "website-mcp" },

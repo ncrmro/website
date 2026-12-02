@@ -1,4 +1,6 @@
 ---
+import ConnectLayout from "../../layouts/ConnectLayout.astro";
+import { buttonVariants } from "../../components/ui/button";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { authOrigin, provider } from "../../lib/auth-runtime";
 const origin = authOrigin(Astro.request);
@@ -6,7 +8,7 @@ if (!origin) return new Response(null, { status: 404 });
 const auth = provider(origin);
 const query = Astro.url.searchParams;
 if (!await verifyOAuthQueryParams(query.toString(), (await auth.$context).secret))
-  return new Response("Invalid or expired connection request.", { status: 400 });
+  return Astro.rewrite("/connect/error");
 const headers = Astro.request.headers;
 if (!await auth.api.getSession({ headers }))
   return Astro.redirect("/connect/login" + Astro.url.search);
@@ -19,23 +21,21 @@ const permissions: Record<string, string> = {
   "offline_access": "Stay connected between sessions",
 };
 ---
-<html lang="en">
-  <head><title>Authorize client · NCRMRO</title><meta name="viewport" content="width=device-width" /></head>
-  <body><main>
-    <h1>Connect a client to NCRMRO</h1>
+<ConnectLayout title="Authorize connection">
     <p>This client identifies itself as <strong>{client.client_name || "Unnamed client"}</strong>.
-      The authorization result will go to <code>{redirect.host || redirect.href}</code>.</p>
+      After approval, you’ll return to <code>{redirect.host || redirect.href}</code>.</p>
     <form>
       <fieldset><legend>Allow this client to</legend>
         {(query.get("scope") ?? "").split(" ").filter(Boolean).map(scope =>
-          <p><label><input type="checkbox" name="scope" value={scope} checked /> {permissions[scope] ?? scope}</label></p>)}
+          <label><input type="checkbox" name="scope" value={scope} checked /> <span>{permissions[scope] ?? scope}</span></label>)}
       </fieldset>
-      <button type="submit" value="approve">Approve</button>
-      <button type="submit" value="deny">Deny</button>
+      <div class="actions">
+      <button class={buttonVariants({ size: "lg" })} type="submit" value="approve">Approve</button>
+      <button class={buttonVariants({ size: "lg", variant: "outline" })} type="submit" value="deny">Deny</button>
+      </div>
     </form>
     <p role="alert"></p>
-  </main></body>
-</html>
+</ConnectLayout>
 <script>
   import { continueAuthorization } from "../../mcp/browser";
   const form = document.querySelector("form")!;
@@ -50,3 +50,10 @@ const permissions: Record<string, string> = {
     await continueAuthorization("oauth2/consent", { accept, ...(accept && { scope: scopes.join(" ") }) });
   };
 </script>
+<style>
+  fieldset { margin: 1.25rem 0; padding: 0; border: 0; }
+  legend { margin-bottom: 0.5rem; font-weight: 700; }
+  label { display: flex; align-items: center; gap: 0.75rem; min-height: 44px; padding: 0.5rem 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+  input { width: 1.1rem; height: 1.1rem; flex: none; accent-color: var(--primary); }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+</style>
