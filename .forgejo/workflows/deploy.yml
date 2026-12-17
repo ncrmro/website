@@ -1,0 +1,95 @@
+name: Deploy
+
+# Deploys main to Cloudflare through Ocean's internal Envoy OIDC proxy
+# (cloudflare-api-proxy.kube-system.svc.cluster.local:8080).
+#
+# This job never sees or receives the real Cloudflare API token: it passes its
+# short-lived Forgejo OIDC JWT (audience: cloudflare-api-proxy) to Wrangler,
+# and Envoy validates the repository/ref/workflow_ref claims before swapping in
+# the cluster Secret kube-system/cloudflare-api-token upstream to api.cloudflare.com.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/posts/**'
+      - 'code/web/src/**'
+      - 'code/web/public/**'
+      - 'code/web/db/**'
+      - 'code/web/drizzle/**'
+      - 'code/web/package.json'
+      - 'code/web/bun.lock'
+      - 'code/web/astro.config.mjs'
+      - 'code/web/wrangler.jsonc'
+      - 'code/web/drizzle.config.ts'
+      - '.forgejo/workflows/deploy.yml'
+      - '.github/actions/cloudflare-deploy/**'
+  workflow_dispatch:
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: code/web
+
+jobs:
+  deploy:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
+    enable-openid-connect: true
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_BASE_URL: http://cloudflare-api-proxy.kube-system.svc.cluster.local:8080/client/v4
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          lfs: true
+          persist-credentials: false
+
+      - name: Mint Forgejo OIDC token for cloudflare-api-proxy
+        id: cf-oidc
+        working-directory: .
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=cloudflare-api-proxy"
+          bearer = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+          req = urllib.request.Request(url, headers={"Authorization": f"bearer {bearer}"})
+          with urllib.request.urlopen(req, timeout=30) as r:
+              jwt = json.load(r)["value"]
+          print(f"::add-mask::{jwt}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"jwt={jwt}\n")
+          PY
+
+      - name: Setup Node.js
+        uses: https://github.com/actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup bun
+        uses: https://github.com/oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run database migrations
+        if: ${{ secrets.TURSO_DATABASE_URL != '' }}
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: bun run db:migrate
+
+      - name: Deploy Astro to Cloudflare
+        uses: ./.github/actions/cloudflare-deploy
+        with:
+          mode: deploy
+          skip-setup: 'true'
+          working-directory: code/web
+          cloudflare-api-token: ${{ steps.cf-oidc.outputs.jwt }}
+          cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'cd7618208c116e5b6947e6cc0d02b53f' }}
