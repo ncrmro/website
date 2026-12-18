@@ -18,9 +18,6 @@ jobs:
     name: Astro build
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: code/web
     steps:
       - name: Checkout (LFS resolved via Batch API)
         uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -38,7 +35,6 @@ jobs:
           persist-credentials: false
 
       - name: Resolve Git LFS media via Batch API
-        working-directory: .
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 .agents-tools/scripts/fetch-lfs.py --download docs/posts code/web/public
@@ -53,11 +49,12 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build
-        run: bun run astro build
+      - name: Install & Build
+        run: |
+          set -euo pipefail
+          cd code/web
+          bun install --frozen-lockfile
+          bun run astro build
 
   visual-diff:
     name: Playwright screenshot delta

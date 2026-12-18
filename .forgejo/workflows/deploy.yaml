@@ -16,10 +16,6 @@ concurrency:
   group: production
   cancel-in-progress: false
 
-defaults:
-  run:
-    working-directory: code/web
-
 jobs:
   deploy:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
@@ -45,14 +41,12 @@ jobs:
           persist-credentials: false
 
       - name: Resolve Git LFS media via Batch API
-        working-directory: .
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 .agents-tools/scripts/fetch-lfs.py --download docs/posts code/web/public
 
       - name: Mint Forgejo OIDC token for cloudflare-api-proxy
         id: cf-oidc
-        working-directory: .
         run: |
           python3 - <<'PY'
           import json, os, urllib.request
@@ -77,24 +71,31 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build Astro site
-        run: bun run astro build
+      - name: Install & Build Astro site
+        run: |
+          set -euo pipefail
+          cd code/web
+          bun install --frozen-lockfile
+          bun run astro build
 
       - name: Run database migrations
         if: ${{ secrets.TURSO_DATABASE_URL != '' }}
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-        run: bun run db:migrate
+        run: |
+          set -euo pipefail
+          cd code/web
+          bun run db:migrate
 
       - name: Deploy Astro to Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ steps.cf-oidc.outputs.jwt }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'cd7618208c116e5b6947e6cc0d02b53f' }}
-        run: bunx wrangler deploy
+        run: |
+          set -euo pipefail
+          cd code/web
+          bunx wrangler deploy
 
   sync-screenshots:
     name: Sync Playwright LFS baselines
