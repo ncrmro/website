@@ -63,6 +63,7 @@ jobs:
 
   visual-diff:
     name: Playwright screenshot delta
+    enable-openid-connect: true
     uses: ncrmro/agents/.forgejo/workflows/website-visual-diff.yaml@main
     with:
       mode: check
