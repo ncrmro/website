@@ -1,28 +1,15 @@
 name: Deploy
 
 # Deploys main to Cloudflare through Ocean's internal Envoy OIDC proxy
-# (cloudflare-api-proxy.kube-system.svc.cluster.local:8080).
-#
-# This job never sees or receives the real Cloudflare API token: it passes its
-# short-lived Forgejo OIDC JWT (audience: cloudflare-api-proxy) to Wrangler,
-# and Envoy validates the repository/ref/workflow_ref claims before swapping in
-# the cluster Secret kube-system/cloudflare-api-token upstream to api.cloudflare.com.
+# (cloudflare-api-proxy.kube-system.svc.cluster.local:8080) and syncs updated
+# Playwright screenshot baselines to Git LFS.
 on:
   push:
     branches: [main]
     paths:
       - 'docs/posts/**'
-      - 'code/web/src/**'
-      - 'code/web/public/**'
-      - 'code/web/db/**'
-      - 'code/web/drizzle/**'
-      - 'code/web/package.json'
-      - 'code/web/bun.lock'
-      - 'code/web/astro.config.mjs'
-      - 'code/web/wrangler.jsonc'
-      - 'code/web/drizzle.config.ts'
-      - '.forgejo/workflows/deploy.yml'
-      - '.github/actions/cloudflare-deploy/**'
+      - 'code/web/**'
+      - '.forgejo/workflows/deploy.yaml'
   workflow_dispatch:
 
 concurrency:
@@ -42,11 +29,26 @@ jobs:
       CLOUDFLARE_API_BASE_URL: http://cloudflare-api-proxy.kube-system.svc.cluster.local:8080/client/v4
 
     steps:
-      - name: Checkout
+      - name: Checkout (LFS resolved via Batch API)
         uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          lfs: true
+          lfs: false
           persist-credentials: false
+
+      - name: Checkout ncrmro/agents LFS helper
+        uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ncrmro/agents
+          ref: main
+          path: .agents-tools
+          lfs: false
+          persist-credentials: false
+
+      - name: Resolve Git LFS media via Batch API
+        working-directory: .
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .agents-tools/scripts/fetch-lfs.py --download docs/posts code/web/public
 
       - name: Mint Forgejo OIDC token for cloudflare-api-proxy
         id: cf-oidc
@@ -78,6 +80,9 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Build Astro site
+        run: bun run astro build
+
       - name: Run database migrations
         if: ${{ secrets.TURSO_DATABASE_URL != '' }}
         env:
@@ -86,10 +91,24 @@ jobs:
         run: bun run db:migrate
 
       - name: Deploy Astro to Cloudflare
-        uses: ./.github/actions/cloudflare-deploy
-        with:
-          mode: deploy
-          skip-setup: 'true'
-          working-directory: code/web
-          cloudflare-api-token: ${{ steps.cf-oidc.outputs.jwt }}
-          cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'cd7618208c116e5b6947e6cc0d02b53f' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ steps.cf-oidc.outputs.jwt }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'cd7618208c116e5b6947e6cc0d02b53f' }}
+        run: bunx wrangler deploy
+
+  sync-screenshots:
+    name: Sync Playwright LFS baselines
+    needs: deploy
+    uses: ncrmro/agents/.forgejo/workflows/website-visual-diff.yaml@main
+    with:
+      mode: sync
+      app_dir: code/web
+      package_manager: bun
+      build_cmd: bun run astro build
+      start_cmd: bun run astro preview -- --host 127.0.0.1 --port 4321
+      base_url: http://127.0.0.1:4321
+      routes: '/,/posts'
+      baseline_dir: docs/screenshots
+      lfs_paths: 'docs/posts code/web/public docs/screenshots'
+      publish_report: true
+    secrets: inherit
