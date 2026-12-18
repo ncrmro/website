@@ -30,7 +30,7 @@
     "@quiescent/editor": "0.4.0",
     "@quiescent/git": "0.3.0",
     "@quiescent/server": "0.3.0",
-    "astro": "7.3.5",
+    "astro": "7.4.7",
     "better-auth": "1.7.29",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
