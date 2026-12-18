@@ -63,5 +63,8 @@ jobs:
       - name: Build
         run: bun run astro build
 
+      - name: Run research & trips unit tests
+        run: bun test tests/research.test.mjs tests/trips.test.mjs tests/tiled-mosaic.test.mjs
+
       - name: Verify MCP token exchange through the built Worker
         run: node tests/mcp-worker.mjs

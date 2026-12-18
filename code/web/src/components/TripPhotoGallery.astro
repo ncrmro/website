@@ -1,0 +1,1089 @@
+---
+import { layoutTiledMosaic } from '../lib/tiled-mosaic';
+import TripPhotoTile from './TripPhotoTile.astro';
+import {
+	EMPTY_SECTION_LIKES,
+	isNum,
+	isSafeImmichUrl,
+	isValidMediaFilename,
+	isValidStackId,
+	sortPhotosChronologically,
+	stripFileExt,
+	tripMediaUrl,
+	type TripGateOrCamp,
+	type TripPhoto,
+	type TripRoutePoint,
+	type TripSectionLikes,
+} from '../lib/trips-types';
+
+interface Props {
+	tripSlug: string;
+	sectionSlug: string;
+	sectionTitle: string;
+	photos: TripPhoto[];
+	routePoints?: TripRoutePoint[];
+	gates?: TripGateOrCamp[];
+	sectionLikes?: TripSectionLikes;
+	isAdmin: boolean;
+}
+
+const {
+	tripSlug,
+	sectionSlug,
+	sectionTitle,
+	photos,
+	routePoints = [],
+	gates = [],
+	sectionLikes = EMPTY_SECTION_LIKES,
+	isAdmin,
+} = Astro.props;
+
+const likedOverrides = new Set(sectionLikes.liked);
+const unlikedOverrides = new Set(sectionLikes.unliked);
+const hiddenOverrides = new Set(sectionLikes.hidden ?? []);
+const stackDefaults = sectionLikes.stackDefaults ?? {};
+
+// Keep strictly chronological order (earliest -> latest) matching [photo].astro
+const sortedPhotos = sortPhotosChronologically(photos);
+
+const rawGallery = sortedPhotos
+	.filter((p) => isValidMediaFilename(p.thumbFile) && (isAdmin || !hiddenOverrides.has(p.thumbFile!)))
+	.map((p, idx) => {
+		const file = p.thumbFile!;
+		const stackId = isValidStackId(p.stackId) ? p.stackId : null;
+		const isLiked = likedOverrides.has(file) || (Boolean(p.isFavorite) && !unlikedOverrides.has(file));
+		const isHidden = hiddenOverrides.has(file);
+		const liveVideoSrc = isValidMediaFilename(p.liveVideoFile)
+			? tripMediaUrl(tripSlug, sectionSlug, p.liveVideoFile)
+			: null;
+		return {
+			idx,
+			file,
+			src: tripMediaUrl(tripSlug, sectionSlug, file),
+			photoPageUrl: `/trips/${encodeURIComponent(tripSlug)}/${encodeURIComponent(sectionSlug)}/${encodeURIComponent(stripFileExt(file))}`,
+			liveVideoSrc,
+			stackId,
+			rawIsStackDefault: p.isStackDefault ?? true,
+			date: p.date ?? '',
+			time: p.time ?? '',
+			city: p.city ?? '',
+			lat: isNum(p.lat) ? p.lat : null,
+			lon: isNum(p.lon) ? p.lon : null,
+			camera: p.camera ?? '',
+			hrBpm: isNum(p.hrBpm) ? p.hrBpm : null,
+			hrDevice: p.hrDevice ?? '',
+			hrDeltaMin: isNum(p.hrDeltaMin) ? p.hrDeltaMin : null,
+			spo2Pct: isNum(p.spo2Pct) ? p.spo2Pct : null,
+			spo2Device: p.spo2Device ?? '',
+			hasNicholas: Boolean(p.hasNicholas),
+			isLiked,
+			isHidden,
+			width: isNum(p.width) && p.width > 0 ? p.width : null,
+			height: isNum(p.height) && p.height > 0 ? p.height : null,
+			objectPosition:
+				isNum(p.focusX) && isNum(p.focusY) ? `${p.focusX}% ${p.focusY}%` : null,
+			assetId: isAdmin && typeof p.id === 'string' && p.id ? p.id : null,
+			immichUrl: isAdmin && isSafeImmichUrl(p.immichUrl) ? p.immichUrl : null,
+		};
+	});
+
+const stackMembers = new Map<string, number[]>();
+for (const item of rawGallery) {
+	if (!item.stackId) continue;
+	if (!stackMembers.has(item.stackId)) stackMembers.set(item.stackId, []);
+	stackMembers.get(item.stackId)!.push(item.idx);
+}
+
+const galleryPhotos = rawGallery.map(({ rawIsStackDefault, ...item }) => {
+	if (!item.stackId) {
+		return { ...item, stackSize: 1, isDefaultInStack: true };
+	}
+	const members = stackMembers.get(item.stackId) ?? [item.idx];
+	const visibleMembers = members.filter((mIdx) => !rawGallery[mIdx]?.isHidden);
+	const overrideFile = stackDefaults[item.stackId];
+	const hasValidOverride =
+		overrideFile && visibleMembers.some((mIdx) => rawGallery[mIdx]?.file === overrideFile);
+	const hasRawDefault = visibleMembers.some((mIdx) => rawGallery[mIdx]?.rawIsStackDefault);
+	const fallbackDefaultIdx = visibleMembers[0] ?? members[0];
+	const isDefaultInStack = hasValidOverride
+		? item.file === overrideFile
+		: hasRawDefault
+			? rawIsStackDefault && !item.isHidden
+			: item.idx === fallbackDefaultIdx;
+	return { ...item, stackSize: members.length, isDefaultInStack };
+});
+
+const hasStacks = stackMembers.size > 0;
+const likedCount = galleryPhotos.filter((p) => p.isLiked && !p.isHidden).length;
+const hiddenCount = galleryPhotos.filter((p) => p.isHidden).length;
+const likesApiUrl = `/api/trips/${encodeURIComponent(tripSlug)}/${encodeURIComponent(sectionSlug)}/likes`;
+
+const initialVisiblePhotos = galleryPhotos
+	.filter((item) => !item.isHidden && (!hasStacks || item.isDefaultInStack))
+	.map((item) => ({ ...item, priority: (item.isLiked ? 'hero' : 'normal') as 'hero' | 'normal' }));
+const initialHiddenPhotos = galleryPhotos.filter(
+	(item) => item.isHidden || (hasStacks && !item.isDefaultInStack),
+);
+const initialRows = layoutTiledMosaic(initialVisiblePhotos, { mode: 'gallery' });
+
+const routeContext = {
+	points: routePoints
+		.filter((p) => isNum(p.lat) && isNum(p.lon))
+		.map((p) => [p.lat, p.lon] as [number, number]),
+	gates: gates
+		.filter((g) => isNum(g.lat) && isNum(g.lon))
+		.map((g) => ({
+			name: g.name,
+			lat: g.lat,
+			lon: g.lon,
+			elevationM: isNum(g.elevationM) ? g.elevationM : null,
+		})),
+};
+---
+<section
+	aria-label={`Photos from ${sectionTitle}`}
+	data-gallery-root={sectionSlug}
+	data-likes-api={isAdmin ? likesApiUrl : undefined}
+	data-default-filter={hasStacks ? 'deduped' : 'all'}
+	data-is-admin={isAdmin ? 'true' : 'false'}
+	class="space-y-3"
+>
+	{galleryPhotos.length > 0 && (hasStacks || likedCount > 0 || isAdmin) && (
+		<div class="flex flex-wrap items-center justify-end gap-1.5 text-xs" role="group" aria-label="Filter gallery photos">
+			{hasStacks && (
+				<button
+					type="button"
+					data-gallery-filter="deduped"
+					class="cursor-pointer rounded-full border border-slate-800 bg-slate-800 px-3 py-1 font-medium text-white transition-colors dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900"
+				>
+					Deduplicated
+				</button>
+			)}
+			<button
+				type="button"
+				data-gallery-filter="all"
+				class:list={[
+					'cursor-pointer rounded-full border px-3 py-1 font-medium transition-colors',
+					!hasStacks
+						? 'border-slate-800 bg-slate-800 text-white dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900'
+						: 'border-gray-300 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800',
+				]}
+			>
+				All
+			</button>
+			{(likedCount > 0 || isAdmin) && (
+				<button
+					type="button"
+					data-gallery-filter="liked"
+					class="cursor-pointer rounded-full border border-gray-300 px-3 py-1 font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+				>
+					♥ Liked (<span data-role="liked-count">{likedCount}</span>)
+				</button>
+			)}
+			{isAdmin && (
+				<button
+					type="button"
+					data-gallery-filter="hidden"
+					hidden={hiddenCount === 0}
+					class="cursor-pointer rounded-full border border-gray-300 px-3 py-1 font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+				>
+					Hidden (<span data-role="hidden-count">{hiddenCount}</span>)
+				</button>
+			)}
+		</div>
+	)}
+
+	{galleryPhotos.length > 0 ? (
+		<>
+			<div data-role="mosaic" class="flex w-full flex-col gap-1.5">
+				{initialRows.map((row) => (
+					<div
+						data-mosaic-row
+						class:list={[
+							'flex w-full gap-1.5 overflow-hidden',
+							row.heightTier === 'tall'
+								? 'h-[240px] sm:h-[340px] lg:h-[400px]'
+								: 'h-[200px] sm:h-[280px] lg:h-[340px]',
+						]}
+					>
+						{row.columns.map((col) => (
+							<div style={`flex: ${col.weight} 1 0%;`} class="flex min-w-0 flex-col gap-1.5">
+								{col.items.map((item) => (
+									<TripPhotoTile item={item} sectionTitle={sectionTitle} isAdmin={isAdmin} />
+								))}
+							</div>
+						))}
+					</div>
+				))}
+			</div>
+
+			<div data-role="pool" hidden>
+				{initialHiddenPhotos.map((item) => (
+					<TripPhotoTile item={item} sectionTitle={sectionTitle} isAdmin={isAdmin} />
+				))}
+			</div>
+
+			<p
+				data-role="empty-liked"
+				hidden
+				class="rounded-lg border border-dashed border-gray-300 p-6 text-center text-xs text-slate-500 dark:border-gray-700 dark:text-gray-400"
+			>
+				No liked photos in this chapter yet.
+			</p>
+
+			<script
+				type="application/json"
+				data-role="payload"
+				set:html={JSON.stringify(galleryPhotos).replace(/</g, '\\u003c')}
+			/>
+			<script
+				type="application/json"
+				data-role="route-context"
+				set:html={JSON.stringify(routeContext).replace(/</g, '\\u003c')}
+			/>
+		</>
+	) : (
+		<p class="text-sm text-slate-500 dark:text-gray-400">
+			No gallery photos available for this chapter yet.
+		</p>
+	)}
+</section>
+
+<script>
+	import L from 'leaflet';
+	import { layoutTiledMosaic } from '../lib/tiled-mosaic';
+	import { updateImmichAsset } from '../lib/trips-immich-pkce';
+
+	interface GalleryItem {
+		idx: number;
+		file: string;
+		src: string;
+		photoPageUrl?: string;
+		liveVideoSrc: string | null;
+		stackId: string | null;
+		stackSize: number;
+		isDefaultInStack: boolean;
+		date: string;
+		time: string;
+		city: string;
+		lat: number | null;
+		lon: number | null;
+		camera: string;
+		hrBpm: number | null;
+		hrDevice: string;
+		hrDeltaMin: number | null;
+		spo2Pct: number | null;
+		spo2Device: string;
+		hasNicholas: boolean;
+		isLiked: boolean;
+		isHidden?: boolean;
+		width?: number | null;
+		height?: number | null;
+		focusX?: number | null;
+		focusY?: number | null;
+		objectPosition?: string | null;
+		assetId?: string | null;
+		immichUrl: string | null;
+	}
+
+	interface RouteContext {
+		points: Array<[number, number]>;
+		gates: Array<{ name: string; lat: number; lon: number; elevationM: number | null }>;
+	}
+
+	interface GalleryController {
+		items: GalleryItem[];
+		routeCtx: RouteContext;
+		isAdmin: boolean;
+		toggleLike: (idx: number) => Promise<void>;
+		toggleHide: (idx: number) => Promise<void>;
+		setStackDefault: (idx: number) => Promise<void>;
+	}
+
+	function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+		const R = 6371;
+		const r = (d: number) => (d * Math.PI) / 180;
+		const a =
+			Math.sin(r(lat2 - lat1) / 2) ** 2 +
+			Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lon2 - lon1) / 2) ** 2;
+		return 2 * R * Math.asin(Math.sqrt(a));
+	}
+
+	function fmtCoord(lat: number, lon: number): string {
+		const ns = lat >= 0 ? 'N' : 'S';
+		const ew = lon >= 0 ? 'E' : 'W';
+		return `${Math.abs(lat).toFixed(4)}° ${ns}, ${Math.abs(lon).toFixed(4)}° ${ew}`;
+	}
+
+	function fmtDatePretty(iso: string): string {
+		if (!iso) return '';
+		const d = new Date(`${iso}T00:00:00Z`);
+		if (Number.isNaN(d.valueOf())) return iso;
+		return d.toLocaleDateString('en-US', {
+			month: 'short',
+			day: 'numeric',
+			year: 'numeric',
+			timeZone: 'UTC',
+		});
+	}
+
+	// Build ONE shared Lightbox dialog on document.body for all chapter galleries on the page
+	function createSharedLightbox() {
+		const dialog = document.createElement('dialog');
+		dialog.setAttribute('aria-label', 'Photo details and zoomed map');
+		dialog.className =
+			'm-auto max-h-[94vh] w-[min(96vw,1220px)] overflow-hidden rounded-xl border border-gray-700 bg-gray-950 p-0 text-white shadow-2xl backdrop:bg-black/85';
+		dialog.innerHTML = `
+			<div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 px-4 py-2.5 text-xs">
+				<span data-lb="counter" class="font-mono text-gray-300"></span>
+				<div class="flex flex-wrap items-center gap-2">
+					<button type="button" data-lb="live-toggle" hidden class="cursor-pointer rounded border border-amber-500/70 bg-amber-500/20 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-200 hover:bg-amber-500/30">▶ LIVE</button>
+					<button type="button" data-lb="set-default" hidden class="cursor-pointer rounded border border-emerald-500/70 bg-emerald-600/25 px-2.5 py-1 text-emerald-200 hover:bg-emerald-600/40">Set as Default</button>
+					<button type="button" data-lb="like" hidden class="cursor-pointer rounded border border-gray-700 px-2.5 py-1 text-gray-200 hover:bg-gray-800">♡ Like</button>
+					<button type="button" data-lb="hide" hidden class="cursor-pointer rounded border border-gray-700 px-2.5 py-1 text-gray-200 hover:bg-red-900/60">Hide</button>
+					<button type="button" data-lb="prev" class="cursor-pointer rounded border border-gray-700 px-2.5 py-1 text-gray-200 hover:bg-gray-800">← Prev</button>
+					<button type="button" data-lb="next" class="cursor-pointer rounded border border-gray-700 px-2.5 py-1 text-gray-200 hover:bg-gray-800">Next →</button>
+					<button type="button" data-lb="close" class="cursor-pointer rounded border border-gray-700 px-2.5 py-1 text-gray-200 hover:bg-gray-800">Close ✕</button>
+				</div>
+			</div>
+			<div class="grid max-h-[84vh] overflow-y-auto lg:grid-cols-[minmax(0,1fr)_340px]">
+				<div class="flex flex-col bg-black">
+					<div class="relative flex min-h-[42vh] flex-1 items-center justify-center p-2 lg:min-h-[68vh]">
+						<img data-lb="img" alt="" class="max-h-[70vh] max-w-full object-contain" />
+						<video data-lb="video" hidden muted loop playsinline class="max-h-[70vh] max-w-full object-contain"></video>
+					</div>
+					<div data-lb="stack-strip" hidden class="flex items-center gap-2 overflow-x-auto border-t border-gray-800 bg-gray-900/90 px-4 py-2"></div>
+				</div>
+				<aside class="flex flex-col gap-4 border-t border-gray-800 bg-gray-950 p-4 text-xs lg:border-t-0 lg:border-l">
+					<div data-lb="map-wrap" hidden class="space-y-1.5">
+						<div data-lb="map" class="h-52 w-full overflow-hidden rounded-lg border border-gray-800 bg-gray-900"></div>
+						<div data-lb="coords" class="font-mono text-[10px] text-gray-400"></div>
+					</div>
+					<div data-lb="caption" class="space-y-1"></div>
+					<dl data-lb="details" class="grid grid-cols-2 gap-2 text-[11px]"></dl>
+					<div class="mt-auto flex flex-col gap-2">
+						<a data-lb="permalink" hidden class="inline-flex items-center justify-center rounded-md border border-gray-700 px-3 py-2 text-xs font-medium text-gray-200 hover:bg-gray-800">Open Photo Page ↗</a>
+						<a data-lb="immich" hidden target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-500">Open in Immich ↗</a>
+					</div>
+				</aside>
+			</div>
+		`;
+		document.body.appendChild(dialog);
+
+		const q = <T extends HTMLElement>(role: string) => dialog.querySelector<T>(`[data-lb="${role}"]`)!;
+		const imgEl = q<HTMLImageElement>('img');
+		const videoEl = q<HTMLVideoElement>('video');
+		const liveToggleBtn = q<HTMLButtonElement>('live-toggle');
+		const setDefaultBtn = q<HTMLButtonElement>('set-default');
+		const likeBtn = q<HTMLButtonElement>('like');
+		const hideBtn = q<HTMLButtonElement>('hide');
+		const stackStripEl = q<HTMLElement>('stack-strip');
+		const counterEl = q<HTMLElement>('counter');
+		const captionEl = q<HTMLElement>('caption');
+		const detailsEl = q<HTMLElement>('details');
+		const mapWrapEl = q<HTMLElement>('map-wrap');
+		const mapEl = q<HTMLElement>('map');
+		const coordsEl = q<HTMLElement>('coords');
+		const permalinkEl = q<HTMLAnchorElement>('permalink');
+		const immichEl = q<HTMLAnchorElement>('immich');
+
+		let activeCtrl: GalleryController | null = null;
+		let currentIdx = 0;
+		let lbMap: L.Map | null = null;
+		let lbOverlay: L.LayerGroup | null = null;
+
+		function stopVideo() {
+			videoEl.pause();
+			videoEl.hidden = true;
+			imgEl.hidden = false;
+			liveToggleBtn.textContent = '▶ LIVE';
+		}
+
+		function updateLikeButton(liked: boolean) {
+			likeBtn.textContent = liked ? '♥ Liked' : '♡ Like';
+			likeBtn.classList.toggle('border-rose-500', liked);
+			likeBtn.classList.toggle('bg-rose-600', liked);
+			likeBtn.classList.toggle('text-white', liked);
+			likeBtn.classList.toggle('border-gray-700', !liked);
+		}
+
+		function updateHideButton(hidden: boolean) {
+			hideBtn.textContent = hidden ? 'Unhide' : 'Hide';
+			hideBtn.classList.toggle('border-red-500', hidden);
+			hideBtn.classList.toggle('bg-red-600', hidden);
+			hideBtn.classList.toggle('text-white', hidden);
+			hideBtn.classList.toggle('border-gray-700', !hidden);
+		}
+
+		function addDetailCard(label: string, value: string, sub?: string) {
+			const card = document.createElement('div');
+			card.className = 'rounded-md border border-gray-800 bg-gray-900/70 p-2';
+			const dt = document.createElement('dt');
+			dt.className = 'text-[10px] uppercase tracking-wide text-gray-400';
+			dt.textContent = label;
+			const dd = document.createElement('dd');
+			dd.className = 'mt-0.5 font-medium text-white';
+			dd.textContent = value;
+			card.appendChild(dt);
+			card.appendChild(dd);
+			if (sub) {
+				const s = document.createElement('div');
+				s.className = 'mt-0.5 text-[10px] text-gray-400';
+				s.textContent = sub;
+				card.appendChild(s);
+			}
+			detailsEl.appendChild(card);
+		}
+
+		function updateMap(item: GalleryItem, routeCtx: RouteContext) {
+			if (item.lat === null || item.lon === null) {
+				mapWrapEl.hidden = true;
+				return;
+			}
+			mapWrapEl.hidden = false;
+			coordsEl.textContent = fmtCoord(item.lat, item.lon);
+
+			if (!lbMap) {
+				lbMap = L.map(mapEl, { zoomControl: true, attributionControl: false });
+				const satellite = L.tileLayer(
+					'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+					{ maxZoom: 18 },
+				);
+				const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17 });
+				satellite.addTo(lbMap);
+				L.control.layers({ Sat: satellite, Topo: topo }, undefined, { position: 'topright' }).addTo(lbMap);
+				lbOverlay = L.layerGroup().addTo(lbMap);
+			}
+
+			lbOverlay?.clearLayers();
+			if (routeCtx.points.length > 1) {
+				L.polyline(routeCtx.points, { color: '#38bdf8', weight: 2.5, opacity: 0.75 }).addTo(lbOverlay!);
+			}
+			for (const g of routeCtx.gates) {
+				const tip = document.createElement('span');
+				tip.textContent = g.name;
+				L.circleMarker([g.lat, g.lon], {
+					radius: 4,
+					color: '#f59e0b',
+					fillColor: '#fbbf24',
+					fillOpacity: 0.9,
+					weight: 1.5,
+				})
+					.bindTooltip(tip)
+					.addTo(lbOverlay!);
+			}
+			L.circleMarker([item.lat, item.lon], {
+				radius: 7,
+				color: '#ffffff',
+				fillColor: '#f43f5e',
+				fillOpacity: 0.95,
+				weight: 2.5,
+			}).addTo(lbOverlay!);
+
+			requestAnimationFrame(() => {
+				lbMap?.invalidateSize();
+				lbMap?.setView([item.lat!, item.lon!], 15, { animate: false });
+			});
+		}
+
+		function renderStackStrip(item: GalleryItem, items: GalleryItem[]) {
+			if (!item.stackId || item.stackSize <= 1) {
+				stackStripEl.hidden = true;
+				stackStripEl.textContent = '';
+				return;
+			}
+			const siblings = items.filter((x) => x.stackId === item.stackId);
+			stackStripEl.textContent = '';
+			const label = document.createElement('span');
+			label.className = 'shrink-0 text-[11px] font-medium text-gray-400';
+			label.textContent = `Burst (${siblings.length}):`;
+			stackStripEl.appendChild(label);
+
+			for (const sib of siblings) {
+				const btn = document.createElement('button');
+				btn.type = 'button';
+				btn.className =
+					'relative h-12 w-16 shrink-0 cursor-pointer overflow-hidden rounded border-2 transition-all ' +
+					(sib.idx === item.idx
+						? 'border-white opacity-100'
+						: 'border-transparent opacity-65 hover:opacity-100');
+				const thumb = document.createElement('img');
+				thumb.src = sib.src;
+				thumb.alt = `Take ${sib.idx + 1}`;
+				thumb.className = 'h-full w-full object-cover';
+				btn.appendChild(thumb);
+				if (sib.isDefaultInStack) {
+					const dot = document.createElement('span');
+					dot.className =
+						'absolute right-0.5 bottom-0.5 rounded bg-emerald-600 px-1 text-[8px] font-semibold text-white';
+					dot.textContent = 'DEF';
+					btn.appendChild(dot);
+				}
+				btn.addEventListener('click', () => show(sib.idx));
+				stackStripEl.appendChild(btn);
+			}
+			stackStripEl.hidden = false;
+		}
+
+		function show(index: number) {
+			if (!activeCtrl || !activeCtrl.items.length) return;
+			const { items, routeCtx, isAdmin } = activeCtrl;
+			currentIdx = (index + items.length) % items.length;
+			const item = items[currentIdx];
+			stopVideo();
+
+			imgEl.src = item.src;
+			imgEl.alt = item.city || `Photo ${currentIdx + 1}`;
+			counterEl.textContent = `#${currentIdx + 1} / ${items.length}${item.isLiked ? ' · ♥ Liked' : ''}`;
+			liveToggleBtn.hidden = !item.liveVideoSrc;
+			likeBtn.hidden = !isAdmin;
+			hideBtn.hidden = !isAdmin;
+			if (isAdmin) {
+				updateLikeButton(item.isLiked);
+				updateHideButton(Boolean(item.isHidden));
+			}
+			setDefaultBtn.hidden = !(
+				isAdmin &&
+				item.stackId &&
+				item.stackSize > 1 &&
+				!item.isDefaultInStack
+			);
+
+			renderStackStrip(item, items);
+			updateMap(item, routeCtx);
+
+			captionEl.textContent = '';
+			const title = document.createElement('div');
+			title.className = 'text-sm font-semibold text-white';
+			title.textContent = item.city || 'Captured Moment';
+			captionEl.appendChild(title);
+			const when = [fmtDatePretty(item.date), item.time].filter(Boolean).join(' · ');
+			if (when) {
+				const sub = document.createElement('div');
+				sub.className = 'font-mono text-[11px] text-gray-400';
+				sub.textContent = when;
+				captionEl.appendChild(sub);
+			}
+
+			detailsEl.textContent = '';
+			if (item.hrBpm !== null) {
+				const sub = [item.hrDevice, item.hrDeltaMin !== null ? `±${item.hrDeltaMin}m` : '']
+					.filter(Boolean)
+					.join(' · ');
+				addDetailCard('Heart Rate', `${item.hrBpm} bpm`, sub || undefined);
+			}
+			if (item.spo2Pct !== null) {
+				addDetailCard('Blood Oxygen', `${item.spo2Pct}%`, item.spo2Device || undefined);
+			}
+			if (item.camera) {
+				addDetailCard('Camera', item.camera, item.liveVideoSrc ? 'Live Photo' : undefined);
+			} else if (item.liveVideoSrc) {
+				addDetailCard('Format', 'Live Photo', 'Motion clip ready');
+			}
+			if (item.stackSize > 1) {
+				addDetailCard(
+					'Burst Stack',
+					`${item.stackSize} takes`,
+					item.isDefaultInStack ? 'Default frame' : 'Alternate frame',
+				);
+			}
+			if (item.lat !== null && item.lon !== null && routeCtx.gates.length > 0) {
+				let nearest = routeCtx.gates[0];
+				let bestKm = haversineKm(item.lat, item.lon, nearest.lat, nearest.lon);
+				for (const g of routeCtx.gates.slice(1)) {
+					const d = haversineKm(item.lat, item.lon, g.lat, g.lon);
+					if (d < bestKm) {
+						bestKm = d;
+						nearest = g;
+					}
+				}
+				if (bestKm <= 10) {
+					addDetailCard(
+						'Nearest Landmark',
+						nearest.name,
+						[
+							nearest.elevationM !== null ? `${nearest.elevationM.toLocaleString()} m` : '',
+							`${bestKm < 1 ? `${Math.round(bestKm * 1000)} m` : `${bestKm.toFixed(1)} km`} away`,
+						]
+							.filter(Boolean)
+							.join(' · '),
+					);
+				}
+			}
+
+			if (item.photoPageUrl) {
+				permalinkEl.href = item.photoPageUrl;
+				permalinkEl.hidden = false;
+			} else {
+				permalinkEl.removeAttribute('href');
+				permalinkEl.hidden = true;
+			}
+
+			if (item.immichUrl) {
+				immichEl.href = item.immichUrl;
+				immichEl.hidden = false;
+			} else {
+				immichEl.removeAttribute('href');
+				immichEl.hidden = true;
+			}
+		}
+
+		liveToggleBtn.addEventListener('click', () => {
+			const item = activeCtrl?.items[currentIdx];
+			if (!item?.liveVideoSrc) return;
+			if (!videoEl.hidden) {
+				stopVideo();
+				return;
+			}
+			videoEl.src = item.liveVideoSrc;
+			videoEl.currentTime = 0;
+			imgEl.hidden = true;
+			videoEl.hidden = false;
+			liveToggleBtn.textContent = '⏸ STILL';
+			void videoEl.play().catch(() => stopVideo());
+		});
+
+		setDefaultBtn.addEventListener('click', () => {
+			if (!activeCtrl) return;
+			void activeCtrl.setStackDefault(currentIdx).then(() => show(currentIdx));
+		});
+		likeBtn.addEventListener('click', () => {
+			if (!activeCtrl) return;
+			void activeCtrl.toggleLike(currentIdx).then(() => {
+				const item = activeCtrl?.items[currentIdx];
+				if (item) updateLikeButton(item.isLiked);
+			});
+		});
+		hideBtn.addEventListener('click', () => {
+			if (!activeCtrl) return;
+			void activeCtrl.toggleHide(currentIdx).then(() => {
+				const item = activeCtrl?.items[currentIdx];
+				if (item) updateHideButton(Boolean(item.isHidden));
+			});
+		});
+		q<HTMLButtonElement>('prev').addEventListener('click', () => show(currentIdx - 1));
+		q<HTMLButtonElement>('next').addEventListener('click', () => show(currentIdx + 1));
+		q<HTMLButtonElement>('close').addEventListener('click', () => {
+			stopVideo();
+			dialog.close();
+		});
+		dialog.addEventListener('close', stopVideo);
+		dialog.addEventListener('click', (e) => {
+			if (e.target === dialog) {
+				stopVideo();
+				dialog.close();
+			}
+		});
+		dialog.addEventListener('keydown', (e) => {
+			if (e.key === 'ArrowLeft') {
+				e.preventDefault();
+				show(currentIdx - 1);
+			} else if (e.key === 'ArrowRight') {
+				e.preventDefault();
+				show(currentIdx + 1);
+			}
+		});
+
+		return {
+			open(ctrl: GalleryController, idx: number) {
+				activeCtrl = ctrl;
+				show(idx);
+				dialog.showModal();
+			},
+			destroy() {
+				stopVideo();
+				if (dialog.open) dialog.close();
+				lbMap?.remove();
+				lbMap = null;
+				lbOverlay = null;
+				dialog.remove();
+			},
+		};
+	}
+
+	let galleriesCleanup: (() => void) | null = null;
+
+	function initPhotoGalleries() {
+		galleriesCleanup?.();
+		galleriesCleanup = null;
+
+		const roots = document.querySelectorAll<HTMLElement>('[data-gallery-root]');
+		if (roots.length === 0) return;
+
+		const ac = new AbortController();
+		const { signal } = ac;
+		const lightbox = createSharedLightbox();
+
+		// Share ONE scroll + pointermove tracker across all galleries on the page
+		let lastScrollAt = 0;
+		let lastPointerMoveAt = 0;
+		const activeHoverTimers = new Set<number>();
+		window.addEventListener(
+			'scroll',
+			() => {
+				lastScrollAt = performance.now();
+				for (const id of activeHoverTimers) window.clearTimeout(id);
+				activeHoverTimers.clear();
+			},
+			{ passive: true, signal },
+		);
+		window.addEventListener(
+			'pointermove',
+			() => {
+				lastPointerMoveAt = performance.now();
+			},
+			{ passive: true, signal },
+		);
+
+		const activeBtnClasses = [
+			'border-slate-800',
+			'bg-slate-800',
+			'text-white',
+			'dark:border-gray-100',
+			'dark:bg-gray-100',
+			'dark:text-gray-900',
+		];
+		const inactiveBtnClasses = [
+			'border-gray-300',
+			'text-gray-700',
+			'hover:bg-gray-100',
+			'dark:border-gray-600',
+			'dark:text-gray-200',
+			'dark:hover:bg-gray-800',
+		];
+
+		roots.forEach((root) => {
+			const mosaicEl = root.querySelector<HTMLElement>('[data-role="mosaic"]');
+			const poolEl = root.querySelector<HTMLElement>('[data-role="pool"]');
+			const payloadEl = root.querySelector<HTMLScriptElement>('[data-role="payload"]');
+			const routeCtxEl = root.querySelector<HTMLScriptElement>('[data-role="route-context"]');
+			const likedCountEl = root.querySelector<HTMLElement>('[data-role="liked-count"]');
+			const hiddenCountEl = root.querySelector<HTMLElement>('[data-role="hidden-count"]');
+			const hiddenFilterBtn = root.querySelector<HTMLButtonElement>('[data-gallery-filter="hidden"]');
+			const emptyLikedEl = root.querySelector<HTMLElement>('[data-role="empty-liked"]');
+			if (!mosaicEl || !payloadEl) return;
+
+			const items = JSON.parse(payloadEl.textContent || '[]') as GalleryItem[];
+			const routeCtx = routeCtxEl
+				? (JSON.parse(routeCtxEl.textContent || '{}') as RouteContext)
+				: { points: [], gates: [] };
+			const likesApi = root.dataset.likesApi;
+			const isAdmin = root.dataset.isAdmin === 'true';
+			let activeFilter: 'deduped' | 'all' | 'liked' | 'hidden' =
+				root.dataset.defaultFilter === 'deduped' ? 'deduped' : 'all';
+
+			const tileMap = new Map<number, HTMLElement>();
+			root.querySelectorAll<HTMLElement>('[data-mosaic-tile]').forEach((tile) => {
+				tileMap.set(Number(tile.dataset.mosaicTile), tile);
+			});
+
+			function applyFilter() {
+				let visibleLiked = 0;
+				let hiddenTotal = 0;
+				const visibleEntries: Array<{
+					idx: number;
+					priority: 'hero' | 'normal';
+					width?: number | null;
+					height?: number | null;
+					el: HTMLElement;
+				}> = [];
+				const hiddenEls: HTMLElement[] = [];
+
+				for (const item of items) {
+					const tile = tileMap.get(item.idx);
+					if (!tile) continue;
+					const isHidden = Boolean(item.isHidden);
+					if (isHidden) hiddenTotal++;
+					else if (item.isLiked) visibleLiked++;
+
+					const showTile =
+						activeFilter === 'hidden'
+							? isHidden
+							: !isHidden &&
+								(activeFilter === 'all' ||
+									(activeFilter === 'liked' && item.isLiked) ||
+									(activeFilter === 'deduped' && item.isDefaultInStack));
+					if (showTile) {
+						visibleEntries.push({
+							idx: item.idx,
+							priority: item.isLiked ? 'hero' : 'normal',
+							width: item.width,
+							height: item.height,
+							el: tile,
+						});
+					} else {
+						hiddenEls.push(tile);
+					}
+				}
+
+				const rows = layoutTiledMosaic(visibleEntries, { mode: 'gallery' });
+				const frag = document.createDocumentFragment();
+				for (const row of rows) {
+					const rowDiv = document.createElement('div');
+					rowDiv.dataset.mosaicRow = '';
+					rowDiv.className =
+						'flex w-full gap-1.5 overflow-hidden ' +
+						(row.heightTier === 'tall'
+							? 'h-[240px] sm:h-[340px] lg:h-[400px]'
+							: 'h-[200px] sm:h-[280px] lg:h-[340px]');
+					for (const col of row.columns) {
+						const colDiv = document.createElement('div');
+						colDiv.style.flex = `${col.weight} 1 0%`;
+						colDiv.className = 'flex min-w-0 flex-col gap-1.5';
+						for (const entry of col.items) colDiv.appendChild(entry.el);
+						rowDiv.appendChild(colDiv);
+					}
+					frag.appendChild(rowDiv);
+				}
+				mosaicEl!.textContent = '';
+				mosaicEl!.appendChild(frag);
+				if (poolEl) {
+					for (const el of hiddenEls) poolEl.appendChild(el);
+				}
+				if (likedCountEl) likedCountEl.textContent = String(visibleLiked);
+				if (hiddenCountEl) hiddenCountEl.textContent = String(hiddenTotal);
+				if (hiddenFilterBtn) hiddenFilterBtn.hidden = hiddenTotal === 0 && activeFilter !== 'hidden';
+				if (emptyLikedEl) emptyLikedEl.hidden = !(activeFilter === 'liked' && visibleLiked === 0);
+			}
+
+			function updateTileVisual(idx: number, liked: boolean) {
+				const tile = tileMap.get(idx);
+				if (!tile) return;
+				tile.dataset.liked = liked ? 'true' : 'false';
+				const btn = tile.querySelector<HTMLButtonElement>('[data-like-toggle]');
+				if (btn) btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+				applyFilter();
+			}
+
+			function updateTileHiddenVisual(idx: number, hidden: boolean) {
+				const tile = tileMap.get(idx);
+				if (!tile) return;
+				tile.dataset.hiddenPhoto = hidden ? 'true' : 'false';
+				const btn = tile.querySelector<HTMLButtonElement>('[data-hide-toggle]');
+				if (btn) {
+					btn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+					btn.textContent = hidden ? 'Unhide' : '✕';
+					btn.title = hidden
+						? 'Unhide photo (restore to gallery)'
+						: 'Hide photo from public gallery';
+				}
+				applyFilter();
+			}
+
+			async function toggleHide(idx: number) {
+				if (!likesApi) return;
+				const item = items[idx];
+				if (!item) return;
+				const nextHidden = !item.isHidden;
+				item.isHidden = nextHidden;
+				updateTileHiddenVisual(idx, nextHidden);
+				try {
+					const res = await fetch(likesApi, {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ file: item.file, hidden: nextHidden }),
+					});
+					if (!res.ok) throw new Error('Hide update failed');
+					if (item.assetId) {
+						void updateImmichAsset(item.assetId, {
+							visibility: nextHidden ? 'archive' : 'timeline',
+						});
+					}
+				} catch {
+					item.isHidden = !nextHidden;
+					updateTileHiddenVisual(idx, Boolean(item.isHidden));
+				}
+			}
+
+			async function toggleLike(idx: number) {
+				if (!likesApi) return;
+				const item = items[idx];
+				if (!item) return;
+				const nextLiked = !item.isLiked;
+				item.isLiked = nextLiked;
+				updateTileVisual(idx, nextLiked);
+				try {
+					const res = await fetch(likesApi, {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ file: item.file, liked: nextLiked }),
+					});
+					if (!res.ok) throw new Error('Like update failed');
+					if (item.assetId) {
+						void updateImmichAsset(item.assetId, { isFavorite: nextLiked });
+					}
+				} catch {
+					item.isLiked = !nextLiked;
+					updateTileVisual(idx, item.isLiked);
+				}
+			}
+
+			async function setStackDefault(idx: number) {
+				if (!likesApi) return;
+				const item = items[idx];
+				if (!item?.stackId) return;
+				const stackId = item.stackId;
+				const prevDefaults = items
+					.filter((c) => c.stackId === stackId)
+					.map((c) => [c.idx, c.isDefaultInStack] as const);
+				for (const candidate of items) {
+					if (candidate.stackId === stackId) {
+						candidate.isDefaultInStack = candidate.idx === idx;
+					}
+				}
+				applyFilter();
+				try {
+					const res = await fetch(likesApi, {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ stackId, defaultFile: item.file }),
+					});
+					if (!res.ok) throw new Error('Stack default update failed');
+				} catch {
+					for (const [cIdx, wasDefault] of prevDefaults) {
+						if (items[cIdx]) items[cIdx].isDefaultInStack = wasDefault;
+					}
+					applyFilter();
+				}
+			}
+
+			const controller: GalleryController = {
+				items,
+				routeCtx,
+				isAdmin,
+				toggleLike,
+				toggleHide,
+				setStackDefault,
+			};
+
+			const sectionSlug = root.dataset.galleryRoot ?? '';
+			let hoverMapTimer: number | null = null;
+			let didDispatchFocus = false;
+
+			mosaicEl.addEventListener('mouseleave', () => {
+				if (hoverMapTimer !== null) {
+					window.clearTimeout(hoverMapTimer);
+					activeHoverTimers.delete(hoverMapTimer);
+					hoverMapTimer = null;
+				}
+				if (didDispatchFocus) {
+					didDispatchFocus = false;
+					window.dispatchEvent(new CustomEvent('trip:photo-blur', { detail: { sectionSlug } }));
+				}
+			});
+
+			tileMap.forEach((tile) => {
+				const tileIdx = Number(tile.dataset.mosaicTile ?? -1);
+				const item = items[tileIdx];
+				const liveSrc = tile.dataset.liveSrc;
+				const trigger = tile.querySelector<HTMLButtonElement>('[data-lightbox-open]');
+
+				if (item && item.lat !== null && item.lon !== null) {
+					tile.addEventListener('mouseenter', () => {
+						const now = performance.now();
+						if (now - lastScrollAt < 260 || now - lastPointerMoveAt > 180) return;
+						if (hoverMapTimer !== null) {
+							window.clearTimeout(hoverMapTimer);
+							activeHoverTimers.delete(hoverMapTimer);
+						}
+						hoverMapTimer = window.setTimeout(() => {
+							if (hoverMapTimer !== null) activeHoverTimers.delete(hoverMapTimer);
+							if (performance.now() - lastScrollAt < 260) return;
+							didDispatchFocus = true;
+							window.dispatchEvent(
+								new CustomEvent('trip:photo-focus', {
+									detail: { lat: item.lat, lon: item.lon },
+								}),
+							);
+						}, 220);
+						activeHoverTimers.add(hoverMapTimer);
+					});
+				}
+
+				if (liveSrc && trigger) {
+					let hoverVideo: HTMLVideoElement | null = null;
+					tile.addEventListener('mouseenter', () => {
+						if (!hoverVideo) {
+							hoverVideo = document.createElement('video');
+							hoverVideo.src = liveSrc;
+							hoverVideo.muted = true;
+							hoverVideo.loop = true;
+							hoverVideo.playsInline = true;
+							hoverVideo.preload = 'auto';
+							hoverVideo.className =
+								'pointer-events-none absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-200';
+							if (item?.objectPosition) {
+								hoverVideo.style.objectPosition = item.objectPosition;
+							}
+							hoverVideo.addEventListener('playing', () => {
+								hoverVideo?.classList.remove('opacity-0');
+								hoverVideo?.classList.add('opacity-100');
+							});
+							trigger.appendChild(hoverVideo);
+						}
+						hoverVideo.currentTime = 0;
+						void hoverVideo.play().catch(() => {});
+					});
+					tile.addEventListener('mouseleave', () => {
+						if (!hoverVideo) return;
+						hoverVideo.pause();
+						hoverVideo.classList.remove('opacity-100');
+						hoverVideo.classList.add('opacity-0');
+					});
+				}
+
+				trigger?.addEventListener('click', () => {
+					lightbox.open(controller, Number(trigger.dataset.lightboxOpen ?? 0));
+				});
+
+				const likeBtn = tile.querySelector<HTMLButtonElement>('[data-like-toggle]');
+				likeBtn?.addEventListener('click', (e) => {
+					e.stopPropagation();
+					void toggleLike(Number(likeBtn.dataset.likeToggle ?? 0));
+				});
+
+				const hideBtn = tile.querySelector<HTMLButtonElement>('[data-hide-toggle]');
+				hideBtn?.addEventListener('click', (e) => {
+					e.stopPropagation();
+					void toggleHide(Number(hideBtn.dataset.hideToggle ?? 0));
+				});
+			});
+
+			root.querySelectorAll<HTMLButtonElement>('[data-gallery-filter]').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					const mode = btn.dataset.galleryFilter;
+					activeFilter =
+						mode === 'liked'
+							? 'liked'
+							: mode === 'deduped'
+								? 'deduped'
+								: mode === 'hidden'
+									? 'hidden'
+									: 'all';
+					root.querySelectorAll<HTMLButtonElement>('[data-gallery-filter]').forEach((b) => {
+						const selected = b === btn;
+						b.classList.remove(...(selected ? inactiveBtnClasses : activeBtnClasses));
+						b.classList.add(...(selected ? activeBtnClasses : inactiveBtnClasses));
+					});
+					applyFilter();
+				});
+			});
+		});
+
+		galleriesCleanup = () => {
+			ac.abort();
+			for (const id of activeHoverTimers) window.clearTimeout(id);
+			activeHoverTimers.clear();
+			lightbox.destroy();
+		};
+	}
+
+	document.addEventListener('astro:page-load', initPhotoGalleries);
+	document.addEventListener('astro:before-swap', () => {
+		galleriesCleanup?.();
+		galleriesCleanup = null;
+	});
+</script>

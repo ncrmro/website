@@ -1,0 +1,111 @@
+---
+export interface PhotoTileItem {
+	idx: number;
+	src: string;
+	liveVideoSrc: string | null;
+	time: string;
+	city: string;
+	camera: string;
+	hrBpm: number | null;
+	spo2Pct: number | null;
+	isLiked: boolean;
+	isHidden?: boolean;
+	stackSize: number;
+	objectPosition: string | null;
+}
+
+interface Props {
+	item: PhotoTileItem;
+	sectionTitle: string;
+	isAdmin: boolean;
+}
+
+const { item, sectionTitle, isAdmin } = Astro.props;
+---
+<figure
+	data-mosaic-tile={item.idx}
+	data-live-src={item.liveVideoSrc ?? ''}
+	data-liked={item.isLiked ? 'true' : 'false'}
+	data-hidden-photo={item.isHidden ? 'true' : 'false'}
+	class="group relative min-h-0 flex-1 overflow-hidden rounded-md border border-gray-200/80 bg-slate-100 transition-shadow data-[hidden-photo=true]:border-red-400/80 data-[hidden-photo=true]:opacity-60 data-[liked=true]:border-rose-400/80 data-[liked=true]:shadow-sm dark:border-gray-800 dark:bg-gray-800 dark:data-[hidden-photo=true]:border-red-500/70 dark:data-[liked=true]:border-rose-500/70"
+>
+	<button
+		type="button"
+		data-lightbox-open={item.idx}
+		class="relative block h-full w-full cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+		aria-label={`View photo ${item.idx + 1} from ${sectionTitle}${item.time ? ` at ${item.time}` : ''}`}
+	>
+		<img
+			src={item.src}
+			alt={`${sectionTitle}${item.city ? ` — ${item.city}` : ''}${item.time ? ` (${item.time})` : ''}`}
+			loading="lazy"
+			decoding="async"
+			style={item.objectPosition ? `object-position: ${item.objectPosition};` : undefined}
+			class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+		/>
+
+		{(item.time || item.hrBpm !== null || item.spo2Pct !== null || item.camera) && (
+			<div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/70 via-black/25 to-transparent px-2.5 pt-6 pb-2 text-white opacity-0 transition-opacity group-hover:opacity-100">
+				<div class="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-white/85">
+					<div class="flex flex-wrap items-center gap-1.5">
+						{item.camera && <span class="truncate">{item.camera}</span>}
+						{item.hrBpm !== null && <span class="font-mono text-rose-200">♥ {item.hrBpm}</span>}
+						{item.spo2Pct !== null && <span class="font-mono text-sky-200">O₂ {item.spo2Pct}%</span>}
+					</div>
+					{item.time && <span class="shrink-0 font-mono text-[10px] text-white/85">{item.time}</span>}
+				</div>
+			</div>
+		)}
+	</button>
+
+	<div class="absolute top-2 left-2 z-20 flex items-center gap-1">
+		{isAdmin ? (
+			<>
+				<button
+					type="button"
+					data-like-toggle={item.idx}
+					aria-pressed={item.isLiked ? 'true' : 'false'}
+					title={item.isLiked ? 'Remove from liked mosaic' : 'Like photo (promote to hero column)'}
+					class="cursor-pointer rounded-full bg-black/45 px-2 py-0.5 text-xs font-semibold text-white/80 opacity-0 backdrop-blur-xs transition-all group-hover:opacity-100 hover:bg-black/70 aria-pressed:bg-rose-600/90 aria-pressed:text-white aria-pressed:opacity-100 aria-pressed:shadow-sm"
+				>
+					♥
+				</button>
+				<button
+					type="button"
+					data-hide-toggle={item.idx}
+					aria-pressed={item.isHidden ? 'true' : 'false'}
+					title={item.isHidden ? 'Unhide photo (restore to gallery)' : 'Hide photo from public gallery'}
+					class="cursor-pointer rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-semibold text-white/80 opacity-0 backdrop-blur-xs transition-all group-hover:opacity-100 hover:bg-red-600/90 hover:text-white aria-pressed:bg-red-600/90 aria-pressed:text-white aria-pressed:opacity-100"
+				>
+					{item.isHidden ? 'Unhide' : '✕'}
+				</button>
+			</>
+		) : (
+			item.isLiked && (
+				<span
+					class="pointer-events-none rounded-full bg-rose-600/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm backdrop-blur-xs"
+					title="Liked highlight"
+				>
+					♥
+				</span>
+			)
+		)}
+		{item.liveVideoSrc && (
+			<span
+				class="pointer-events-none rounded-full bg-black/60 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider text-amber-200 backdrop-blur-xs"
+				title="Hover to play Live Photo"
+			>
+				LIVE
+			</span>
+		)}
+	</div>
+
+	{item.stackSize > 1 && (
+		<span
+			class="pointer-events-none absolute top-2 right-2 z-20 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-white/95 backdrop-blur-xs"
+			title={`${item.stackSize} burst/duplicate takes — click to compare`}
+		>
+			❐ {item.stackSize}
+		</span>
+	)}
+</figure>

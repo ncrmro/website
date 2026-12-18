@@ -1,0 +1,830 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import TripsSidebar, { type TripsNavNode } from '../components/TripsSidebar.astro';
+import TripsPersistentMap from '../components/TripsPersistentMap.astro';
+import type { TripsMapConfig } from '../lib/trips-types';
+import 'leaflet/dist/leaflet.css';
+
+export type { TripsNavNode };
+
+export interface TripsDetentItem {
+	id: string;
+	label: string;
+	href?: string;
+	meta?: string;
+	camera?: string;
+	narrateHref?: string;
+	immichUrl?: string;
+}
+
+interface Props {
+	title: string;
+	description: string;
+	nav: TripsNavNode[];
+	parent?: { label: string; href: string };
+	activeId?: string;
+	spy?: boolean;
+	mapConfig?: TripsMapConfig | null;
+	detentItems?: TripsDetentItem[];
+	isAdmin: boolean;
+	canSignIn?: boolean;
+	returnTo: string;
+}
+
+const {
+	title,
+	description,
+	nav,
+	parent,
+	activeId,
+	spy = true,
+	mapConfig = null,
+	detentItems = [],
+	isAdmin,
+	canSignIn = false,
+	returnTo,
+} = Astro.props;
+
+const hasEyebrow = Astro.slots.has('eyebrow');
+const hasIntro = Astro.slots.has('intro');
+const hasActions = Astro.slots.has('actions');
+const hasFooter = Astro.slots.has('footer');
+const hasDetent = detentItems.length > 0;
+const numberedDetentCount = detentItems.filter((item) => item.id !== 'intro').length;
+const loginHref = `/connect/login?returnTo=${encodeURIComponent(returnTo)}`;
+const initialActiveId = activeId ?? nav[0]?.id;
+---
+<BaseLayout title={title} description={description} fullScreen={true} useClientRouter={true}>
+	<div
+		data-trips-shell
+		data-shell-spy={spy ? 'true' : 'false'}
+		class="flex w-full flex-col px-3 pb-20 sm:px-6 md:flex-row md:items-start md:gap-5 lg:gap-8"
+	>
+		<TripsSidebar
+			nav={nav}
+			parent={parent}
+			activeId={activeId}
+			isAdmin={isAdmin}
+			canSignIn={canSignIn}
+			returnTo={returnTo}
+		/>
+
+		<div class="min-w-0 flex-1">
+			<!-- Solid, opaque top stage starting flush at y = 0 (0px travel on scroll) -->
+			<div
+				id="trips-top-stage"
+				class="sticky top-0 z-30 -mx-3 border-b border-gray-200 bg-white px-3 pt-2.5 sm:-mx-6 sm:px-6 sm:pt-3 dark:border-gray-800 dark:bg-gray-900"
+			>
+				<header
+					transition:name="trips-header"
+					transition:animate="none"
+					class="flex h-9 items-center justify-between gap-2 pb-2 sm:h-10"
+				>
+					<div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+						<button
+							type="button"
+							data-mobile-nav-toggle
+							aria-expanded="false"
+							aria-controls="trips-mobile-nav-panel"
+							aria-label="Toggle navigation"
+							class="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-gray-200 text-gray-700 transition-colors hover:bg-gray-100 md:hidden dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+						>
+							<svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+								<path stroke-linecap="round" d="M3 5.5h14M3 10h14M3 14.5h14" />
+							</svg>
+						</button>
+
+						<div class="flex min-w-0 flex-1 items-baseline gap-2.5 overflow-hidden">
+							<slot name="title" />
+							{hasEyebrow && (
+								<div class="hidden min-w-0 items-center gap-1.5 truncate text-xs leading-none text-slate-500 lg:inline-flex dark:text-gray-400">
+									<slot name="eyebrow" />
+								</div>
+							)}
+						</div>
+					</div>
+
+					{hasActions && (
+						<div class="flex shrink-0 items-center gap-1.5 text-xs">
+							<slot name="actions" />
+						</div>
+					)}
+				</header>
+
+				<!-- Mobile navigation overlay (positioned below title strip, never shifts stage) -->
+				<div
+					id="trips-mobile-nav-panel"
+					data-mobile-nav-panel
+					hidden
+					class="absolute inset-x-0 top-full z-40 max-h-[70dvh] overflow-y-auto border-b border-gray-200 bg-white px-4 py-3 shadow-xl md:hidden dark:border-gray-800 dark:bg-gray-900"
+				>
+					<div class="mb-3 flex items-center justify-between border-b border-gray-100 pb-2 dark:border-gray-800">
+						<a
+							href="/"
+							data-astro-reload
+							class="text-sm font-bold tracking-widest text-gray-900 uppercase dark:text-white"
+						>
+							NCRMRO
+						</a>
+						{parent && (
+							<a
+								href={parent.href}
+								class="text-xs font-medium text-slate-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+							>
+								← {parent.label}
+							</a>
+						)}
+					</div>
+
+					<nav aria-label="Mobile trips navigation" class="space-y-1">
+						{nav.map((node) => {
+							const active = node.id === initialActiveId;
+							const children = node.children ?? [];
+							return (
+								<div>
+									<a
+										href={node.href}
+										data-mobile-nav-link={node.id}
+										aria-current={active ? 'page' : undefined}
+										class="flex items-baseline justify-between gap-2 rounded-md px-2 py-1.5 text-sm text-slate-600 hover:bg-gray-100 aria-[current=page]:bg-rose-50 aria-[current=page]:font-semibold aria-[current=page]:text-rose-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:aria-[current=page]:bg-rose-950/50 dark:aria-[current=page]:text-rose-300"
+									>
+										<span class="truncate">{node.label}</span>
+										{node.meta && (
+											<span class="shrink-0 font-mono text-[11px] opacity-70">{node.meta}</span>
+										)}
+									</a>
+									{children.length > 0 && (
+										<div
+											data-mobile-children-for={node.id}
+											hidden={!active}
+											class="mt-0.5 mb-1.5 ml-3 space-y-0.5 border-l border-gray-200 pl-2.5 dark:border-gray-800"
+										>
+											{children.map((child) => (
+												<a
+													href={child.href}
+													data-mobile-nav-child={child.id}
+													class="flex items-baseline justify-between gap-2 rounded px-2 py-1 text-xs text-slate-500 hover:bg-gray-100 aria-[current=location]:font-semibold aria-[current=location]:text-rose-600 dark:text-gray-400 dark:hover:bg-gray-800 dark:aria-[current=location]:text-rose-400"
+												>
+													<span class="truncate">{child.label}</span>
+													{child.meta && (
+														<span class="shrink-0 font-mono text-[10px] opacity-70">{child.meta}</span>
+													)}
+												</a>
+											))}
+										</div>
+									)}
+								</div>
+							);
+						})}
+					</nav>
+
+					{!isAdmin && canSignIn && (
+						<div class="mt-3 border-t border-gray-100 pt-2 text-xs dark:border-gray-800">
+							<a
+								href={loginHref}
+								data-astro-reload
+								class="font-medium text-slate-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+							>
+								Sign in
+							</a>
+						</div>
+					)}
+				</div>
+
+				{mapConfig && (
+					<div class={hasDetent ? 'pb-0' : 'pb-2.5'}>
+						<TripsPersistentMap />
+						<script
+							type="application/json"
+							id="trips-map-config"
+							set:html={JSON.stringify(mapConfig).replace(/</g, '\\u003c')}
+						/>
+					</div>
+				)}
+
+				{hasDetent && (
+					<div
+						id="trips-detent-bar"
+						data-detent-bar
+						data-detent-total={String(numberedDetentCount)}
+						class="mt-2 flex h-10 items-center justify-between gap-2 overflow-hidden border-t border-gray-200/80 sm:h-11 dark:border-gray-800/80"
+					>
+						<div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+							<span
+								data-detent-notch
+								aria-hidden="true"
+								class="h-4 w-1 shrink-0 rounded-full bg-rose-500"
+							></span>
+
+							<span
+								data-detent-counter
+								class="shrink-0 font-mono text-[11px] font-medium tabular-nums text-slate-500 dark:text-gray-400"
+							>
+								{detentItems[0]?.id === 'intro'
+									? '——'
+									: `01 / ${String(numberedDetentCount).padStart(2, '0')}`}
+							</span>
+
+							<div class="relative h-6 min-w-0 shrink overflow-hidden">
+								<div
+									data-detent-chapter-track
+									data-detent-immediate="true"
+									class="detent-reel-track flex flex-col"
+								>
+									{detentItems.map((item, idx) => (
+										<div
+											data-detent-row={item.id}
+											data-detent-idx={String(idx)}
+											inert={idx !== 0}
+											class="flex h-6 shrink-0 items-center gap-2"
+										>
+											{item.href ? (
+												<a
+													href={item.href}
+													class="truncate text-sm font-semibold tracking-tight text-gray-900 transition-colors hover:text-rose-600 dark:text-white dark:hover:text-rose-400"
+												>
+													{item.label}
+												</a>
+											) : (
+												<span class="truncate text-sm font-semibold tracking-tight text-gray-900 dark:text-white">
+													{item.label}
+												</span>
+											)}
+											{item.meta && (
+												<span class="hidden shrink-0 font-mono text-[11px] text-slate-400 sm:inline dark:text-gray-500">
+													{item.meta}
+												</span>
+											)}
+										</div>
+									))}
+								</div>
+							</div>
+
+							<div
+								data-detent-stop-wrap
+								hidden
+								class="flex min-w-0 shrink items-center gap-1.5 overflow-hidden"
+							>
+								<span aria-hidden="true" class="shrink-0 text-xs text-slate-400 dark:text-gray-600">
+									›
+								</span>
+								<div class="relative h-6 min-w-0 overflow-hidden">
+									<span
+										data-detent-stop-label
+										class="block truncate text-xs leading-6 font-medium text-rose-600 sm:text-sm dark:text-rose-400"
+									></span>
+								</div>
+								<span
+									data-detent-stop-time
+									hidden
+									class="hidden shrink-0 font-mono text-[11px] text-slate-400 md:inline dark:text-gray-500"
+								></span>
+							</div>
+						</div>
+
+						<div class="flex shrink-0 items-center gap-1.5 text-[11px]">
+							{detentItems.map((item, idx) => (
+								<div
+									data-detent-actions-for={item.id}
+									hidden={idx !== 0}
+									class="items-center gap-1.5"
+									style={idx === 0 ? 'display:inline-flex;' : undefined}
+								>
+									{item.camera && (
+										<span class="hidden rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-gray-700 lg:inline-flex dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+											{item.camera}
+										</span>
+									)}
+									{item.immichUrl && (
+										<a
+											href={item.immichUrl}
+											target="_blank"
+											rel="noopener noreferrer"
+											class="hidden rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800 hover:bg-emerald-100 sm:inline-flex dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200"
+										>
+											Immich ↗
+										</a>
+									)}
+									{item.narrateHref && (
+										<a
+											href={item.narrateHref}
+											class="inline-flex rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 font-medium text-rose-800 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200"
+										>
+											Narrate 🎙
+										</a>
+									)}
+								</div>
+							))}
+						</div>
+					</div>
+				)}
+			</div>
+
+			<!-- Scrolling content below the solid pinned stage -->
+			<div class="min-w-0 space-y-6 pt-4">
+				{hasIntro ? (
+					<section id="trips-shell-intro" data-spy-block="intro" class="min-w-0">
+						<slot name="intro" />
+					</section>
+				) : (
+					<div id="trips-shell-intro" data-spy-block="intro" class="h-px" aria-hidden="true"></div>
+				)}
+
+				<div class="min-w-0">
+					<slot />
+				</div>
+
+				{hasFooter && (
+					<footer class="border-t border-gray-200 pt-5 dark:border-gray-800">
+						<slot name="footer" />
+					</footer>
+				)}
+			</div>
+		</div>
+	</div>
+</BaseLayout>
+
+<style is:global>
+	html:has([data-trips-shell]) {
+		overscroll-behavior-y: none;
+	}
+
+	html:has([data-trips-shell][data-shell-spy='true']) {
+		scroll-snap-type: y proximity;
+		scroll-padding-top: calc(var(--stage-h, 336px) + 12px);
+	}
+
+	[data-trips-shell] {
+		--stage-h: 240px;
+	}
+
+	@media (min-width: 640px) {
+		[data-trips-shell] {
+			--stage-h: 310px;
+		}
+	}
+
+	@media (min-width: 1024px) {
+		[data-trips-shell] {
+			--stage-h: 336px;
+		}
+	}
+
+	[data-trips-shell] [data-spy-block],
+	[data-trips-shell] [data-spy-child] {
+		scroll-margin-top: calc(var(--stage-h) + 12px);
+	}
+
+	/* Sticky dwell runway around major chapter titles: catches, holds for ~100px, then releases */
+	[data-trips-shell] .trip-dwell-runway {
+		min-height: 148px;
+		scroll-snap-align: start;
+		scroll-snap-stop: normal;
+	}
+
+	[data-trips-shell] .trip-dwell-title {
+		position: sticky;
+		top: calc(var(--stage-h) + 8px);
+		z-index: 10;
+	}
+
+	[data-trips-shell] .trip-stop-snap {
+		scroll-snap-align: start;
+		scroll-snap-stop: normal;
+	}
+
+	@media (max-width: 639px) {
+		[data-trips-shell] .trip-dwell-runway {
+			min-height: 112px;
+		}
+	}
+
+	@supports (animation-timeline: view()) {
+		@keyframes trip-dwell-settle {
+			0% {
+				opacity: 0.72;
+				transform: translateY(6px) scale(0.99);
+			}
+			35%,
+			78% {
+				opacity: 1;
+				transform: translateY(0) scale(1);
+			}
+			100% {
+				opacity: 0.85;
+				transform: translateY(-2px) scale(0.995);
+			}
+		}
+
+		[data-trips-shell] .trip-dwell-title {
+			animation: trip-dwell-settle linear both;
+			animation-timeline: view();
+			animation-range: entry 0% exit 100%;
+		}
+	}
+
+	.detent-reel-track {
+		transform: translateY(calc(var(--detent-idx, 0) * -1.5rem));
+		transition: transform 155ms cubic-bezier(0.2, 0.9, 0.3, 1.12);
+		will-change: transform;
+	}
+
+	.detent-reel-track[data-detent-immediate='true'] {
+		transition: none;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		html:has([data-trips-shell][data-shell-spy='true']) {
+			scroll-snap-type: none;
+		}
+
+		[data-trips-shell] .trip-dwell-runway {
+			min-height: auto;
+			scroll-snap-align: none;
+		}
+
+		[data-trips-shell] .trip-dwell-title {
+			position: static;
+			animation: none;
+		}
+
+		[data-trips-shell] .trip-stop-snap {
+			scroll-snap-align: none;
+		}
+
+		.detent-reel-track {
+			transition: none;
+		}
+	}
+</style>
+
+<script>
+	let shellCleanup: (() => void) | null = null;
+
+	function initTripsShell() {
+		shellCleanup?.();
+		shellCleanup = null;
+
+		const shell = document.querySelector<HTMLElement>('[data-trips-shell]');
+		if (!shell) return;
+
+		const ac = new AbortController();
+		const { signal } = ac;
+		const cleanups: Array<() => void> = [() => ac.abort()];
+
+		// 1. Mobile nav drawer toggle
+		const mobileToggle = shell.querySelector<HTMLButtonElement>('[data-mobile-nav-toggle]');
+		const mobilePanel = shell.querySelector<HTMLElement>('[data-mobile-nav-panel]');
+		if (mobileToggle && mobilePanel) {
+			const setOpen = (open: boolean) => {
+				mobilePanel.hidden = !open;
+				mobileToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+			};
+			mobileToggle.addEventListener('click', () => setOpen(mobilePanel.hidden), { signal });
+			mobilePanel.addEventListener(
+				'click',
+				(e) => {
+					if ((e.target as HTMLElement | null)?.closest('a')) setOpen(false);
+				},
+				{ signal },
+			);
+			document.addEventListener(
+				'keydown',
+				(e) => {
+					if (e.key === 'Escape' && !mobilePanel.hidden) setOpen(false);
+				},
+				{ signal },
+			);
+			document.addEventListener(
+				'click',
+				(e) => {
+					if (
+						!mobilePanel.hidden &&
+						!mobilePanel.contains(e.target as Node) &&
+						!mobileToggle.contains(e.target as Node)
+					) {
+						setOpen(false);
+					}
+				},
+				{ signal },
+			);
+		}
+
+		// 2. Measure unified top stage height once & keep --stage-h + observer in sync
+		const stageEl = document.getElementById('trips-top-stage');
+		let stageHeight = stageEl ? Math.round(stageEl.getBoundingClientRect().height) : 280;
+		const applyStageHeight = (h: number) => {
+			if (h > 0) {
+				stageHeight = Math.round(h);
+				shell.style.setProperty('--stage-h', `${stageHeight}px`);
+				document.documentElement.style.setProperty('--stage-h', `${stageHeight}px`);
+			}
+		};
+		applyStageHeight(stageHeight);
+
+		// 3. Mechanical Detent Bar controller
+		const detentBar = shell.querySelector<HTMLElement>('[data-detent-bar]');
+		const chapterTrack = detentBar?.querySelector<HTMLElement>('[data-detent-chapter-track]') ?? null;
+		const counterEl = detentBar?.querySelector<HTMLElement>('[data-detent-counter]') ?? null;
+		const notchEl = detentBar?.querySelector<HTMLElement>('[data-detent-notch]') ?? null;
+		const stopWrap = detentBar?.querySelector<HTMLElement>('[data-detent-stop-wrap]') ?? null;
+		const stopLabelEl = detentBar?.querySelector<HTMLElement>('[data-detent-stop-label]') ?? null;
+		const stopTimeEl = detentBar?.querySelector<HTMLElement>('[data-detent-stop-time]') ?? null;
+		const detentRows = detentBar
+			? Array.from(detentBar.querySelectorAll<HTMLElement>('[data-detent-row]'))
+			: [];
+		const detentActionGroups = detentBar
+			? Array.from(detentBar.querySelectorAll<HTMLElement>('[data-detent-actions-for]'))
+			: [];
+		const rowIndexById = new Map<string, number>();
+		const numberedIndexById = new Map<string, number>();
+		let numberedSeq = 0;
+		for (let i = 0; i < detentRows.length; i++) {
+			const id = detentRows[i].dataset.detentRow ?? '';
+			rowIndexById.set(id, i);
+			if (id !== 'intro') {
+				numberedSeq += 1;
+				numberedIndexById.set(id, numberedSeq);
+			}
+		}
+		const detentTotal = Number(detentBar?.dataset.detentTotal ?? numberedSeq);
+		const prefersReducedMotion =
+			window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+		let lastDetentBlock = '';
+		let lastDetentChildId = '';
+		let lastDetentChildOrder = -1;
+		let hasDetentSyncedOnce = false;
+		let stopAnim: Animation | null = null;
+		let notchAnim: Animation | null = null;
+
+		const childOrderById = new Map<string, number>();
+		const children = Array.from(shell.querySelectorAll<HTMLElement>('[data-spy-child]'));
+		children.forEach((el, idx) => {
+			if (el.dataset.spyChild) childOrderById.set(el.dataset.spyChild, idx);
+		});
+
+		function updateDetent(
+			blockId: string,
+			child: { id: string; title: string; time?: string } | null,
+		) {
+			if (!detentBar || !chapterTrack) return;
+			const targetIdx = rowIndexById.get(blockId) ?? 0;
+			const immediate = !hasDetentSyncedOnce || prefersReducedMotion;
+			hasDetentSyncedOnce = true;
+
+			const blockChanged = blockId !== lastDetentBlock;
+			if (blockChanged) {
+				lastDetentBlock = blockId;
+				if (immediate) chapterTrack.dataset.detentImmediate = 'true';
+				else delete chapterTrack.dataset.detentImmediate;
+				chapterTrack.style.setProperty('--detent-idx', String(targetIdx));
+				if (immediate) {
+					void chapterTrack.offsetHeight;
+					delete chapterTrack.dataset.detentImmediate;
+				}
+
+				for (let i = 0; i < detentRows.length; i++) {
+					detentRows[i].inert = i !== targetIdx;
+				}
+
+				if (counterEl) {
+					const num = numberedIndexById.get(blockId);
+					counterEl.textContent =
+						num != null
+							? `${String(num).padStart(2, '0')} / ${String(detentTotal).padStart(2, '0')}`
+							: '——';
+				}
+
+				for (const grp of detentActionGroups) {
+					const match = grp.dataset.detentActionsFor === blockId;
+					grp.hidden = !match;
+					grp.style.display = match ? 'inline-flex' : '';
+				}
+			}
+
+			const nextChildId = child?.id ?? '';
+			const nextChildTitle = child?.title ?? '';
+			const childChanged = nextChildId !== lastDetentChildId;
+			if (childChanged && stopWrap && stopLabelEl) {
+				const nextOrder = nextChildId ? (childOrderById.get(nextChildId) ?? -1) : -1;
+				const dir = lastDetentChildOrder >= 0 && nextOrder >= 0 && nextOrder < lastDetentChildOrder ? -1 : 1;
+				lastDetentChildId = nextChildId;
+				lastDetentChildOrder = nextOrder;
+
+				if (nextChildTitle) {
+					stopWrap.hidden = false;
+					stopLabelEl.textContent = nextChildTitle;
+					if (stopTimeEl) {
+						if (child?.time) {
+							stopTimeEl.textContent = child.time;
+							stopTimeEl.hidden = false;
+						} else {
+							stopTimeEl.hidden = true;
+						}
+					}
+					if (!immediate) {
+						stopAnim?.cancel();
+						stopAnim = stopLabelEl.animate(
+							[
+								{ transform: `translateY(${dir * 16}px)`, opacity: 0.2 },
+								{ transform: 'translateY(0)', opacity: 1 },
+							],
+							{ duration: 155, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.12)' },
+						);
+					}
+				} else {
+					stopWrap.hidden = true;
+					stopLabelEl.textContent = '';
+					if (stopTimeEl) stopTimeEl.hidden = true;
+				}
+			}
+
+			if ((blockChanged || childChanged) && !immediate && notchEl) {
+				notchAnim?.cancel();
+				notchAnim = notchEl.animate(
+					[
+						{ transform: 'scaleY(1)' },
+						{ transform: 'scaleY(1.3)' },
+						{ transform: 'scaleY(1)' },
+					],
+					{ duration: 135, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.12)' },
+				);
+			}
+		}
+
+		// Keep mobile nav active state in sync with trips:focus
+		if (mobilePanel) {
+			const mLinks = Array.from(mobilePanel.querySelectorAll<HTMLAnchorElement>('[data-mobile-nav-link]'));
+			const mChildren = Array.from(mobilePanel.querySelectorAll<HTMLAnchorElement>('[data-mobile-nav-child]'));
+			window.addEventListener(
+				'trips:focus',
+				((e: CustomEvent<{ blockId: string; child?: { id: string } | null }>) => {
+					const blockId = e.detail?.blockId ?? '';
+					const targetId = blockId === 'intro' ? (mLinks[0]?.dataset.mobileNavLink ?? '') : blockId;
+					const childId = e.detail?.child?.id ?? '';
+					for (const link of mLinks) {
+						if (link.dataset.mobileNavLink === targetId) link.setAttribute('aria-current', 'page');
+						else link.removeAttribute('aria-current');
+					}
+					mobilePanel.querySelectorAll<HTMLElement>('[data-mobile-children-for]').forEach((grp) => {
+						grp.hidden = grp.dataset.mobileChildrenFor !== targetId;
+					});
+					for (const cl of mChildren) {
+						if (childId && cl.dataset.mobileNavChild === childId) cl.setAttribute('aria-current', 'location');
+						else cl.removeAttribute('aria-current');
+					}
+				}) as EventListener,
+				{ signal },
+			);
+		}
+
+		// 4. Scroll-spy via IntersectionObserver (rebuilt cleanly if stage height changes)
+		if (shell.dataset.shellSpy !== 'true') {
+			shellCleanup = () => cleanups.forEach((fn) => fn());
+			return;
+		}
+
+		const blocks = Array.from(shell.querySelectorAll<HTMLElement>('[data-spy-block]'));
+		if (blocks.length === 0) {
+			shellCleanup = () => cleanups.forEach((fn) => fn());
+			return;
+		}
+
+		let activeBlockId = '';
+		let activeChildId = '';
+		const visibleBlocks = new Set<HTMLElement>();
+		const visibleChildren = new Set<HTMLElement>();
+
+		function pickAtLine(
+			candidates: Iterable<HTMLElement>,
+			allFallback: HTMLElement[],
+			lineY: number,
+		): HTMLElement | null {
+			let best: HTMLElement | null = null;
+			let bestScore = Infinity;
+			for (const el of candidates) {
+				const rect = el.getBoundingClientRect();
+				const score =
+					rect.top <= lineY && rect.bottom >= lineY
+						? 0
+						: Math.min(Math.abs(rect.top - lineY), Math.abs(rect.bottom - lineY));
+				if (score < bestScore) {
+					bestScore = score;
+					best = el;
+				}
+			}
+			if (best) return best;
+			let passed: HTMLElement | null = allFallback[0] ?? null;
+			for (const el of allFallback) {
+				if (el.getBoundingClientRect().top <= lineY + 12) passed = el;
+				else break;
+			}
+			return passed;
+		}
+
+		function emitCurrent(source: 'scroll' | 'nav' = 'scroll') {
+			const stageBottom = stageEl ? stageEl.getBoundingClientRect().bottom : stageHeight;
+			const lineY = stageBottom + 14;
+			const blockEl = pickAtLine(visibleBlocks, blocks, lineY);
+			const blockId = blockEl?.dataset.spyBlock ?? 'intro';
+
+			const blockAllChildren = children.filter((el) => el.dataset.spyParent === blockId);
+			const blockVisibleChildren = Array.from(visibleChildren).filter(
+				(el) => el.dataset.spyParent === blockId,
+			);
+			const childEl =
+				blockAllChildren.length > 0
+					? pickAtLine(blockVisibleChildren, blockAllChildren, lineY)
+					: null;
+			const nextChildId = childEl?.dataset.spyChild ?? '';
+
+			if (blockId === activeBlockId && nextChildId === activeChildId && source === 'scroll') return;
+			activeBlockId = blockId;
+			activeChildId = nextChildId;
+
+			const lat = childEl ? Number(childEl.dataset.spyLat) : NaN;
+			const lon = childEl ? Number(childEl.dataset.spyLon) : NaN;
+			const childPayload = childEl
+				? {
+						id: nextChildId,
+						blockId,
+						title: childEl.dataset.spyTitle ?? '',
+						time: childEl.dataset.spyTime ?? '',
+						lat: Number.isFinite(lat) && childEl.dataset.spyLat ? lat : null,
+						lon: Number.isFinite(lon) && childEl.dataset.spyLon ? lon : null,
+					}
+				: null;
+
+			updateDetent(blockId, childPayload);
+
+			window.dispatchEvent(
+				new CustomEvent('trips:focus', {
+					detail: {
+						blockId,
+						child: childPayload,
+						source,
+					},
+				}),
+			);
+		}
+
+		let observer: IntersectionObserver | null = null;
+		let observedTopMargin = -1;
+
+		function buildObserver(topMargin: number) {
+			if (Math.abs(topMargin - observedTopMargin) <= 4 && observer) return;
+			observedTopMargin = topMargin;
+			observer?.disconnect();
+			visibleBlocks.clear();
+			visibleChildren.clear();
+
+			observer = new IntersectionObserver(
+				(entries) => {
+					for (const entry of entries) {
+						const el = entry.target as HTMLElement;
+						const targetSet = el.hasAttribute('data-spy-child') ? visibleChildren : visibleBlocks;
+						if (entry.isIntersecting) targetSet.add(el);
+						else targetSet.delete(el);
+					}
+					emitCurrent('scroll');
+				},
+				{
+					rootMargin: `-${topMargin}px 0px -50% 0px`,
+					threshold: [0, 0.05, 0.15, 0.3],
+				},
+			);
+
+			for (const b of blocks) observer.observe(b);
+			for (const c of children) observer.observe(c);
+		}
+
+		buildObserver(stageHeight);
+
+		if (stageEl && typeof ResizeObserver !== 'undefined') {
+			const ro = new ResizeObserver((entries) => {
+				const h = entries[0]?.borderBoxSize?.[0]?.blockSize ?? stageEl.getBoundingClientRect().height;
+				applyStageHeight(h);
+				buildObserver(stageHeight);
+			});
+			ro.observe(stageEl);
+			cleanups.push(() => ro.disconnect());
+		}
+
+		// Sync once immediately for initial position / restored Back scroll
+		requestAnimationFrame(() => emitCurrent('scroll'));
+
+		cleanups.push(() => {
+			observer?.disconnect();
+			stopAnim?.cancel();
+			notchAnim?.cancel();
+		});
+		shellCleanup = () => cleanups.forEach((fn) => fn());
+	}
+
+	document.addEventListener('astro:page-load', initTripsShell);
+	document.addEventListener('astro:before-swap', () => {
+		shellCleanup?.();
+		shellCleanup = null;
+	});
+</script>

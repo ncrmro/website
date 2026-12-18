@@ -1,0 +1,269 @@
+---
+import { isSafeImmichUrl } from '../lib/trips-types';
+
+interface Props {
+	tripSlug: string;
+	sectionSlug: string;
+	immichAlbumUrl?: string;
+	immichAlbumName?: string;
+}
+
+const { tripSlug, sectionSlug, immichAlbumUrl, immichAlbumName } = Astro.props;
+const safeAlbumUrl = isSafeImmichUrl(immichAlbumUrl) ? immichAlbumUrl : undefined;
+const audioApiUrl = `/api/trips/${encodeURIComponent(tripSlug)}/${encodeURIComponent(sectionSlug)}/audio`;
+---
+<section
+	aria-labelledby="trip-admin-heading"
+	class="rounded-lg border border-emerald-300 bg-emerald-50/50 p-5 dark:border-emerald-800 dark:bg-emerald-950/30"
+>
+	<div class="flex flex-wrap items-center justify-between gap-2 pb-3">
+		<h2 id="trip-admin-heading" class="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+			Admin Studio — Immich &amp; Voice Narration
+		</h2>
+		<span class="rounded bg-emerald-100 px-2 py-0.5 font-mono text-[11px] text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200">
+			Authenticated
+		</span>
+	</div>
+
+	{safeAlbumUrl && (
+		<div class="mb-4 rounded-md border border-emerald-200 bg-white p-3 text-xs dark:border-emerald-900 dark:bg-gray-900">
+			<div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-gray-400">
+				Immich Sub-Album
+			</div>
+			<a
+				href={safeAlbumUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="mt-1 inline-block font-medium text-blue-700 hover:underline dark:text-blue-400"
+			>
+				{immichAlbumName ?? 'Open Immich Sub-Album'} ↗
+			</a>
+		</div>
+	)}
+
+	<div class="space-y-3 rounded-md border border-emerald-200 bg-white p-4 dark:border-emerald-900 dark:bg-gray-900">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div>
+				<h3 class="text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-gray-200">
+					Voice Narration Takes (R2)
+				</h3>
+				<p class="text-[11px] text-slate-500 dark:text-gray-400">
+					Record directly in your browser and upload to <code>recordings/{tripSlug}/{sectionSlug}/</code>.
+				</p>
+			</div>
+
+			<div class="flex flex-wrap items-center gap-2">
+				<button
+					type="button"
+					id="trip-rec-start"
+					data-audio-api={audioApiUrl}
+					class="cursor-pointer rounded-md bg-rose-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-rose-700 disabled:opacity-50"
+				>
+					Start Recording
+				</button>
+				<button
+					type="button"
+					id="trip-rec-stop"
+					disabled
+					class="cursor-pointer rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:opacity-40 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+				>
+					Stop &amp; Upload
+				</button>
+				<button
+					type="button"
+					id="trip-rec-retry"
+					hidden
+					class="cursor-pointer rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+				>
+					Retry Upload
+				</button>
+			</div>
+		</div>
+
+		<p id="trip-rec-status" class="text-xs text-slate-600 dark:text-gray-300" aria-live="polite"></p>
+
+		<ul id="trip-rec-list" class="space-y-2 pt-1 text-xs">
+			<li class="text-slate-500 dark:text-gray-400">Loading existing takes…</li>
+		</ul>
+	</div>
+</section>
+
+<script>
+	const startBtn = document.getElementById('trip-rec-start') as HTMLButtonElement | null;
+	const stopBtn = document.getElementById('trip-rec-stop') as HTMLButtonElement | null;
+	const retryBtn = document.getElementById('trip-rec-retry') as HTMLButtonElement | null;
+	const statusEl = document.getElementById('trip-rec-status');
+	const listEl = document.getElementById('trip-rec-list');
+	const apiUrl = startBtn?.dataset.audioApi;
+
+	const PREFERRED_MIMES = [
+		'audio/webm;codecs=opus',
+		'audio/webm',
+		'audio/mp4',
+		'audio/ogg;codecs=opus',
+		'audio/ogg',
+	];
+
+	function pickRecorderMime(): string | undefined {
+		if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+			return undefined;
+		}
+		return PREFERRED_MIMES.find((mime) => MediaRecorder.isTypeSupported(mime));
+	}
+
+	if (startBtn && stopBtn && retryBtn && statusEl && listEl && apiUrl) {
+		let recorder: MediaRecorder | null = null;
+		let chunks: Blob[] = [];
+		let stream: MediaStream | null = null;
+		let pendingBlob: Blob | null = null;
+		let pendingMime = 'audio/webm';
+
+		const setStatus = (msg: string) => {
+			statusEl.textContent = msg;
+		};
+
+		const stopStream = () => {
+			stream?.getTracks().forEach((t) => t.stop());
+			stream = null;
+		};
+
+		window.addEventListener('pagehide', stopStream);
+
+		async function refreshList() {
+			try {
+				const res = await fetch(apiUrl!, { credentials: 'same-origin' });
+				if (!res.ok) {
+					listEl!.innerHTML = '<li class="text-slate-500">Unable to load recordings.</li>';
+					return;
+				}
+				const data = (await res.json()) as {
+					recordings?: Array<{ file: string; size: number; uploaded: string; url: string }>;
+				};
+				const items = data.recordings ?? [];
+				if (!items.length) {
+					listEl!.innerHTML =
+						'<li class="text-slate-500 dark:text-gray-400">No audio takes recorded yet for this chapter.</li>';
+					return;
+				}
+				listEl!.textContent = '';
+				for (const rec of items) {
+					const li = document.createElement('li');
+					li.className = 'flex flex-col gap-1.5 rounded border border-gray-200 p-2.5 dark:border-gray-700';
+
+					const header = document.createElement('div');
+					header.className = 'flex flex-wrap items-center justify-between gap-2';
+					const name = document.createElement('span');
+					name.className = 'font-mono text-[11px] font-medium text-gray-800 dark:text-gray-200';
+					name.textContent = rec.file;
+					const meta = document.createElement('span');
+					meta.className = 'text-[11px] text-slate-500 dark:text-gray-400';
+					meta.textContent = `${Math.max(1, Math.round(rec.size / 1024))} KB`;
+					header.appendChild(name);
+					header.appendChild(meta);
+
+					const audio = document.createElement('audio');
+					audio.controls = true;
+					audio.preload = 'none';
+					audio.src = rec.url;
+					audio.className = 'h-8 w-full';
+
+					li.appendChild(header);
+					li.appendChild(audio);
+					listEl!.appendChild(li);
+				}
+			} catch {
+				listEl!.innerHTML = '<li class="text-slate-500">Error loading recordings.</li>';
+			}
+		}
+
+		async function uploadBlob(blob: Blob, mime: string) {
+			startBtn!.disabled = true;
+			retryBtn!.hidden = true;
+			setStatus('Uploading take to R2…');
+			try {
+				const res = await fetch(apiUrl!, {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { 'Content-Type': mime },
+					body: blob,
+				});
+				if (!res.ok) {
+					const text = await res.text();
+					pendingBlob = blob;
+					pendingMime = mime;
+					retryBtn!.hidden = false;
+					setStatus(`Upload failed (${res.status}): ${text}`);
+				} else {
+					pendingBlob = null;
+					retryBtn!.hidden = true;
+					setStatus('Take uploaded to R2.');
+					await refreshList();
+				}
+			} catch {
+				pendingBlob = blob;
+				pendingMime = mime;
+				retryBtn!.hidden = false;
+				setStatus('Network error while uploading take. Click "Retry Upload" to try again.');
+			} finally {
+				startBtn!.disabled = false;
+				stopBtn!.disabled = true;
+			}
+		}
+
+		retryBtn.addEventListener('click', () => {
+			if (pendingBlob) {
+				void uploadBlob(pendingBlob, pendingMime);
+			}
+		});
+
+		startBtn.addEventListener('click', async () => {
+			if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+				setStatus('Audio recording is not supported in this browser.');
+				return;
+			}
+			startBtn.disabled = true;
+			retryBtn.hidden = true;
+			try {
+				stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+				const selectedMime = pickRecorderMime();
+				recorder = selectedMime
+					? new MediaRecorder(stream, { mimeType: selectedMime })
+					: new MediaRecorder(stream);
+				chunks = [];
+				recorder.ondataavailable = (e) => {
+					if (e.data.size > 0) chunks.push(e.data);
+				};
+				recorder.onerror = () => {
+					stopStream();
+					startBtn.disabled = false;
+					stopBtn.disabled = true;
+					setStatus('Recording error occurred.');
+				};
+				recorder.onstop = () => {
+					const rawMime = recorder?.mimeType || chunks[0]?.type || selectedMime || 'audio/webm';
+					const baseMime = rawMime.split(';')[0].trim().toLowerCase() || 'audio/webm';
+					const blob = new Blob(chunks, { type: baseMime });
+					stopStream();
+					void uploadBlob(blob, baseMime);
+				};
+				recorder.start();
+				stopBtn.disabled = false;
+				setStatus('Recording audio… click "Stop & Upload" when finished.');
+			} catch {
+				stopStream();
+				startBtn.disabled = false;
+				stopBtn.disabled = true;
+				setStatus('Microphone access denied or unavailable.');
+			}
+		});
+
+		stopBtn.addEventListener('click', () => {
+			if (recorder && recorder.state !== 'inactive') {
+				stopBtn.disabled = true;
+				recorder.stop();
+			}
+		});
+
+		refreshList();
+	}
+</script>

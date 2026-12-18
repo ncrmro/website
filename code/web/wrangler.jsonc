@@ -15,6 +15,10 @@
     {
       "binding": "WRITING_MEDIA",
       "bucket_name": "ncrmro-website-quiescent-media"
+    },
+    {
+      "binding": "TRIPS_R2",
+      "bucket_name": "ncrmro-trips-private"
     }
   ],
   "services": [

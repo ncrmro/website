@@ -1,0 +1,63 @@
+---
+import type { ResearchAiAssistance, ResearchAuthor } from '../lib/research';
+
+interface Props {
+	authors: ResearchAuthor[];
+	entries: ResearchAiAssistance[];
+}
+
+const { authors, entries } = Astro.props;
+const leadNames = authors.map((a) => a.name).join(', ');
+---
+{entries.length > 0 && (
+	<section
+		id="ai-disclosure"
+		aria-labelledby="ai-disclosure-heading"
+		class="mt-10 rounded-lg border border-gray-200 bg-gray-50/70 p-5 dark:border-gray-700 dark:bg-gray-800/50"
+	>
+		<div class="flex flex-wrap items-baseline justify-between gap-2 pb-3">
+			<h2
+				id="ai-disclosure-heading"
+				class="text-base font-semibold text-gray-900 dark:text-white"
+			>
+				AI Assistance &amp; Contributions Disclosure
+			</h2>
+			<span class="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-gray-400">
+				ACM / IEEE / CRediT Aligned
+			</span>
+		</div>
+		<p class="pb-4 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+			In accordance with standard scholarly authorship norms (ACM, IEEE, Nature), AI systems are
+			not listed as co-authors. All research conceptualization, methodological direction,
+			empirical validation, and final editorial responsibility rest with {leadNames}. The
+			following AI agents and models assisted during experimentation and manuscript preparation,
+			with all outputs reviewed and verified by the lead researcher(s):
+		</p>
+		<div class="overflow-x-auto">
+			<table class="w-full border-collapse text-left text-sm">
+				<thead>
+					<tr class="border-b border-gray-200 text-xs uppercase tracking-wide text-slate-500 dark:border-gray-700 dark:text-gray-400">
+						<th class="py-2 pr-4 font-medium">Agent / Environment</th>
+						<th class="py-2 pr-4 font-medium">Model</th>
+						<th class="py-2 pr-4 font-medium">Contribution Role</th>
+						<th class="py-2 font-medium">Notes</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+					{entries.map((item) => (
+						<tr class="align-top text-gray-800 dark:text-gray-200">
+							<td class="py-2.5 pr-4 font-medium whitespace-nowrap">{item.agent}</td>
+							<td class="py-2.5 pr-4 whitespace-nowrap">
+								<code class="rounded bg-gray-200/70 px-1.5 py-0.5 text-xs dark:bg-gray-700">
+									{item.model}
+								</code>
+							</td>
+							<td class="py-2.5 pr-4">{item.role}</td>
+							<td class="py-2.5 text-gray-600 dark:text-gray-400">{item.notes ?? '—'}</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</div>
+	</section>
+)}

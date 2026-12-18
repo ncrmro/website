@@ -1,0 +1,205 @@
+---
+import { getCollection, render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import FormattedDate from '../../components/FormattedDate.astro';
+import ResearchAiDisclosure from '../../components/ResearchAiDisclosure.astro';
+import ResearchCitationBox from '../../components/ResearchCitationBox.astro';
+import { statusMeta } from '../../lib/research';
+
+const slug = Astro.params.slug;
+const papers = await getCollection('research');
+const paper = papers.find((entry) => entry.id === slug && entry.data.published !== false);
+
+if (!paper) {
+	return new Response('Not found', { status: 404 });
+}
+
+const { Content } = await render(paper);
+const {
+	title,
+	description,
+	abstract,
+	rq_id,
+	status,
+	publish_date,
+	tags,
+	pdf,
+	repo_url,
+	authors,
+	ai_assistance,
+} = paper.data;
+const badge = statusMeta(status);
+---
+<BaseLayout
+	title={title}
+	description={description}
+	type="article"
+	publishedTime={publish_date.toISOString()}
+>
+	<article class="w-full pt-4 pb-16 md:max-w-4xl">
+		<div class="pb-4">
+			<a
+				href="/research/"
+				class="text-xs font-medium uppercase tracking-wide text-slate-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+			>
+				← All Research
+			</a>
+		</div>
+
+		<header class="border-b border-gray-200 pb-6 dark:border-gray-700">
+			<div class="flex flex-wrap items-center gap-2 pb-3 text-xs">
+				<span class="rounded border border-slate-300 bg-slate-100 px-2 py-0.5 font-mono font-medium text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">
+					{rq_id}
+				</span>
+				<span class:list={['rounded border px-2 py-0.5 font-medium', badge.badgeClass]}>
+					{badge.label}
+				</span>
+				<span class="text-slate-500 dark:text-gray-400">
+					<FormattedDate date={publish_date} />
+				</span>
+			</div>
+
+			<h1 class="text-2xl font-semibold leading-tight tracking-tight text-gray-900 sm:text-3xl dark:text-white">
+				{title}
+			</h1>
+			<p class="mt-2 text-base text-slate-600 dark:text-gray-300">{description}</p>
+
+			<div class="mt-5 space-y-2.5">
+				{authors.map((author) => (
+					<div class="text-sm">
+						<div class="flex flex-wrap items-baseline gap-x-2">
+							<span class="font-semibold text-gray-900 dark:text-white">{author.name}</span>
+							<span class="text-slate-600 dark:text-gray-300">— {author.role}</span>
+							{author.affiliation && (
+								<span class="text-slate-500 dark:text-gray-400">({author.affiliation})</span>
+							)}
+						</div>
+						{author.credit && author.credit.length > 0 && (
+							<div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-gray-400">
+								<span class="font-medium text-slate-600 dark:text-gray-300">CRediT:</span>
+								{author.credit.map((role) => (
+									<span class="rounded bg-gray-100 px-1.5 py-0.5 text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+										{role}
+									</span>
+								))}
+							</div>
+						)}
+					</div>
+				))}
+			</div>
+
+			<div class="mt-5 flex flex-wrap items-center gap-2.5 text-xs font-medium">
+				{pdf && (
+					<a
+						href={pdf}
+						download
+						class="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-1.5 text-white transition-colors hover:bg-slate-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200"
+					>
+						Download PDF
+					</a>
+				)}
+				{repo_url && (
+					<a
+						href={repo_url}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="inline-flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+					>
+						Source &amp; Experiment Repo ↗
+					</a>
+				)}
+				{ai_assistance.length > 0 && (
+					<a
+						href="#ai-disclosure"
+						class="inline-flex items-center rounded-md border border-gray-300 px-3 py-1.5 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+					>
+						AI Disclosure
+					</a>
+				)}
+				<a
+					href="#cite"
+					class="inline-flex items-center rounded-md border border-gray-300 px-3 py-1.5 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+				>
+					Cite Paper
+				</a>
+			</div>
+
+			{tags.length > 0 && (
+				<ul class="mt-4 flex flex-wrap gap-1.5" aria-label="Tags">
+					{tags.map((tag) => (
+						<li class="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+							{tag}
+						</li>
+					))}
+				</ul>
+			)}
+		</header>
+
+		<section
+			aria-labelledby="abstract-heading"
+			class="my-7 rounded-r-lg border-l-4 border-slate-700 bg-slate-50 p-5 dark:border-slate-300 dark:bg-gray-800/60"
+		>
+			<h2
+				id="abstract-heading"
+				class="pb-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-gray-300"
+			>
+				Abstract
+			</h2>
+			<p class="text-sm leading-relaxed text-gray-800 dark:text-gray-200">{abstract}</p>
+		</section>
+
+		<div class="research-body prose dark:prose-invert max-w-none">
+			<Content />
+		</div>
+
+		<ResearchAiDisclosure authors={authors} entries={ai_assistance} />
+
+		<ResearchCitationBox
+			paper={{
+				slug: paper.id,
+				title,
+				rq_id,
+				status,
+				publish_date,
+				authors,
+			}}
+		/>
+	</article>
+</BaseLayout>
+
+<style>
+	.research-body {
+		overflow-wrap: anywhere;
+	}
+	.research-body :global(img),
+	.research-body :global(svg) {
+		max-width: 100%;
+		height: auto;
+	}
+	.research-body :global(figure) {
+		margin: 1.75rem 0;
+	}
+	.research-body :global(figcaption) {
+		margin-top: 0.6rem;
+		font-size: 0.825rem;
+		color: var(--muted);
+	}
+	.research-body :global(pre),
+	.research-body :global(table) {
+		max-width: 100%;
+		overflow-x: auto;
+	}
+	.research-body :global(table) {
+		display: block;
+		border-collapse: collapse;
+		font-size: 0.875rem;
+	}
+	.research-body :global(th),
+	.research-body :global(td) {
+		padding: 0.45rem 0.7rem;
+		border: 1px solid var(--border);
+	}
+	.research-body :global(th) {
+		background: light-dark(var(--color-gray-50), var(--color-gray-800));
+	}
+</style>

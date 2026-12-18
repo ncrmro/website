@@ -7,7 +7,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const editor = path === "/admin" || path.startsWith("/admin/");
   const api = path.startsWith("/api/documents/") || path.startsWith("/api/tags/");
   const connector = path === "/mcp" || path.startsWith("/api/auth/") || path.startsWith("/connect/");
-  const privateRoute = connector || editor || api || path.startsWith("/_server-islands/");
+  const isTripMedia = path.startsWith("/api/trips/") && path.includes("/media/");
+  const trips = (path === "/trips" || path.startsWith("/trips/") || path.startsWith("/api/trips/")) && !isTripMedia;
+  const privateRoute = connector || editor || api || trips || path.startsWith("/_server-islands/");
   if (privateRoute) context.cache.set(false);
   const seedMode = localSeedConfigured(env);
   if ((editor || api) && !(await writingAuthor(context.request, env))) {

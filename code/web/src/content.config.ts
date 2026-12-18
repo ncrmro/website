@@ -16,4 +16,36 @@ const jobs = defineCollection({
 	}),
 });
 
-export const collections = { jobs };
+const authorSchema = z.object({
+	name: z.string(),
+	role: z.string(),
+	affiliation: z.string().optional(),
+	credit: z.array(z.string()).default([]),
+});
+
+const aiAssistanceSchema = z.object({
+	agent: z.string(),
+	model: z.string(),
+	role: z.string(),
+	notes: z.string().optional(),
+});
+
+const research = defineCollection({
+	loader: glob({ base: './src/content/research', pattern: '**/*.md' }),
+	schema: z.object({
+		title: z.string(),
+		description: z.string(),
+		abstract: z.string(),
+		rq_id: z.string(),
+		status: z.enum(['working-paper', 'preprint', 'concluded']),
+		publish_date: z.coerce.date(),
+		published: z.boolean().default(true),
+		tags: z.array(z.string()).default([]),
+		pdf: z.string().optional(),
+		repo_url: z.url().optional(),
+		authors: z.array(authorSchema).min(1),
+		ai_assistance: z.array(aiAssistanceSchema).default([]),
+	}),
+});
+
+export const collections = { jobs, research };

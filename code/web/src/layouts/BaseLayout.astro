@@ -1,4 +1,5 @@
 ---
+import { ClientRouter } from 'astro:transitions';
 import BaseHead from '../components/BaseHead.astro';
 import Navbar from '../components/Navbar.astro';
 
@@ -10,9 +11,19 @@ interface Props {
 	publishedTime?: string;
 	bodyClass?: string;
 	fullScreen?: boolean;
+	useClientRouter?: boolean;
 }
 
-const { title, description, image, type, publishedTime, bodyClass, fullScreen = false } = Astro.props;
+const {
+	title,
+	description,
+	image,
+	type,
+	publishedTime,
+	bodyClass,
+	fullScreen = false,
+	useClientRouter = false,
+} = Astro.props;
 ---
 <!doctype html>
 <html lang="en" class="dark:bg-gray-900 dark:text-white">
@@ -24,6 +35,7 @@ const { title, description, image, type, publishedTime, bodyClass, fullScreen = 
 			type={type}
 			publishedTime={publishedTime}
 		/>
+		{useClientRouter && <ClientRouter />}
 	</head>
 	<body class={bodyClass}>
 		<main class:list={["flex w-full flex-col items-center", { "p-4": !fullScreen }]}>

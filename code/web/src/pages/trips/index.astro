@@ -1,0 +1,266 @@
+---
+export const prerender = false;
+
+import TripsShellLayout, {
+	type TripsDetentItem,
+	type TripsNavNode,
+} from '../../layouts/TripsShellLayout.astro';
+import TiledMosaic, { type TiledMosaicImage } from '../../components/TiledMosaic.astro';
+import { authOrigin } from '../../lib/auth-runtime';
+import {
+	applyTripsCacheHeaders,
+	formatTripDateRange,
+	isNearHomeCoord,
+	isTripsAdmin,
+	isValidCoord,
+	isValidMediaFilename,
+	isValidTripSlug,
+	loadTripsIndex,
+	loadTripsVisibilityStrict,
+	NO_STORE,
+	tripMediaUrl,
+	type TripIndexEntry,
+	type WorldMapTrip,
+} from '../../lib/trips-r2';
+
+const [indexRes, visRes, isAdmin] = await Promise.all([
+	loadTripsIndex(),
+	loadTripsVisibilityStrict(),
+	isTripsAdmin(Astro.request),
+]);
+
+if (indexRes.status !== 'ok') {
+	const reason = indexRes.status === 'unavailable' ? indexRes.reason : 'Trips archive index is missing.';
+	return new Response(reason, { status: 503, headers: NO_STORE });
+}
+if (visRes.status !== 'ok') {
+	return new Response(visRes.reason, { status: 503, headers: NO_STORE });
+}
+applyTripsCacheHeaders(Astro.response.headers);
+
+const publicSlugs = new Set(visRes.data.publicSlugs);
+const visibleIndexTrips = isAdmin
+	? indexRes.data.trips
+	: indexRes.data.trips.filter((t) => publicSlugs.has(t.slug));
+const allTrips = [...visibleIndexTrips].sort((a, b) => b.startDate.localeCompare(a.startDate));
+const regions = [...new Set(allTrips.map((t) => t.region).filter(Boolean))];
+const selectedRegionParam = Astro.url.searchParams.get('region') ?? '';
+const activeRegion = regions.includes(selectedRegionParam) ? selectedRegionParam : 'all';
+const trips =
+	activeRegion === 'all' ? allTrips : allTrips.filter((t) => t.region === activeRegion);
+const canSignIn = Boolean(authOrigin(Astro.request));
+
+function stripTrailingYear(title: string, year: string): string {
+	return title.replace(new RegExp(`\\s*\\(${year}\\)\\s*$`), '').trim() || title;
+}
+
+function getTripThumbs(trip: TripIndexEntry): TiledMosaicImage[] {
+	const raw =
+		Array.isArray(trip.previewThumbs) && trip.previewThumbs.length > 0
+			? trip.previewThumbs
+			: trip.coverThumb
+				? [{ ...trip.coverThumb, isFavorite: false }]
+				: [];
+	return raw
+		.filter((t) => isValidTripSlug(t.sectionSlug) && isValidMediaFilename(t.file))
+		.slice(0, 5)
+		.map((t, idx) => ({
+			src: tripMediaUrl(trip.slug, t.sectionSlug, t.file),
+			alt: idx === 0 ? trip.title : `${trip.title} highlight ${idx + 1}`,
+			priority: t.isFavorite ? 'hero' : 'normal',
+		}));
+}
+
+const yearGroupsMap = new Map<string, TripIndexEntry[]>();
+for (const trip of trips) {
+	const year = (trip.startDate || '').slice(0, 4) || 'Other';
+	if (!yearGroupsMap.has(year)) yearGroupsMap.set(year, []);
+	yearGroupsMap.get(year)!.push(trip);
+}
+const yearGroups = [...yearGroupsMap.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+
+const archiveNav: TripsNavNode[] = yearGroups.map(([year, yearTrips]) => ({
+	id: year,
+	label: year,
+	meta: String(yearTrips.length),
+	href: `#year-${year}`,
+	children: yearTrips.map((trip) => ({
+		id: trip.slug,
+		label: stripTrailingYear(trip.title, year),
+		meta: formatTripDateRange(trip.startDate, trip.endDate, { includeYear: false }),
+		href: `/trips/${trip.slug}`,
+		tripSlug: trip.slug,
+	})),
+}));
+
+const mapTrips: WorldMapTrip[] = trips
+	.filter((t) => isValidCoord(t.lat, t.lon) && !isNearHomeCoord(t.lat!, t.lon!))
+	.map((t) => ({
+		slug: t.slug,
+		title: t.title,
+		region: t.region,
+		year: (t.startDate || '').slice(0, 4) || 'Other',
+		dates: formatTripDateRange(t.startDate, t.endDate, { includeYear: true }),
+		lat: Number(t.lat!.toFixed(4)),
+		lon: Number(t.lon!.toFixed(4)),
+		photoCount: t.photoCount,
+	}));
+
+const oldestYear = yearGroups[yearGroups.length - 1]?.[0] ?? '';
+const newestYear = yearGroups[0]?.[0] ?? '';
+
+const archiveDetentItems: TripsDetentItem[] = [
+	{
+		id: 'intro',
+		label: activeRegion === 'all' ? 'All Trips' : activeRegion,
+		href: '#trips-shell-intro',
+		meta: `${trips.length} trips`,
+	},
+	...yearGroups.map(([year, yearTrips]) => ({
+		id: year,
+		label: year,
+		href: `#year-${year}`,
+		meta: `${yearTrips.length} ${yearTrips.length === 1 ? 'trip' : 'trips'}`,
+	})),
+];
+---
+<TripsShellLayout
+	title="Trips"
+	description="Chronological photo mosaics of personal expeditions and overland trips."
+	nav={archiveNav}
+	activeId={yearGroups[0]?.[0]}
+	mapConfig={mapTrips.length > 0 ? { mode: 'world', trips: mapTrips } : null}
+	detentItems={archiveDetentItems}
+	isAdmin={isAdmin}
+	canSignIn={canSignIn}
+	returnTo={Astro.url.pathname + Astro.url.search}
+>
+	<Fragment slot="eyebrow">
+		<span class="font-medium uppercase tracking-wide">{trips.length} Trips</span>
+		{isAdmin && (
+			<>
+				<span>·</span>
+				<span>{publicSlugs.size} public</span>
+			</>
+		)}
+		{oldestYear && newestYear && (
+			<>
+				<span>·</span>
+				<span>{oldestYear === newestYear ? newestYear : `${oldestYear}–${newestYear}`}</span>
+			</>
+		)}
+		{activeRegion !== 'all' && (
+			<>
+				<span>·</span>
+				<span>{activeRegion}</span>
+			</>
+		)}
+	</Fragment>
+
+	<h1 slot="title" class="truncate text-lg font-semibold tracking-tight text-gray-900 sm:text-xl dark:text-white">
+		Trips
+	</h1>
+
+	{regions.length > 1 && (
+		<nav slot="intro" aria-label="Filter trips by region" class="relative max-w-full text-xs">
+			<div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto pr-6 sm:flex-wrap sm:overflow-visible sm:pr-0">
+				<a
+					href="/trips"
+					aria-current={activeRegion === 'all' ? 'page' : undefined}
+					class="shrink-0 rounded-full border border-gray-300 px-2.5 py-1 font-medium text-gray-700 transition-colors hover:bg-gray-100 aria-[current=page]:border-slate-800 aria-[current=page]:bg-slate-800 aria-[current=page]:text-white dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800 dark:aria-[current=page]:border-gray-100 dark:aria-[current=page]:bg-gray-100 dark:aria-[current=page]:text-gray-900"
+				>
+					All
+				</a>
+				{regions.map((region) => (
+					<a
+						href={`/trips?region=${encodeURIComponent(region)}`}
+						aria-current={activeRegion === region ? 'page' : undefined}
+						class="shrink-0 rounded-full border border-gray-300 px-2.5 py-1 font-medium text-gray-700 transition-colors hover:bg-gray-100 aria-[current=page]:border-slate-800 aria-[current=page]:bg-slate-800 aria-[current=page]:text-white dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800 dark:aria-[current=page]:border-gray-100 dark:aria-[current=page]:bg-gray-100 dark:aria-[current=page]:text-gray-900"
+					>
+						{region}
+					</a>
+				))}
+			</div>
+			<div
+				aria-hidden="true"
+				class="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-white to-transparent sm:hidden dark:from-gray-900"
+			></div>
+		</nav>
+	)}
+
+	{trips.length === 0 ? (
+		<p class="mt-4 rounded-lg border border-gray-200 p-6 text-sm text-slate-600 dark:border-gray-700 dark:text-gray-400">
+			No public trips have been published yet.
+		</p>
+	) : (
+		<div class="space-y-10" id="trips-timeline">
+			{yearGroups.map(([year, yearTrips]) => (
+				<section id={`year-${year}`} data-spy-block={year} class="trip-stop-snap space-y-3">
+					<header class="flex items-center gap-3 pb-1">
+						<h2 class="font-mono text-sm font-semibold tracking-wider text-slate-500 dark:text-gray-400">
+							{year}
+						</h2>
+						<div class="h-px flex-1 bg-gray-200 dark:bg-gray-800" />
+					</header>
+
+					<div class="grid grid-flow-dense grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+						{yearTrips.map((trip) => {
+							const thumbs = getTripThumbs(trip);
+							const displayTitle = stripTrailingYear(trip.title, year);
+							const isFeatured = trip.photoCount >= 300 || trip.region !== 'North America';
+							return (
+								<a
+									href={`/trips/${trip.slug}`}
+									data-trip-slug={trip.slug}
+									class:list={[
+										'group relative flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-slate-100 transition-all hover:border-gray-400 hover:shadow-md dark:border-gray-800 dark:bg-gray-900 dark:hover:border-gray-600',
+										isFeatured && thumbs.length >= 3 ? 'sm:col-span-2' : 'col-span-1',
+									]}
+								>
+									{thumbs.length > 0 ? (
+										<TiledMosaic images={thumbs} mode="card" heightClass="h-60 sm:h-68" />
+									) : (
+										<div class="flex h-60 w-full items-center justify-center bg-gradient-to-br from-slate-200 to-slate-300 sm:h-68 dark:from-gray-800 dark:to-gray-900">
+											<span class="font-mono text-xs uppercase tracking-widest text-slate-500 dark:text-gray-400">
+												{trip.region}
+											</span>
+										</div>
+									)}
+
+									{isAdmin && (
+										<span
+											class:list={[
+												'pointer-events-none absolute top-2.5 right-2.5 z-10 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide shadow-sm backdrop-blur-xs',
+												publicSlugs.has(trip.slug)
+													? 'bg-emerald-600/90 text-white'
+													: 'bg-black/65 text-gray-200',
+											]}
+										>
+											{publicSlugs.has(trip.slug) ? 'Public' : 'Private'}
+										</span>
+									)}
+
+									<div class="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 pt-12 pb-3.5 text-white">
+										<div class="flex flex-wrap items-center gap-2 text-[11px] text-white/80">
+											<span class="font-medium uppercase tracking-wide">{trip.region}</span>
+											<span>·</span>
+											<span>{formatTripDateRange(trip.startDate, trip.endDate, { includeYear: false })}</span>
+										</div>
+										<h3 class="mt-0.5 text-base font-semibold leading-snug text-white sm:text-lg">
+											{displayTitle}
+										</h3>
+										{trip.cities.length > 0 && (
+											<p class="mt-0.5 truncate text-xs text-white/75">
+												{trip.cities.slice(0, 5).join(' · ')}
+											</p>
+										)}
+									</div>
+								</a>
+							);
+						})}
+					</div>
+				</section>
+			))}
+		</div>
+	)}
+</TripsShellLayout>

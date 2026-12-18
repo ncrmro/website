@@ -1,0 +1,271 @@
+---
+export interface TripsNavNode {
+	id: string;
+	label: string;
+	meta?: string;
+	href: string;
+	tripSlug?: string;
+	children?: TripsNavNode[];
+}
+
+interface Props {
+	nav: TripsNavNode[];
+	parent?: { label: string; href: string };
+	activeId?: string;
+	isAdmin: boolean;
+	canSignIn?: boolean;
+	returnTo: string;
+}
+
+const {
+	nav,
+	parent,
+	activeId,
+	isAdmin,
+	canSignIn = false,
+	returnTo,
+} = Astro.props;
+
+const loginHref = `/connect/login?returnTo=${encodeURIComponent(returnTo)}`;
+const initialActiveId = activeId ?? nav[0]?.id;
+---
+<aside
+	transition:name="trips-sidebar"
+	transition:animate="none"
+	class="hidden shrink-0 md:sticky md:top-0 md:block md:w-60 md:self-start md:max-h-screen md:overflow-y-auto md:overflow-x-hidden md:pt-3 md:pb-8 lg:w-64 xl:w-72"
+>
+	<div class="space-y-4 px-1">
+		<div class="flex items-center justify-between gap-2 leading-none">
+			<a
+				href="/"
+				data-astro-reload
+				class="text-base font-bold tracking-widest text-gray-900 uppercase transition-colors hover:text-rose-600 dark:text-white dark:hover:text-rose-400"
+			>
+				NCRMRO
+			</a>
+			{parent && (
+				<a
+					href={parent.href}
+					class="text-xs font-medium text-slate-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+				>
+					← {parent.label}
+				</a>
+			)}
+		</div>
+
+		<div data-trips-sidebar class="space-y-4 py-1">
+			<nav
+				aria-label="Trips navigation"
+				class="relative space-y-1 border-l border-gray-200 dark:border-gray-800"
+			>
+				<span
+					data-sidebar-indicator
+					aria-hidden="true"
+					class="pointer-events-none absolute -left-px top-0 z-10 w-[3px] rounded-full bg-rose-500 opacity-0 transition-[transform,height,opacity] duration-400 ease-[cubic-bezier(0.22,1,0.36,1)]"
+				></span>
+
+				{nav.map((node) => {
+					const active = node.id === initialActiveId;
+					const children = node.children ?? [];
+					return (
+						<div class="min-w-0">
+							<a
+								href={node.href}
+								data-sidebar-link={node.id}
+								data-sidebar-title={node.label}
+								aria-current={active ? 'page' : undefined}
+								class="-ml-px flex items-baseline justify-between gap-2 break-words border-l-2 border-transparent py-1.5 pr-2 pl-3.5 text-sm leading-snug text-slate-600 transition-colors duration-200 hover:border-gray-300 hover:text-gray-900 aria-[current=page]:pl-4 aria-[current=page]:font-semibold aria-[current=page]:text-gray-900 dark:text-gray-400 dark:hover:border-gray-700 dark:hover:text-white dark:aria-[current=page]:text-white"
+							>
+								<span class="min-w-0 break-words">{node.label}</span>
+								{node.meta && (
+									<span class="shrink-0 font-mono text-[11px] font-normal text-slate-400 dark:text-gray-500">
+										{node.meta}
+									</span>
+								)}
+							</a>
+
+							{children.length > 0 && (
+								<div
+									data-sidebar-children-for={node.id}
+									hidden={!active}
+									class="mt-1 mb-2 ml-3.5 min-w-0 space-y-0.5 border-l-2 border-gray-200/80 py-0.5 pl-2.5 dark:border-gray-800"
+								>
+									{children.map((child) => (
+										<a
+											href={child.href}
+											data-sidebar-child={child.id}
+											data-trip-slug={child.tripSlug}
+											class="flex items-baseline justify-between gap-2 break-words rounded-md px-2 py-1 text-[13px] leading-snug text-slate-500 transition-colors hover:bg-gray-100/70 hover:text-gray-900 aria-[current=location]:bg-rose-50/80 aria-[current=location]:font-semibold aria-[current=location]:text-rose-600 dark:text-gray-400 dark:hover:bg-gray-800/60 dark:hover:text-white dark:aria-[current=location]:bg-rose-950/40 dark:aria-[current=location]:text-rose-400"
+										>
+											<span class="min-w-0 break-words">{child.label}</span>
+											{child.meta && (
+												<span class="shrink-0 font-mono text-[10px] font-normal opacity-75">
+													{child.meta}
+												</span>
+											)}
+										</a>
+									))}
+								</div>
+							)}
+						</div>
+					);
+				})}
+			</nav>
+
+			{isAdmin && (
+				<div class="pl-3.5 text-xs">
+					<button
+						type="button"
+						data-immich-connect
+						class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-gray-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-emerald-400 hover:text-emerald-700 dark:border-gray-700 dark:text-gray-300 dark:hover:border-emerald-500 dark:hover:text-emerald-300"
+					>
+						<span data-immich-dot class="h-1.5 w-1.5 rounded-full bg-gray-400 dark:bg-gray-600"></span>
+						<span data-immich-label>Connect Immich</span>
+					</button>
+				</div>
+			)}
+
+			{!isAdmin && canSignIn && (
+				<div class="pl-3.5 text-xs">
+					<a
+						href={loginHref}
+						data-astro-reload
+						class="font-medium text-slate-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+					>
+						Sign in
+					</a>
+				</div>
+			)}
+		</div>
+	</div>
+</aside>
+
+<script>
+	import {
+		disconnectImmich,
+		isImmichConnected,
+		startImmichConnect,
+	} from '../lib/trips-immich-pkce';
+
+	let sidebarCleanup: (() => void) | null = null;
+
+	function initTripsSidebar() {
+		sidebarCleanup?.();
+		sidebarCleanup = null;
+
+		const sidebar = document.querySelector<HTMLElement>('[data-trips-sidebar]');
+		if (!sidebar) return;
+
+		const ac = new AbortController();
+		const { signal } = ac;
+
+		const indicator = sidebar.querySelector<HTMLSpanElement>('[data-sidebar-indicator]');
+		const links = Array.from(sidebar.querySelectorAll<HTMLAnchorElement>('[data-sidebar-link]'));
+		const childLinks = Array.from(sidebar.querySelectorAll<HTMLAnchorElement>('[data-sidebar-child]'));
+
+		let currentActiveLink: HTMLAnchorElement | null =
+			sidebar.querySelector<HTMLAnchorElement>('[data-sidebar-link][aria-current="page"]') ??
+			links[0] ??
+			null;
+
+		function positionIndicator(target: HTMLAnchorElement | null, immediate = false) {
+			if (!indicator) return;
+			if (!target) {
+				indicator.style.opacity = '0';
+				return;
+			}
+			if (immediate) indicator.style.transition = 'none';
+			indicator.style.transform = `translateY(${target.offsetTop}px)`;
+			indicator.style.height = `${target.offsetHeight}px`;
+			indicator.style.opacity = '1';
+			if (immediate) {
+				void indicator.offsetHeight;
+				indicator.style.transition = '';
+			}
+		}
+
+		function setActiveNode(blockId: string, childId = '') {
+			const targetId = blockId === 'intro' ? (links[0]?.dataset.sidebarLink ?? '') : blockId;
+			let matched: HTMLAnchorElement | null = null;
+			for (const link of links) {
+				const isMatch = link.dataset.sidebarLink === targetId;
+				if (isMatch) {
+					matched = link;
+					link.setAttribute('aria-current', 'page');
+				} else {
+					link.removeAttribute('aria-current');
+				}
+			}
+
+			if (matched) {
+				currentActiveLink = matched;
+				sidebar?.querySelectorAll<HTMLElement>('[data-sidebar-children-for]').forEach((group) => {
+					group.hidden = group.dataset.sidebarChildrenFor !== targetId;
+				});
+				requestAnimationFrame(() => positionIndicator(matched));
+			}
+
+			for (const cl of childLinks) {
+				if (childId && cl.dataset.sidebarChild === childId) {
+					cl.setAttribute('aria-current', 'location');
+				} else {
+					cl.removeAttribute('aria-current');
+				}
+			}
+		}
+
+		requestAnimationFrame(() => positionIndicator(currentActiveLink, true));
+		window.addEventListener('resize', () => positionIndicator(currentActiveLink, true), { signal });
+
+		window.addEventListener(
+			'trips:focus',
+			((e: CustomEvent<{ blockId: string; child?: { id: string } | null }>) => {
+				if (e.detail?.blockId) {
+					setActiveNode(e.detail.blockId, e.detail.child?.id ?? '');
+				}
+			}) as EventListener,
+			{ signal },
+		);
+
+		const immichBtn = sidebar.querySelector<HTMLButtonElement>('[data-immich-connect]');
+		if (immichBtn) {
+			const dot = immichBtn.querySelector<HTMLElement>('[data-immich-dot]');
+			const label = immichBtn.querySelector<HTMLElement>('[data-immich-label]');
+			const syncImmichBtn = () => {
+				const connected = isImmichConnected();
+				if (label) label.textContent = connected ? 'Immich Connected' : 'Connect Immich';
+				if (dot) {
+					dot.className = connected
+						? 'h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]'
+						: 'h-1.5 w-1.5 rounded-full bg-gray-400 dark:bg-gray-600';
+				}
+				immichBtn.title = connected
+					? 'Connected to Tailnet Immich via Kanidm PKCE (click to disconnect)'
+					: 'Connect to Tailnet Immich via Kanidm PKCE to sync Likes & Hides';
+			};
+			syncImmichBtn();
+			window.addEventListener('trips:immich-auth-change', syncImmichBtn, { signal });
+			immichBtn.addEventListener(
+				'click',
+				() => {
+					if (isImmichConnected()) {
+						disconnectImmich();
+					} else {
+						void startImmichConnect().catch((err) => {
+							alert(err instanceof Error ? err.message : 'Unable to start Immich PKCE sign-in.');
+						});
+					}
+				},
+				{ signal },
+			);
+		}
+
+		sidebarCleanup = () => ac.abort();
+	}
+
+	document.addEventListener('astro:page-load', initTripsSidebar);
+	document.addEventListener('astro:before-swap', () => {
+		sidebarCleanup?.();
+		sidebarCleanup = null;
+	});
+</script>

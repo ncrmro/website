@@ -13,6 +13,10 @@ export function authOrigin(request: Request) {
   return null;
 }
 
+export function isAuthConfigured() {
+  return Boolean(env.AUTH_SECRET && env.AUTH_GOOGLE_ID && env.AUTH_GOOGLE_SECRET);
+}
+
 export function provider(origin: string) {
   if (!env.AUTH_SECRET || !env.AUTH_GOOGLE_ID || !env.AUTH_GOOGLE_SECRET)
     throw new Error("Website sign-in is not configured.");

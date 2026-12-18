@@ -1,0 +1,634 @@
+---
+// Persisted live Leaflet map shared across /trips, /trips/[slug], /trips/[slug]/[section], and photo pages.
+---
+<section
+	aria-label="Interactive trips map"
+	class="relative"
+	transition:persist="trips-persistent-map"
+>
+	<div class="relative overflow-hidden rounded-xl border border-gray-200/90 bg-slate-100 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+		<div id="trips-persistent-leaflet" class="h-[148px] w-full sm:h-[210px] lg:h-[236px]">
+			<div class="flex h-full items-center justify-center text-xs text-slate-500">
+				Loading map…
+			</div>
+		</div>
+
+		<div
+			id="trips-map-hud"
+			hidden
+			class="pointer-events-auto absolute bottom-2.5 left-2.5 z-[400] flex max-w-[calc(100%-5rem)] items-center gap-2 rounded-full border border-white/40 bg-white/85 px-3 py-1 text-[11px] shadow-md backdrop-blur-md dark:border-gray-700/70 dark:bg-gray-950/80"
+		>
+			<span class="h-2 w-2 shrink-0 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)]"></span>
+			<span id="trips-map-hud-title" class="truncate font-semibold text-gray-900 dark:text-white"></span>
+			<span class="text-gray-300 dark:text-gray-700">·</span>
+			<button
+				type="button"
+				id="trips-map-reset-btn"
+				class="shrink-0 cursor-pointer font-medium text-rose-600 hover:underline dark:text-rose-400"
+			>
+				Reset
+			</button>
+		</div>
+	</div>
+</section>
+
+<script>
+	import L from 'leaflet';
+	import type { ChapterMapSlice, TripsMapConfig, WorldMapTrip } from '../lib/trips-types';
+
+	interface PersistentState {
+		map: L.Map;
+		baseLayer: L.LayerGroup;
+		activeLayer: L.LayerGroup;
+		subStoryLayer: L.LayerGroup;
+		photoFocusLayer: L.LayerGroup;
+		mode: 'world' | 'route' | null;
+		routeCleanup: (() => void) | null;
+	}
+
+	let persistentState: PersistentState | null = null;
+
+	function buildPopup(title: string, lines: string[]): HTMLElement {
+		const root = document.createElement('div');
+		const strong = document.createElement('strong');
+		strong.textContent = title;
+		root.appendChild(strong);
+		for (const line of lines) {
+			if (!line) continue;
+			root.appendChild(document.createElement('br'));
+			root.appendChild(document.createTextNode(line));
+		}
+		return root;
+	}
+
+	function ensurePersistentMap(): PersistentState | null {
+		const mapEl = document.getElementById('trips-persistent-leaflet');
+		if (!mapEl) return null;
+
+		if (persistentState && persistentState.map.getContainer() === mapEl) {
+			persistentState.map.stop();
+			mapEl.classList.remove('leaflet-zoom-anim');
+			persistentState.map.invalidateSize({ pan: false, animate: false });
+			return persistentState;
+		}
+		if (persistentState) {
+			persistentState.routeCleanup?.();
+			persistentState.map.remove();
+			persistentState = null;
+		}
+
+		mapEl.textContent = '';
+		const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+		const map = L.map(mapEl, {
+			scrollWheelZoom: false,
+			dragging: !isCoarsePointer,
+			zoomSnap: 0.25,
+			zoomDelta: 0.5,
+			preferCanvas: true,
+		});
+
+		const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+			attribution: '© OpenStreetMap contributors',
+			maxZoom: 19,
+			keepBuffer: 4,
+			updateWhenIdle: false,
+		});
+		const satellite = L.tileLayer(
+			'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+			{ attribution: 'Tiles © Esri', maxZoom: 18, keepBuffer: 4, updateWhenIdle: false },
+		);
+		const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+			attribution: '© OpenTopoMap (CC-BY-SA)',
+			maxZoom: 17,
+			keepBuffer: 4,
+			updateWhenIdle: false,
+		});
+		osm.addTo(map);
+		L.control.layers({ 'Map (OSM)': osm, Satellite: satellite, Topo: topo }).addTo(map);
+
+		persistentState = {
+			map,
+			baseLayer: L.layerGroup().addTo(map),
+			activeLayer: L.layerGroup().addTo(map),
+			subStoryLayer: L.layerGroup().addTo(map),
+			photoFocusLayer: L.layerGroup().addTo(map),
+			mode: null,
+			routeCleanup: null,
+		};
+		return persistentState;
+	}
+
+	function syncMapForCurrentPage() {
+		const configEl = document.getElementById('trips-map-config');
+		const hudEl = document.getElementById('trips-map-hud');
+		const hudTitleEl = document.getElementById('trips-map-hud-title');
+		const resetBtn = document.getElementById('trips-map-reset-btn');
+
+		if (!configEl) {
+			// Current page has no map config (either left /trips/* or trip has no coordinates)
+			if (persistentState) {
+				persistentState.routeCleanup?.();
+				persistentState.map.remove();
+				persistentState = null;
+			}
+			return;
+		}
+
+		let config: TripsMapConfig;
+		try {
+			config = JSON.parse(configEl.textContent || '{}') as TripsMapConfig;
+		} catch {
+			return;
+		}
+
+		const state = ensurePersistentMap();
+		if (!state) return;
+
+		state.routeCleanup?.();
+		state.routeCleanup = null;
+		state.baseLayer.clearLayers();
+		state.activeLayer.clearLayers();
+		state.subStoryLayer.clearLayers();
+		state.photoFocusLayer.clearLayers();
+
+		const { map, baseLayer, activeLayer, subStoryLayer, photoFocusLayer } = state;
+		const isFirstPaint = state.mode === null;
+		const prefersReducedMotion =
+			window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+		const animateNav = !isFirstPaint && !prefersReducedMotion;
+
+		const ac = new AbortController();
+		const { signal } = ac;
+		let cameraTimer: number | null = null;
+		let isProgrammaticMove = false;
+		let manualMode = false;
+
+		const onDragStart = () => {
+			if (!isProgrammaticMove) manualMode = true;
+		};
+		const onMoveEnd = () => {
+			isProgrammaticMove = false;
+		};
+		map.on('dragstart', onDragStart);
+		map.on('moveend', onMoveEnd);
+
+		state.routeCleanup = () => {
+			ac.abort();
+			map.off('dragstart', onDragStart);
+			map.off('moveend', onMoveEnd);
+			if (cameraTimer !== null) window.clearTimeout(cameraTimer);
+		};
+
+		function setHud(label: string | null, resetText = 'Reset') {
+			if (!hudEl || !hudTitleEl) return;
+			if (!label) {
+				hudEl.hidden = true;
+				return;
+			}
+			hudTitleEl.textContent = label;
+			if (resetBtn) resetBtn.textContent = resetText;
+			hudEl.hidden = false;
+		}
+
+		state.mode = config.mode;
+
+		if (config.mode === 'world') {
+			const trips = config.trips ?? [];
+			const markersBySlug = new Map<string, { marker: L.CircleMarker; trip: WorldMapTrip }>();
+			let activeYear = 'intro';
+			let hoveredSlug: string | null = null;
+
+			const baseRadius = (t: WorldMapTrip) =>
+				t.photoCount >= 400 ? 7.5 : t.photoCount >= 100 ? 6 : 5;
+
+			for (const t of trips) {
+				const wrap = document.createElement('div');
+				wrap.className = 'space-y-1 text-xs';
+				const link = document.createElement('a');
+				link.href = `/trips/${encodeURIComponent(t.slug)}`;
+				link.textContent = t.title;
+				link.style.fontWeight = '600';
+				link.style.textDecoration = 'underline';
+				wrap.appendChild(link);
+				const meta = document.createElement('div');
+				meta.style.opacity = '0.75';
+				meta.textContent = `${t.dates} · ${t.region}`;
+				wrap.appendChild(meta);
+
+				const marker = L.circleMarker([t.lat, t.lon], {
+					radius: baseRadius(t),
+					color: '#ffffff',
+					fillColor: '#e11d48',
+					fillOpacity: 0.9,
+					weight: 1.75,
+				}).bindPopup(wrap);
+				marker.addTo(baseLayer);
+				markersBySlug.set(t.slug, { marker, trip: t });
+			}
+
+			function fitPoints(pts: Array<[number, number]>, animate: boolean) {
+				map.stop();
+				isProgrammaticMove = true;
+				if (pts.length === 1) {
+					map.setView(pts[0], 6, { animate: animate && !prefersReducedMotion, duration: 0.65 });
+				} else if (pts.length > 1) {
+					map.fitBounds(pts, {
+						padding: [34, 34],
+						maxZoom: 6,
+						animate: animate && !prefersReducedMotion,
+						duration: 0.65,
+					});
+				} else {
+					map.setView([20, 0], 2, { animate: false });
+				}
+			}
+
+			function refreshWorld(animate: boolean) {
+				const allPts: Array<[number, number]> = [];
+				const yearPts: Array<[number, number]> = [];
+				for (const { marker, trip } of markersBySlug.values()) {
+					const inYear = activeYear !== 'intro' && trip.year === activeYear;
+					marker.setStyle({
+						fillOpacity: activeYear === 'intro' || inYear ? 0.92 : 0.35,
+						opacity: activeYear === 'intro' || inYear ? 1 : 0.45,
+					});
+					allPts.push([trip.lat, trip.lon]);
+					if (inYear) yearPts.push([trip.lat, trip.lon]);
+				}
+				if (activeYear !== 'intro' && yearPts.length > 0) {
+					setHud(activeYear, 'All trips');
+					if (!manualMode) fitPoints(yearPts, animate);
+				} else {
+					setHud(null, 'All trips');
+					if (!manualMode) fitPoints(allPts, animate);
+				}
+			}
+
+			requestAnimationFrame(() => {
+				map.invalidateSize({ pan: false, animate: false });
+				refreshWorld(animateNav);
+			});
+
+			function setHoveredSlug(slug: string | null) {
+				if (slug === hoveredSlug) return;
+				if (hoveredSlug && markersBySlug.has(hoveredSlug)) {
+					const prev = markersBySlug.get(hoveredSlug)!;
+					prev.marker.setStyle({ radius: baseRadius(prev.trip), fillColor: '#e11d48', weight: 1.75 });
+				}
+				hoveredSlug = slug;
+				if (slug && markersBySlug.has(slug)) {
+					const next = markersBySlug.get(slug)!;
+					next.marker.setStyle({ radius: 10, fillColor: '#0284c7', weight: 2.5 });
+					next.marker.bringToFront();
+				}
+			}
+
+			// Delegated hover/focus for trip cards & sidebar trip links (no per-card listeners needed!)
+			document.addEventListener(
+				'pointerover',
+				(e) => {
+					const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-trip-slug]');
+					setHoveredSlug(el?.dataset.tripSlug ?? null);
+				},
+				{ passive: true, signal },
+			);
+			document.addEventListener(
+				'focusin',
+				(e) => {
+					const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-trip-slug]');
+					setHoveredSlug(el?.dataset.tripSlug ?? null);
+				},
+				{ passive: true, signal },
+			);
+
+			window.addEventListener(
+				'trips:focus',
+				((e: CustomEvent<{ blockId: string; source: 'scroll' | 'nav' }>) => {
+					const nextBlock = e.detail?.blockId ?? 'intro';
+					if (e.detail?.source === 'nav') manualMode = false;
+					if (nextBlock === activeYear && e.detail?.source === 'scroll') return;
+					activeYear = nextBlock;
+					if (cameraTimer !== null) window.clearTimeout(cameraTimer);
+					cameraTimer = window.setTimeout(
+						() => {
+							cameraTimer = null;
+							refreshWorld(true);
+						},
+						e.detail?.source === 'nav' ? 0 : 220,
+					);
+				}) as EventListener,
+				{ signal },
+			);
+
+			resetBtn?.addEventListener(
+				'click',
+				() => {
+					manualMode = false;
+					activeYear = 'intro';
+					refreshWorld(true);
+				},
+				{ signal },
+			);
+			return;
+		}
+
+		// ROUTE MODE (Trip, Chapter, or Photo page)
+		const fullBounds: Array<[number, number]> = [];
+		const track = config.climbTrack ?? [];
+		if (track.length > 1) {
+			L.polyline(track, { color: '#f97316', weight: 3, opacity: 0.9 }).addTo(baseLayer);
+			for (const pt of track) fullBounds.push(pt);
+		} else if (track.length === 1) {
+			fullBounds.push(track[0]);
+			L.circleMarker(track[0], {
+				radius: 5,
+				color: '#ea580c',
+				fillColor: '#f97316',
+				fillOpacity: 0.9,
+				weight: 1.5,
+			}).addTo(baseLayer);
+		}
+
+		const routePoints = config.routePoints ?? [];
+		if (routePoints.length > 1) {
+			L.polyline(
+				routePoints.map((pt) => [pt.lat, pt.lon] as [number, number]),
+				{
+					color: '#38bdf8',
+					weight: 2.5,
+					opacity: 0.75,
+					dashArray: track.length > 1 ? '5, 6' : undefined,
+				},
+			).addTo(baseLayer);
+		}
+		for (const pt of routePoints) {
+			fullBounds.push([pt.lat, pt.lon]);
+			L.circleMarker([pt.lat, pt.lon], {
+				radius: 3.5,
+				color: '#0284c7',
+				fillColor: '#38bdf8',
+				fillOpacity: 0.85,
+				weight: 1.5,
+			})
+				.bindPopup(buildPopup(pt.city || pt.label || 'Waypoint', pt.day ? [pt.day] : []))
+				.addTo(baseLayer);
+		}
+
+		for (const wp of config.arrivalWaypoints ?? []) {
+			fullBounds.push([wp.lat, wp.lon]);
+			L.circleMarker([wp.lat, wp.lon], {
+				radius: 4.5,
+				color: '#6366f1',
+				fillColor: '#818cf8',
+				fillOpacity: 0.9,
+				weight: 1.5,
+			})
+				.bindPopup(buildPopup(wp.label || 'Arrival waypoint', [wp.dates ?? '', wp.leg ?? '']))
+				.addTo(baseLayer);
+		}
+
+		for (const gate of config.gatesAndCamps ?? []) {
+			fullBounds.push([gate.lat, gate.lon]);
+			const isSummit = gate.type === 'summit';
+			const lines: string[] = [];
+			if (typeof gate.elevationM === 'number' && Number.isFinite(gate.elevationM)) {
+				lines.push(`Elevation: ${gate.elevationM.toLocaleString()} m`);
+			}
+			const bio: string[] = [];
+			if (typeof gate.hrAtPoint === 'number' && Number.isFinite(gate.hrAtPoint)) {
+				bio.push(`HR: ${gate.hrAtPoint} bpm`);
+			}
+			if (typeof gate.spo2AtPoint === 'number' && Number.isFinite(gate.spo2AtPoint)) {
+				bio.push(`SpO₂: ${gate.spo2AtPoint}%`);
+			}
+			if (bio.length) lines.push(bio.join(' · '));
+			L.circleMarker([gate.lat, gate.lon], {
+				radius: isSummit ? 7 : 5,
+				color: isSummit ? '#dc2626' : '#f59e0b',
+				fillColor: isSummit ? '#ef4444' : '#fbbf24',
+				fillOpacity: 0.95,
+				weight: 2,
+			})
+				.bindPopup(buildPopup(gate.name, lines))
+				.addTo(baseLayer);
+		}
+
+		const chapterBySlug = new Map<string, ChapterMapSlice>();
+		for (const ch of config.chapters ?? []) {
+			chapterBySlug.set(ch.slug, ch);
+			for (const pt of ch.points) fullBounds.push(pt);
+		}
+
+		function fitFullTrip(animate: boolean) {
+			map.stop();
+			map.invalidateSize({ pan: false, animate: false });
+			isProgrammaticMove = true;
+			if (fullBounds.length === 1) {
+				map.setView(fullBounds[0], 14, { animate, duration: 0.7 });
+			} else if (fullBounds.length > 1) {
+				map.fitBounds(fullBounds, { padding: [28, 28], maxZoom: 13.5, animate, duration: 0.75 });
+			} else {
+				map.setView([20, 0], 2, { animate: false });
+			}
+		}
+
+		setHud(null, 'Full trip');
+		requestAnimationFrame(() => {
+			map.invalidateSize({ pan: false, animate: false });
+			fitFullTrip(animateNav);
+		});
+
+		let currentChapterSlug = 'intro';
+		let currentSubStoryId = '';
+
+		function glideToPoint(lat: number, lon: number, targetZoom: number) {
+			const pt = L.latLng(lat, lon);
+			const curBounds = map.getBounds();
+			const curZoom = map.getZoom();
+			if (curBounds.pad(-0.14).contains(pt) && Math.abs(curZoom - targetZoom) <= 0.75) return;
+			map.stop();
+			isProgrammaticMove = true;
+			if (prefersReducedMotion) {
+				map.setView(pt, targetZoom, { animate: false });
+				return;
+			}
+			const mapEl = map.getContainer();
+			const pxDist = map.latLngToContainerPoint(map.getCenter()).distanceTo(map.latLngToContainerPoint(pt));
+			const isNearby = pxDist < mapEl.clientWidth * 1.8 && Math.abs(curZoom - targetZoom) <= 2.2;
+			if (isNearby) {
+				map.setView(pt, targetZoom, { animate: true, duration: 0.7, easeLinearity: 0.22 });
+			} else {
+				map.flyTo(pt, targetZoom, { duration: 0.95, easeLinearity: 0.25 });
+			}
+		}
+
+		function glideToChapter(slug: string) {
+			if (slug === 'intro' || !chapterBySlug.has(slug)) {
+				fitFullTrip(!prefersReducedMotion);
+				return;
+			}
+			const ch = chapterBySlug.get(slug)!;
+			if (ch.points.length === 1) {
+				glideToPoint(ch.points[0][0], ch.points[0][1], 13.25);
+				return;
+			}
+			const targetBounds = L.latLngBounds(ch.points);
+			if (map.getBounds().pad(-0.08).contains(targetBounds) && map.getZoom() >= 11) return;
+			map.stop();
+			isProgrammaticMove = true;
+			map.fitBounds(targetBounds, {
+				padding: [34, 34],
+				maxZoom: 14,
+				animate: !prefersReducedMotion,
+				duration: 0.75,
+				easeLinearity: 0.22,
+			});
+		}
+
+		window.addEventListener(
+			'trips:focus',
+			((
+				e: CustomEvent<{
+					blockId: string;
+					child?: { id: string; title: string; lat: number | null; lon: number | null } | null;
+					source: 'scroll' | 'nav';
+				}>,
+			) => {
+				const chapterSlug = e.detail?.blockId ?? 'intro';
+				const substory = e.detail?.child ?? null;
+				const source = e.detail?.source ?? 'scroll';
+				if (source === 'nav') manualMode = false;
+
+				const chapterChanged = chapterSlug !== currentChapterSlug;
+				const subId = substory?.id ?? '';
+				const subChanged = subId !== currentSubStoryId;
+				if (!chapterChanged && !subChanged && source === 'scroll') return;
+
+				currentChapterSlug = chapterSlug;
+				currentSubStoryId = subId;
+
+				if (chapterChanged) {
+					photoFocusLayer.clearLayers();
+					activeLayer.clearLayers();
+					const ch = chapterBySlug.get(chapterSlug);
+					if (ch && chapterSlug !== 'intro') {
+						if (ch.points.length > 1) {
+							L.polyline(ch.points, { color: '#f43f5e', weight: 3.5, opacity: 0.85 }).addTo(activeLayer);
+						}
+						for (const pt of ch.points) {
+							L.circleMarker(pt, {
+								radius: 3.5,
+								color: '#ffffff',
+								fillColor: '#f43f5e',
+								fillOpacity: 0.9,
+								weight: 1.5,
+							}).addTo(activeLayer);
+						}
+					}
+				}
+
+				const ch = chapterBySlug.get(chapterSlug);
+				subStoryLayer.clearLayers();
+				if (chapterSlug === 'intro') {
+					setHud(null, 'Full trip');
+				} else if (substory?.title) {
+					setHud(ch ? `${ch.title} · ${substory.title}` : substory.title, 'Full trip');
+					if (typeof substory.lat === 'number' && typeof substory.lon === 'number') {
+						L.circleMarker([substory.lat, substory.lon], {
+							radius: 11,
+							color: '#f43f5e',
+							fillColor: '#f43f5e',
+							fillOpacity: 0.18,
+							weight: 1.5,
+						}).addTo(subStoryLayer);
+						L.circleMarker([substory.lat, substory.lon], {
+							radius: 5,
+							color: '#ffffff',
+							fillColor: '#e11d48',
+							fillOpacity: 1,
+							weight: 2,
+						}).addTo(subStoryLayer);
+					}
+				} else {
+					setHud(ch ? ch.title : null, 'Full trip');
+				}
+
+				if (manualMode) return;
+				if (cameraTimer !== null) window.clearTimeout(cameraTimer);
+				cameraTimer = window.setTimeout(
+					() => {
+						cameraTimer = null;
+						if (manualMode) return;
+						if (substory && typeof substory.lat === 'number' && typeof substory.lon === 'number') {
+							glideToPoint(substory.lat, substory.lon, 14.5);
+						} else {
+							glideToChapter(chapterSlug);
+						}
+					},
+					source === 'nav' ? 0 : 220,
+				);
+			}) as EventListener,
+			{ signal },
+		);
+
+		window.addEventListener(
+			'trip:photo-focus',
+			((e: CustomEvent<{ lat: number; lon: number }>) => {
+				const { lat, lon } = e.detail ?? {};
+				if (typeof lat !== 'number' || typeof lon !== 'number') return;
+				photoFocusLayer.clearLayers();
+				L.circleMarker([lat, lon], {
+					radius: 13,
+					color: '#0284c7',
+					fillColor: '#38bdf8',
+					fillOpacity: 0.24,
+					weight: 1.5,
+				}).addTo(photoFocusLayer);
+				L.circleMarker([lat, lon], {
+					radius: 5.5,
+					color: '#ffffff',
+					fillColor: '#0284c7',
+					fillOpacity: 1,
+					weight: 2,
+				}).addTo(photoFocusLayer);
+				const pt = L.latLng(lat, lon);
+				if (!map.getBounds().pad(-0.15).contains(pt)) {
+					isProgrammaticMove = true;
+					map.panTo(pt, { animate: !prefersReducedMotion, duration: 0.45, easeLinearity: 0.25 });
+				}
+			}) as EventListener,
+			{ signal },
+		);
+
+		window.addEventListener(
+			'trip:photo-blur',
+			(() => {
+				photoFocusLayer.clearLayers();
+			}) as EventListener,
+			{ signal },
+		);
+
+		resetBtn?.addEventListener(
+			'click',
+			() => {
+				manualMode = true;
+				activeLayer.clearLayers();
+				subStoryLayer.clearLayers();
+				photoFocusLayer.clearLayers();
+				setHud(null, 'Full trip');
+				fitFullTrip(!prefersReducedMotion);
+			},
+			{ signal },
+		);
+	}
+
+	document.addEventListener('astro:before-swap', () => {
+		if (persistentState) {
+			persistentState.routeCleanup?.();
+			persistentState.routeCleanup = null;
+			persistentState.map.stop();
+			persistentState.map.getContainer().classList.remove('leaflet-zoom-anim');
+		}
+	});
+	document.addEventListener('astro:page-load', syncMapForCurrentPage);
+</script>

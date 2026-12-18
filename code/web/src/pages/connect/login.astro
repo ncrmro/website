@@ -1,12 +1,20 @@
 ---
 import ConnectLayout from "../../layouts/ConnectLayout.astro";
 import { buttonVariants } from "../../components/ui/button";
-import { authOrigin } from "../../lib/auth-runtime";
-if (!authOrigin(Astro.request)) return new Response(null, { status: 404 });
+import { authOrigin, isAuthConfigured } from "../../lib/auth-runtime";
 const target = Astro.url.searchParams.get("returnTo");
 const url = target === null ? null : URL.parse(target, Astro.url.origin);
-const adminPath = url?.origin === Astro.url.origin && (url.pathname === "/admin" || url.pathname.startsWith("/admin/"))
+const adminPath = url?.origin === Astro.url.origin && (
+  url.pathname === "/admin" ||
+  url.pathname.startsWith("/admin/") ||
+  url.pathname === "/trips" ||
+  url.pathname.startsWith("/trips/")
+)
   ? url.pathname + url.search : "/admin";
+if (import.meta.env.DEV && !isAuthConfigured()) {
+  return Astro.redirect(adminPath);
+}
+if (!authOrigin(Astro.request)) return new Response(null, { status: 404 });
 ---
 <ConnectLayout title="Sign in to NCRMRO">
     <p>Use your Google account to continue.</p>

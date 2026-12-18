@@ -1,0 +1,224 @@
+---
+export const prerender = false;
+
+import TripsShellLayout, { type TripsNavNode } from '../../../../layouts/TripsShellLayout.astro';
+import { authOrigin } from '../../../../lib/auth-runtime';
+import {
+	applyTripsCacheHeaders,
+	cleanSectionTitle,
+	isNum,
+	isSafeImmichUrl,
+	isTripsAdmin,
+	isValidCoord,
+	isValidMediaFilename,
+	loadSectionLikes,
+	loadTripDetail,
+	loadTripsVisibilityStrict,
+	NO_STORE,
+	normalizeRouteMapConfig,
+	sortPhotosChronologically,
+	stripFileExt,
+	tripMediaUrl,
+} from '../../../../lib/trips-r2';
+
+const { slug, section: sectionSlug, photo: photoId } = Astro.params;
+if (!slug || !sectionSlug || !photoId) {
+	return new Response('Photo not found', { status: 404, headers: NO_STORE });
+}
+
+const [isAdmin, visRes] = await Promise.all([
+	isTripsAdmin(Astro.request),
+	loadTripsVisibilityStrict(),
+]);
+if (visRes.status !== 'ok') {
+	return new Response(visRes.reason, { status: 503, headers: NO_STORE });
+}
+if (!isAdmin && !visRes.data.publicSlugs.includes(slug)) {
+	return new Response('Photo not found', { status: 404, headers: NO_STORE });
+}
+const tripRes = await loadTripDetail(slug, isAdmin);
+
+if (tripRes.status === 'not_found') {
+	return new Response('Trip not found', { status: 404, headers: NO_STORE });
+}
+if (tripRes.status === 'unavailable') {
+	return new Response(tripRes.reason, { status: 503, headers: NO_STORE });
+}
+
+const trip = tripRes.data;
+const section = trip.sections.find((s) => s.slug === sectionSlug);
+if (!section) {
+	return new Response('Trip chapter not found', { status: 404, headers: NO_STORE });
+}
+
+const sectionLikes = await loadSectionLikes(trip.slug, section.slug);
+const hiddenSet = new Set(sectionLikes.hidden ?? []);
+const validPhotos = sortPhotosChronologically(
+	(section.photos ?? []).filter(
+		(p) => isValidMediaFilename(p.thumbFile) && (isAdmin || !hiddenSet.has(p.thumbFile!)),
+	),
+);
+const photoIdx = validPhotos.findIndex((p) => stripFileExt(p.thumbFile!) === photoId);
+if (photoIdx === -1) {
+	return new Response('Photo not found', { status: 404, headers: NO_STORE });
+}
+applyTripsCacheHeaders(Astro.response.headers);
+
+const photo = validPhotos[photoIdx];
+const prevPhoto = photoIdx > 0 ? validPhotos[photoIdx - 1] : null;
+const nextPhoto = photoIdx < validPhotos.length - 1 ? validPhotos[photoIdx + 1] : null;
+
+const sectionTitle = cleanSectionTitle(section.title);
+const canSignIn = Boolean(authOrigin(Astro.request));
+const imgUrl = tripMediaUrl(trip.slug, section.slug, photo.thumbFile!);
+const liveVideoUrl = isValidMediaFilename(photo.liveVideoFile)
+	? tripMediaUrl(trip.slug, section.slug, photo.liveVideoFile!)
+	: null;
+const safeImmichUrl = isAdmin && isSafeImmichUrl(photo.immichUrl) ? photo.immichUrl : null;
+
+const hasGps = isValidCoord(photo.lat, photo.lon);
+const photoRoutePoints = hasGps
+	? [{ lat: photo.lat!, lon: photo.lon!, label: photo.city || sectionTitle, day: photo.date }]
+	: (section.routePoints ?? []);
+
+const chapterNav: TripsNavNode[] = trip.sections.map((s) => ({
+	id: s.slug,
+	label: cleanSectionTitle(s.title),
+	href: `/trips/${trip.slug}/${s.slug}`,
+}));
+
+const photoTitle = `${sectionTitle} — Photo ${photoIdx + 1} of ${validPhotos.length}`;
+const photoDesc = [photo.city, photo.date, photo.time, photo.camera].filter(Boolean).join(' · ') || trip.summary;
+const photoMapConfig = normalizeRouteMapConfig({
+	routePoints: photoRoutePoints,
+	gatesAndCamps: section.gates,
+});
+---
+<TripsShellLayout
+	title={`${photoTitle} — ${trip.title}`}
+	description={photoDesc}
+	parent={{ label: 'Trips', href: '/trips' }}
+	nav={chapterNav}
+	activeId={section.slug}
+	spy={false}
+	mapConfig={photoMapConfig}
+	isAdmin={isAdmin}
+	canSignIn={canSignIn}
+	returnTo={`/trips/${trip.slug}/${section.slug}/${photoId}`}
+>
+	<Fragment slot="eyebrow">
+		<a href={`/trips/${trip.slug}`} class="hover:underline">{trip.title}</a>
+		<span>·</span>
+		<a href={`/trips/${trip.slug}/${section.slug}`} class="hover:underline">{sectionTitle}</a>
+		{photo.date && (
+			<>
+				<span>·</span>
+				<span class="font-mono">{photo.date}{photo.time ? ` ${photo.time}` : ''}</span>
+			</>
+		)}
+	</Fragment>
+
+	<h1 slot="title" class="truncate text-lg font-semibold tracking-tight text-gray-900 sm:text-xl dark:text-white">
+		{photo.city || sectionTitle}
+		<span class="ml-2 font-mono text-xs font-normal text-slate-500 dark:text-gray-400">
+			{photoIdx + 1} / {validPhotos.length}
+		</span>
+	</h1>
+
+	<Fragment slot="actions">
+		<a
+			href={`/trips/${trip.slug}#chapter-${section.slug}`}
+			class="rounded-full border border-gray-300 px-3 py-1 font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+		>
+			← Back to story
+		</a>
+		{safeImmichUrl && (
+			<a
+				href={safeImmichUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200"
+			>
+				Immich ↗
+			</a>
+		)}
+	</Fragment>
+
+	<div class="space-y-5">
+		<figure class="overflow-hidden rounded-xl border border-gray-200 bg-black dark:border-gray-800">
+			{liveVideoUrl ? (
+				<video
+					src={liveVideoUrl}
+					poster={imgUrl}
+					controls
+					playsinline
+					class="mx-auto max-h-[75vh] w-auto object-contain"
+				/>
+			) : (
+				<img
+					src={imgUrl}
+					alt={photoDesc}
+					class="mx-auto max-h-[75vh] w-auto object-contain"
+				/>
+			)}
+		</figure>
+
+		<dl class="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+			{photo.camera && (
+				<div class="rounded-md border border-gray-200 p-3 dark:border-gray-800">
+					<dt class="text-[10px] uppercase tracking-wide text-slate-500 dark:text-gray-400">Camera</dt>
+					<dd class="mt-0.5 font-medium text-gray-900 dark:text-white">{photo.camera}</dd>
+				</div>
+			)}
+			{isNum(photo.hrBpm) && (
+				<div class="rounded-md border border-gray-200 p-3 dark:border-gray-800">
+					<dt class="text-[10px] uppercase tracking-wide text-slate-500 dark:text-gray-400">Heart Rate</dt>
+					<dd class="mt-0.5 font-mono font-medium text-rose-600 dark:text-rose-400">
+						♥ {photo.hrBpm} bpm
+					</dd>
+				</div>
+			)}
+			{isNum(photo.spo2Pct) && (
+				<div class="rounded-md border border-gray-200 p-3 dark:border-gray-800">
+					<dt class="text-[10px] uppercase tracking-wide text-slate-500 dark:text-gray-400">Blood Oxygen</dt>
+					<dd class="mt-0.5 font-mono font-medium text-sky-600 dark:text-sky-400">
+						O₂ {photo.spo2Pct}%
+					</dd>
+				</div>
+			)}
+			{hasGps && (
+				<div class="rounded-md border border-gray-200 p-3 dark:border-gray-800">
+					<dt class="text-[10px] uppercase tracking-wide text-slate-500 dark:text-gray-400">Coordinates</dt>
+					<dd class="mt-0.5 font-mono text-gray-900 dark:text-white">
+						{photo.lat!.toFixed(4)}, {photo.lon!.toFixed(4)}
+					</dd>
+				</div>
+			)}
+		</dl>
+	</div>
+
+	<nav
+		slot="footer"
+		aria-label="Photo pagination"
+		class="flex flex-wrap items-center justify-between gap-3 text-xs font-medium"
+	>
+		{prevPhoto ? (
+			<a
+				href={`/trips/${trip.slug}/${section.slug}/${stripFileExt(prevPhoto.thumbFile!)}`}
+				class="rounded-md border border-gray-300 px-3 py-2 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+			>
+				← Previous photo
+			</a>
+		) : (
+			<span />
+		)}
+		{nextPhoto && (
+			<a
+				href={`/trips/${trip.slug}/${section.slug}/${stripFileExt(nextPhoto.thumbFile!)}`}
+				class="rounded-md border border-gray-300 px-3 py-2 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+			>
+				Next photo →
+			</a>
+		)}
+	</nav>
+</TripsShellLayout>

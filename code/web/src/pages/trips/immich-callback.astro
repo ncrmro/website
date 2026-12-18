@@ -1,0 +1,53 @@
+---
+export const prerender = false;
+
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { NO_STORE } from '../../lib/trips-r2';
+
+Astro.response.headers.set('Cache-Control', NO_STORE['Cache-Control']);
+---
+<BaseLayout title="Connecting Immich — Trips" description="Completing Kanidm PKCE sign-in for Tailnet Immich metadata writes." fullScreen={true}>
+	<main class="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center px-6 text-center">
+		<div class="w-full space-y-4 rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+			<h1 class="text-lg font-semibold text-gray-900 dark:text-white">Connecting to Immich</h1>
+			<p id="immich-cb-status" class="text-sm text-slate-600 dark:text-gray-300">
+				Completing Kanidm PKCE sign-in over Tailscale…
+			</p>
+			<div id="immich-cb-actions" hidden class="pt-2">
+				<a
+					id="immich-cb-return"
+					href="/trips"
+					class="inline-flex items-center justify-center rounded-md border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+				>
+					← Back to Trips
+				</a>
+			</div>
+		</div>
+	</main>
+</BaseLayout>
+
+<script>
+	import { completeImmichCallback } from '../../lib/trips-immich-pkce';
+
+	async function runCallback() {
+		const statusEl = document.getElementById('immich-cb-status');
+		const actionsEl = document.getElementById('immich-cb-actions');
+		const returnLink = document.getElementById('immich-cb-return') as HTMLAnchorElement | null;
+
+		const result = await completeImmichCallback(new URLSearchParams(window.location.search));
+		if (returnLink) returnLink.href = result.returnTo;
+
+		if (result.ok) {
+			if (statusEl) statusEl.textContent = 'Connected! Returning to your trip…';
+			window.location.replace(result.returnTo);
+		} else {
+			if (statusEl) {
+				statusEl.textContent = result.error;
+				statusEl.classList.add('text-red-600', 'dark:text-red-400');
+			}
+			if (actionsEl) actionsEl.hidden = false;
+		}
+	}
+
+	void runCallback();
+</script>

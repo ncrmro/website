@@ -1,0 +1,310 @@
+---
+export const prerender = false;
+
+import TripsShellLayout, { type TripsNavNode } from '../../../layouts/TripsShellLayout.astro';
+import TripAdminPanel from '../../../components/TripAdminPanel.astro';
+import TripPhotoGallery from '../../../components/TripPhotoGallery.astro';
+import { authOrigin } from '../../../lib/auth-runtime';
+import {
+	applyTripsCacheHeaders,
+	cleanSectionPrompt,
+	cleanSectionTitle,
+	formatSectionDates,
+	hasSectionHealthStats,
+	isNum,
+	isTripsAdmin,
+	loadSectionLikes,
+	loadTripDetail,
+	loadTripsVisibilityStrict,
+	NO_STORE,
+	normalizeRouteMapConfig,
+	resolveSectionRoutePoints,
+} from '../../../lib/trips-r2';
+
+const { slug, section: sectionSlug } = Astro.params;
+if (!slug || !sectionSlug) {
+	return new Response('Trip chapter not found', { status: 404, headers: NO_STORE });
+}
+
+const [isAdmin, visRes] = await Promise.all([
+	isTripsAdmin(Astro.request),
+	loadTripsVisibilityStrict(),
+]);
+if (visRes.status !== 'ok') {
+	return new Response(visRes.reason, { status: 503, headers: NO_STORE });
+}
+if (!isAdmin && !visRes.data.publicSlugs.includes(slug)) {
+	return new Response('Trip not found', { status: 404, headers: NO_STORE });
+}
+const tripRes = await loadTripDetail(slug, isAdmin);
+
+if (tripRes.status === 'not_found') {
+	return new Response('Trip not found', { status: 404, headers: NO_STORE });
+}
+if (tripRes.status === 'unavailable') {
+	return new Response(tripRes.reason, { status: 503, headers: NO_STORE });
+}
+
+const trip = tripRes.data;
+const sectionIndex = trip.sections.findIndex((s) => s.slug === sectionSlug);
+if (sectionIndex === -1) {
+	return new Response('Trip chapter not found', { status: 404, headers: NO_STORE });
+}
+applyTripsCacheHeaders(Astro.response.headers);
+
+const section = trip.sections[sectionIndex];
+const prevSection = sectionIndex > 0 ? trip.sections[sectionIndex - 1] : null;
+const nextSection = sectionIndex < trip.sections.length - 1 ? trip.sections[sectionIndex + 1] : null;
+const canSignIn = Boolean(authOrigin(Astro.request));
+const sectionLikes = await loadSectionLikes(trip.slug, section.slug);
+
+const health = section.health;
+const hasHealthStats = hasSectionHealthStats(health);
+const devices = section.devices;
+const finance = isAdmin ? (section.finance ?? []) : [];
+const gates = section.gates ?? [];
+const photos = section.photos ?? [];
+const sectionTitle = cleanSectionTitle(section.title);
+const sectionPrompt = cleanSectionPrompt(section.prompt);
+const sectionDateLabel = formatSectionDates(section, { includeYear: true });
+
+const sectionRoutePoints = resolveSectionRoutePoints(trip, section);
+const sectionRouteTrack =
+	Array.isArray(section.routeTrack) && section.routeTrack.length > 0 ? section.routeTrack : [];
+const hasSourcePills = Boolean(
+	(devices?.biometrics && devices.biometrics.length > 0) ||
+		(devices?.cameras && devices.cameras.length > 0) ||
+		(typeof devices?.highHrEvents === 'number' && devices.highHrEvents > 0) ||
+		finance.length > 0,
+);
+
+const chapterNav: TripsNavNode[] = trip.sections.map((s) => {
+	const title = cleanSectionTitle(s.title);
+	const isCurrent = s.slug === section.slug;
+	const fileSet = new Set((s.photos ?? []).map((p) => p.thumbFile).filter(Boolean));
+	const stops =
+		isCurrent && Array.isArray(s.stops) && s.stops.length > 1
+			? s.stops.filter((st) => (st.photoFiles ?? []).some((fn) => fileSet.has(fn)))
+			: [];
+	return {
+		id: s.slug,
+		label: title,
+		href: `/trips/${trip.slug}/${s.slug}`,
+		children: stops.map((st) => ({
+			id: `${s.slug}/${st.slug}`,
+			label: st.title,
+			meta: st.startTime || undefined,
+			href: `/trips/${trip.slug}#stop-${s.slug}-${st.slug}`,
+		})),
+	};
+});
+const sectionMapConfig = normalizeRouteMapConfig({
+	routePoints: sectionRoutePoints,
+	gatesAndCamps: gates,
+	climbTrack: sectionRouteTrack,
+});
+---
+<TripsShellLayout
+	title={`${sectionTitle} — ${trip.title}`}
+	description={sectionPrompt || trip.summary}
+	parent={{ label: 'Trips', href: '/trips' }}
+	nav={chapterNav}
+	activeId={section.slug}
+	spy={false}
+	mapConfig={sectionMapConfig}
+	isAdmin={isAdmin}
+	canSignIn={canSignIn}
+	returnTo={`/trips/${trip.slug}/${section.slug}`}
+>
+	<Fragment slot="eyebrow">
+		<a href={`/trips/${trip.slug}`} class="hover:underline">{trip.title}</a>
+		{sectionDateLabel && (
+			<>
+				<span>·</span>
+				<span>{sectionDateLabel}</span>
+			</>
+		)}
+		{section.elevation && (
+			<>
+				<span>·</span>
+				<span class="font-mono text-amber-700 dark:text-amber-300">{section.elevation}</span>
+			</>
+		)}
+	</Fragment>
+
+	<h1 slot="title" class="truncate text-lg font-semibold tracking-tight text-gray-900 sm:text-xl dark:text-white">
+		{sectionTitle}
+	</h1>
+
+	{hasSourcePills && (
+		<Fragment slot="actions">
+			{devices?.biometrics?.map((b) => (
+				<span class="rounded-full border border-rose-200 bg-rose-50/70 px-2.5 py-0.5 text-rose-900 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
+					{b.label}
+					{b.hasSpO2 ? ' · SpO₂' : ''}
+				</span>
+			))}
+			{typeof devices?.highHrEvents === 'number' && devices.highHrEvents > 0 && (
+				<span class="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-medium text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+					{devices.highHrEvents} High-HR alerts
+				</span>
+			)}
+			{devices?.cameras?.map((cam) => (
+				<span class="rounded-full border border-gray-200 bg-white px-2.5 py-0.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+					{cam.name}
+				</span>
+			))}
+			{finance.map((tx) => (
+				<span class="rounded-full border border-amber-200 bg-amber-50/60 px-2.5 py-0.5 text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
+					<strong>{tx.account}</strong> · {tx.merchant} ({tx.amount})
+				</span>
+			))}
+		</Fragment>
+	)}
+
+	{sectionPrompt && (
+		<p slot="intro" class="max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-gray-300">
+			{sectionPrompt}
+		</p>
+	)}
+
+	<div class="space-y-6">
+		{hasHealthStats && health && (
+			<section aria-labelledby="biometrics-heading" class="space-y-2.5">
+				<h2
+					id="biometrics-heading"
+					class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-gray-400"
+				>
+					Biometrics &amp; Mobility Summary
+				</h2>
+				<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
+					{isNum(health.hrAvg) && (
+						<div class="rounded-md border border-gray-200 p-3 dark:border-gray-700">
+							<div class="text-[11px] text-slate-500 dark:text-gray-400">Avg / Max HR</div>
+							<div class="mt-0.5 font-mono text-sm font-semibold text-gray-900 dark:text-white">
+								{health.hrAvg} / {isNum(health.hrMax) ? health.hrMax : '—'} bpm
+							</div>
+						</div>
+					)}
+					{isNum(health.restingHr) && (
+						<div class="rounded-md border border-gray-200 p-3 dark:border-gray-700">
+							<div class="text-[11px] text-slate-500 dark:text-gray-400">Resting HR</div>
+							<div class="mt-0.5 font-mono text-sm font-semibold text-gray-900 dark:text-white">
+								{health.restingHr} bpm
+							</div>
+						</div>
+					)}
+					{isNum(health.spo2Avg) && (
+						<div class="rounded-md border border-gray-200 p-3 dark:border-gray-700">
+							<div class="text-[11px] text-slate-500 dark:text-gray-400">SpO₂ (Avg / Min)</div>
+							<div class="mt-0.5 font-mono text-sm font-semibold text-gray-900 dark:text-white">
+								{health.spo2Avg}% / {isNum(health.spo2Min) ? `${health.spo2Min}%` : '—'}
+							</div>
+						</div>
+					)}
+					{isNum(health.distanceMi) && (
+						<div class="rounded-md border border-gray-200 p-3 dark:border-gray-700">
+							<div class="text-[11px] text-slate-500 dark:text-gray-400">Distance</div>
+							<div class="mt-0.5 font-mono text-sm font-semibold text-gray-900 dark:text-white">
+								{health.distanceMi} mi
+							</div>
+						</div>
+					)}
+					{isNum(health.steps) && (
+						<div class="rounded-md border border-gray-200 p-3 dark:border-gray-700">
+							<div class="text-[11px] text-slate-500 dark:text-gray-400">Steps</div>
+							<div class="mt-0.5 font-mono text-sm font-semibold text-gray-900 dark:text-white">
+								{health.steps.toLocaleString()}
+							</div>
+						</div>
+					)}
+					{isNum(health.activeCal) && (
+						<div class="rounded-md border border-gray-200 p-3 dark:border-gray-700">
+							<div class="text-[11px] text-slate-500 dark:text-gray-400">Active Energy</div>
+							<div class="mt-0.5 font-mono text-sm font-semibold text-gray-900 dark:text-white">
+								{health.activeCal.toLocaleString()} Cal
+							</div>
+						</div>
+					)}
+				</div>
+			</section>
+		)}
+
+		{gates.length > 0 && (
+			<section aria-labelledby="gates-heading" class="space-y-2.5">
+				<h2
+					id="gates-heading"
+					class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-gray-400"
+				>
+					Landmarks, Gates &amp; Camps ({gates.length})
+				</h2>
+				<div class="flex flex-wrap gap-2">
+					{gates.map((gate) => (
+						<div class="rounded-md border border-amber-300/80 bg-amber-50/70 px-3 py-2 text-xs dark:border-amber-700/60 dark:bg-amber-950/40">
+							<div class="font-semibold text-gray-900 dark:text-white">
+								{gate.name}
+								{isNum(gate.elevationM) ? ` (${gate.elevationM.toLocaleString()} m)` : ''}
+							</div>
+							<div class="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-slate-600 dark:text-gray-300">
+								{gate.passedAtLocal && <span class="font-mono">{gate.passedAtLocal}</span>}
+								{isNum(gate.hrAtPoint) && <span>HR {gate.hrAtPoint} bpm</span>}
+								{isNum(gate.spo2AtPoint) && <span>SpO₂ {gate.spo2AtPoint}%</span>}
+							</div>
+						</div>
+					))}
+				</div>
+			</section>
+		)}
+
+		{isAdmin && (
+			<TripAdminPanel
+				tripSlug={trip.slug}
+				sectionSlug={section.slug}
+				immichAlbumUrl={section.immichAlbumUrl}
+				immichAlbumName={section.immichAlbumName}
+			/>
+		)}
+
+		<TripPhotoGallery
+			tripSlug={trip.slug}
+			sectionSlug={section.slug}
+			sectionTitle={sectionTitle}
+			photos={photos}
+			routePoints={sectionRoutePoints}
+			gates={gates}
+			sectionLikes={sectionLikes}
+			isAdmin={isAdmin}
+		/>
+	</div>
+
+	<nav
+		slot="footer"
+		aria-label="Chapter pagination"
+		class="flex flex-wrap items-center justify-between gap-3 text-xs font-medium"
+	>
+		{prevSection ? (
+			<a
+				href={`/trips/${trip.slug}/${prevSection.slug}`}
+				class="rounded-md border border-gray-300 px-3 py-2 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+			>
+				← {cleanSectionTitle(prevSection.title)}
+			</a>
+		) : (
+			<a
+				href={`/trips/${trip.slug}`}
+				class="rounded-md border border-gray-300 px-3 py-2 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+			>
+				← Trip Overview
+			</a>
+		)}
+
+		{nextSection && (
+			<a
+				href={`/trips/${trip.slug}/${nextSection.slug}`}
+				class="rounded-md border border-gray-300 px-3 py-2 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+			>
+				{cleanSectionTitle(nextSection.title)} →
+			</a>
+		)}
+	</nav>
+</TripsShellLayout>

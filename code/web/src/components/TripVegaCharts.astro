@@ -1,0 +1,122 @@
+---
+import type { TripVegaSpecs } from '../lib/trips-types';
+
+interface Props {
+	vegaSpecs?: TripVegaSpecs;
+}
+
+const CHARTS = [
+	['gatesElevation', 'Gates, Camps & Elevation Biometrics'],
+	['biometrics', 'Daily Biometrics (Heart Rate & SpO₂)'],
+	['activity', 'Daily Activity & Mobility'],
+] as const;
+
+const { vegaSpecs } = Astro.props;
+const orderedCharts = CHARTS.flatMap(([key, title]) =>
+	vegaSpecs?.[key] ? [{ key, title, spec: vegaSpecs[key]! }] : [],
+);
+---
+{orderedCharts.length > 0 && (
+	<section aria-labelledby="trip-charts-heading" class="space-y-4">
+		<div class="flex items-baseline justify-between">
+			<h2 id="trip-charts-heading" class="text-base font-semibold text-gray-900 dark:text-white">
+				Telemetry &amp; Biometric Charts
+			</h2>
+			<span class="text-xs text-slate-500 dark:text-gray-400">Vega-Lite · R2 Telemetry</span>
+		</div>
+		<div class="grid gap-4">
+			{orderedCharts.map((chart) => (
+				<div class="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/70">
+					<h3 class="pb-3 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-gray-300">
+						{chart.title}
+					</h3>
+					<div
+						data-vega-chart={chart.key}
+						class="min-h-[220px] w-full overflow-x-auto"
+					>
+						<p class="py-12 text-center text-xs text-slate-400">Loading chart…</p>
+					</div>
+				</div>
+			))}
+		</div>
+
+		<script
+			type="application/json"
+			id="trip-vega-specs"
+			set:html={JSON.stringify(orderedCharts).replace(/</g, '\\u003c')}
+		/>
+	</section>
+)}
+
+<script>
+	import vegaEmbed, { type VisualizationSpec } from 'vega-embed';
+
+	interface ChartItem {
+		key: string;
+		title: string;
+		spec: Record<string, unknown>;
+	}
+
+	const dataEl = document.getElementById('trip-vega-specs');
+	if (dataEl) {
+		const charts = JSON.parse(dataEl.textContent || '[]') as ChartItem[];
+		const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+
+		async function renderAll() {
+			const isDark = Boolean(media?.matches);
+			const axisColor = isDark ? '#94a3b8' : '#475569';
+			const gridColor = isDark ? '#334155' : '#e2e8f0';
+			const titleColor = isDark ? '#f1f5f9' : '#0f172a';
+
+			for (const item of charts) {
+				const host = document.querySelector<HTMLElement>(`[data-vega-chart="${item.key}"]`);
+				if (!host) continue;
+				try {
+					host.textContent = '';
+					const existingConfig =
+						typeof item.spec.config === 'object' && item.spec.config !== null
+							? (item.spec.config as Record<string, unknown>)
+							: {};
+					const themedSpec = {
+						...item.spec,
+						width: 'container',
+						background: 'transparent',
+						config: {
+							...existingConfig,
+							axis: {
+								labelColor: axisColor,
+								titleColor,
+								gridColor,
+								domainColor: axisColor,
+								tickColor: axisColor,
+							},
+							legend: {
+								labelColor: axisColor,
+								titleColor,
+							},
+							title: { color: titleColor },
+							view: { stroke: gridColor },
+						},
+					} as unknown as VisualizationSpec;
+
+					await vegaEmbed(host, themedSpec, {
+						actions: false,
+						renderer: 'svg',
+					});
+				} catch (err) {
+					console.error(`Failed to render Vega-Lite chart "${item.key}":`, err);
+					host.textContent = '';
+					const msg = document.createElement('p');
+					msg.className = 'py-6 text-center text-xs text-slate-500';
+					msg.textContent = 'Chart unavailable.';
+					host.appendChild(msg);
+				}
+			}
+		}
+
+		renderAll();
+		media?.addEventListener('change', () => {
+			void renderAll();
+		});
+	}
+</script>

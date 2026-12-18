@@ -1,0 +1,523 @@
+---
+export const prerender = false;
+
+import TripsShellLayout, {
+	type TripsDetentItem,
+	type TripsNavNode,
+} from '../../layouts/TripsShellLayout.astro';
+import TripVegaCharts from '../../components/TripVegaCharts.astro';
+import TripPhotoGallery from '../../components/TripPhotoGallery.astro';
+import { authOrigin } from '../../lib/auth-runtime';
+import {
+	applyTripsCacheHeaders,
+	cleanSectionPrompt,
+	cleanSectionTitle,
+	EMPTY_SECTION_LIKES,
+	formatSectionDates,
+	formatTripDateRange,
+	hasSectionHealthStats,
+	isNum,
+	isPhotoFileHidden,
+	isSafeImmichUrl,
+	isTripsAdmin,
+	isValidCoord,
+	loadSectionLikes,
+	loadTripDetail,
+	loadTripsVisibilityStrict,
+	NO_STORE,
+	normalizeRouteMapConfig,
+	resolveSectionRoutePoints,
+} from '../../lib/trips-r2';
+
+const { slug } = Astro.params;
+if (!slug) {
+	return new Response('Trip not found', { status: 404, headers: NO_STORE });
+}
+
+const [isAdmin, visRes] = await Promise.all([
+	isTripsAdmin(Astro.request),
+	loadTripsVisibilityStrict(),
+]);
+if (visRes.status !== 'ok') {
+	return new Response(visRes.reason, { status: 503, headers: NO_STORE });
+}
+const isTripPublic = visRes.data.publicSlugs.includes(slug);
+if (!isAdmin && !isTripPublic) {
+	return new Response('Trip not found', { status: 404, headers: NO_STORE });
+}
+
+const tripRes = await loadTripDetail(slug, isAdmin);
+
+if (tripRes.status === 'not_found') {
+	return new Response('Trip not found', { status: 404, headers: NO_STORE });
+}
+if (tripRes.status === 'unavailable') {
+	return new Response(tripRes.reason, { status: 503, headers: NO_STORE });
+}
+applyTripsCacheHeaders(Astro.response.headers);
+
+const trip = tripRes.data;
+const canSignIn = Boolean(authOrigin(Astro.request));
+
+const likesEntries = await Promise.all(
+	trip.sections.map(async (s) => [s.slug, await loadSectionLikes(trip.slug, s.slug)] as const),
+);
+const likesBySection = new Map(likesEntries);
+
+const preparedSections = trip.sections.map((section) => {
+	const title = cleanSectionTitle(section.title);
+	const prompt = cleanSectionPrompt(section.prompt);
+	const dateLabel = formatSectionDates(section, { includeYear: false });
+	const routePoints = resolveSectionRoutePoints(trip, section);
+
+	const mapPoints: Array<[number, number]> =
+		Array.isArray(section.routeTrack) && section.routeTrack.length > 0
+			? section.routeTrack.filter((pt) => isValidCoord(pt?.[0], pt?.[1]))
+			: routePoints.map((p) => [p.lat, p.lon] as [number, number]);
+
+	const sectionLikes = likesBySection.get(section.slug) ?? EMPTY_SECTION_LIKES;
+	const hiddenSet = new Set(sectionLikes.hidden);
+	const visiblePhotos = (section.photos ?? []).filter(
+		(p) => isAdmin || !p.thumbFile || !isPhotoFileHidden(p.thumbFile, hiddenSet),
+	);
+
+	const gatePoints = (section.gates ?? [])
+		.filter((g) => isValidCoord(g.lat, g.lon))
+		.map((g) => [g.lat, g.lon] as [number, number]);
+	const photoPoints = visiblePhotos
+		.filter((p) => isValidCoord(p.lat, p.lon))
+		.map((p) => [p.lat as number, p.lon as number] as [number, number]);
+	const combinedMapPoints =
+		mapPoints.length > 0 ? mapPoints : gatePoints.length > 0 ? gatePoints : photoPoints;
+
+	const health = section.health;
+	const hasHealthStats = hasSectionHealthStats(health);
+	const finance = isAdmin ? (section.finance ?? []) : [];
+	const safeAlbumUrl =
+		isAdmin && isSafeImmichUrl(section.immichAlbumUrl) ? section.immichAlbumUrl : undefined;
+
+	const photosByFile = new Map(visiblePhotos.map((p) => [p.thumbFile ?? '', p]));
+	const subStories =
+		Array.isArray(section.stops) && section.stops.length > 1
+			? section.stops
+					.map((stop) => ({
+						...stop,
+						photos: (stop.photoFiles ?? [])
+							.map((fn) => photosByFile.get(fn))
+							.filter((p): p is NonNullable<typeof p> => Boolean(p)),
+					}))
+					.filter((st) => st.photos.length > 0)
+			: [];
+
+	const titleCounts = new Map<string, number>();
+	for (const st of subStories) {
+		titleCounts.set(st.title, (titleCounts.get(st.title) ?? 0) + 1);
+	}
+
+	return {
+		section,
+		title,
+		prompt,
+		dateLabel,
+		routePoints,
+		combinedMapPoints,
+		health,
+		hasHealthStats,
+		finance,
+		safeAlbumUrl,
+		subStories,
+		titleCounts,
+		sectionLikes,
+	};
+});
+
+const chapterMapSlices = preparedSections
+	.filter((s) => s.combinedMapPoints.length > 0)
+	.map((s) => ({
+		slug: s.section.slug,
+		title: s.title,
+		points: s.combinedMapPoints,
+	}));
+
+const chapterNav: TripsNavNode[] = preparedSections.map(({ section, title, subStories, titleCounts }) => ({
+	id: section.slug,
+	label: title,
+	href: `#chapter-${section.slug}`,
+	children: subStories.map((stop) => ({
+		id: `${section.slug}/${stop.slug}`,
+		label: stop.title,
+		meta: (titleCounts.get(stop.title) ?? 0) > 1 ? stop.startTime || undefined : undefined,
+		href: `#stop-${section.slug}-${stop.slug}`,
+	})),
+}));
+
+const hasVegaCharts = Boolean(
+	trip.vegaSpecs && Object.values(trip.vegaSpecs).some((v) => v && typeof v === 'object'),
+);
+
+const detentItems: TripsDetentItem[] = [
+	{
+		id: 'intro',
+		label: 'Overview',
+		href: '#trips-shell-intro',
+		meta: formatTripDateRange(trip.startDate, trip.endDate),
+	},
+	...preparedSections.map(({ section, title, dateLabel, safeAlbumUrl }) => ({
+		id: section.slug,
+		label: title,
+		href: `/trips/${trip.slug}/${section.slug}`,
+		meta: dateLabel || undefined,
+		camera: section.devices?.cameras?.[0]?.name,
+		immichUrl: safeAlbumUrl,
+		narrateHref: isAdmin ? `/trips/${trip.slug}/${section.slug}#trip-admin-heading` : undefined,
+	})),
+];
+
+const tripMapConfig = normalizeRouteMapConfig({
+	routePoints: trip.routePoints,
+	gatesAndCamps: trip.gatesAndCamps,
+	climbTrack: trip.climbTrack,
+	arrivalWaypoints: trip.arrivalWaypoints,
+	chapters: chapterMapSlices,
+});
+---
+<TripsShellLayout
+	title={`${trip.title} — Trips`}
+	description={trip.summary}
+	parent={{ label: 'Trips', href: '/trips' }}
+	nav={chapterNav}
+	activeId={trip.sections[0]?.slug}
+	mapConfig={tripMapConfig}
+	detentItems={detentItems}
+	isAdmin={isAdmin}
+	canSignIn={canSignIn}
+	returnTo={`/trips/${trip.slug}`}
+>
+	<Fragment slot="eyebrow">
+		<span class="font-medium uppercase tracking-wide">{trip.region}</span>
+		<span>·</span>
+		<span>{formatTripDateRange(trip.startDate, trip.endDate)}</span>
+		{trip.countries.length > 0 && (
+			<>
+				<span>·</span>
+				<span>{trip.countries.join(', ')}</span>
+			</>
+		)}
+	</Fragment>
+
+	<h1 slot="title" class="truncate text-lg font-semibold tracking-tight text-gray-900 sm:text-xl dark:text-white">
+		{trip.title}
+	</h1>
+
+	{isAdmin && (
+		<button
+			slot="actions"
+			type="button"
+			data-trip-visibility-toggle
+			data-visibility-api={`/api/trips/${encodeURIComponent(trip.slug)}/visibility`}
+			aria-pressed={isTripPublic ? 'true' : 'false'}
+			title={isTripPublic ? 'Publicly visible on ncrmro.com (click to make private)' : 'Private — admin only (click to publish)'}
+			class:list={[
+				'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+				isTripPublic
+					? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-200'
+					: 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200',
+			]}
+		>
+			<span data-vis-label>{isTripPublic ? 'Public' : 'Private'}</span>
+		</button>
+	)}
+
+	<div slot="intro" class="space-y-3">
+		<p class="max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-gray-300">
+			{trip.summary}
+		</p>
+
+		{trip.cities.length > 0 && (
+			<div class="flex flex-wrap gap-1.5">
+				{trip.cities.map((city) => (
+					<span class="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+						{city}
+					</span>
+				))}
+			</div>
+		)}
+
+		{hasVegaCharts && <TripVegaCharts vegaSpecs={trip.vegaSpecs} />}
+	</div>
+
+	<div class="space-y-14">
+		{preparedSections.map(
+			({
+				section,
+				title,
+				prompt,
+				dateLabel,
+				routePoints,
+				health,
+				hasHealthStats,
+				finance,
+				safeAlbumUrl,
+				subStories,
+				sectionLikes,
+			}) => (
+				<article
+					id={`chapter-${section.slug}`}
+					data-spy-block={section.slug}
+					class="space-y-5 border-b border-gray-200 pb-12 last:border-b-0 dark:border-gray-800"
+				>
+					<div class="trip-dwell-runway">
+					<header class="trip-dwell-title flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/80 bg-white py-2.5 dark:border-gray-800/80 dark:bg-gray-900">
+						<div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+							<h2 class="text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl dark:text-white">
+								<a
+									href={`/trips/${trip.slug}/${section.slug}`}
+									class="transition-colors hover:text-rose-600 dark:hover:text-rose-400"
+								>
+									{title}
+								</a>
+							</h2>
+							{dateLabel && (
+								<span class="text-xs text-slate-500 dark:text-gray-400">{dateLabel}</span>
+							)}
+							{section.elevation && (
+								<span class="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-mono text-[11px] text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-200">
+									{section.elevation}
+								</span>
+							)}
+						</div>
+
+						<div class="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+							{section.devices?.biometrics?.map((b) => (
+								<span class="rounded-full border border-rose-200 bg-rose-50/70 px-2.5 py-0.5 text-rose-900 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-200">
+									{b.label}
+									{b.hasSpO2 ? ' · SpO₂' : ''}
+								</span>
+							))}
+							{typeof section.devices?.highHrEvents === 'number' &&
+								section.devices.highHrEvents > 0 && (
+									<span class="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-medium text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+										{section.devices.highHrEvents} High-HR
+									</span>
+								)}
+							{section.devices?.cameras?.map((cam) => (
+								<span class="rounded-full border border-gray-200 bg-white px-2.5 py-0.5 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+									{cam.name}
+								</span>
+							))}
+							{finance.map((tx) => (
+								<span class="rounded-full border border-amber-200 bg-amber-50/60 px-2.5 py-0.5 text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
+									<strong>{tx.account}</strong> · {tx.merchant} ({tx.amount})
+								</span>
+							))}
+							{safeAlbumUrl && (
+								<a
+									href={safeAlbumUrl}
+									target="_blank"
+									rel="noopener noreferrer"
+									class="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200"
+								>
+									Immich ↗
+								</a>
+							)}
+							{isAdmin && (
+								<a
+									href={`/trips/${trip.slug}/${section.slug}#trip-admin-heading`}
+									class="rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 font-medium text-rose-800 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200"
+								>
+									Narrate 🎙
+								</a>
+							)}
+						</div>
+					</header>
+					</div>
+
+					{prompt && (
+						<p class="max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-gray-300">
+							{prompt}
+						</p>
+					)}
+
+					{hasHealthStats && health && (
+						<div class="flex flex-wrap gap-2 text-xs">
+							{isNum(health.hrAvg) && (
+								<span class="rounded-md border border-gray-200 px-2.5 py-1 font-mono text-gray-700 dark:border-gray-800 dark:text-gray-200">
+									HR {health.hrAvg}/{isNum(health.hrMax) ? health.hrMax : '—'} bpm
+								</span>
+							)}
+							{isNum(health.restingHr) && (
+								<span class="rounded-md border border-gray-200 px-2.5 py-1 font-mono text-gray-700 dark:border-gray-800 dark:text-gray-200">
+									Resting {health.restingHr} bpm
+								</span>
+							)}
+							{isNum(health.spo2Avg) && (
+								<span class="rounded-md border border-gray-200 px-2.5 py-1 font-mono text-gray-700 dark:border-gray-800 dark:text-gray-200">
+									SpO₂ {health.spo2Avg}%{isNum(health.spo2Min) ? ` (min ${health.spo2Min}%)` : ''}
+								</span>
+							)}
+							{isNum(health.distanceMi) && (
+								<span class="rounded-md border border-gray-200 px-2.5 py-1 font-mono text-gray-700 dark:border-gray-800 dark:text-gray-200">
+									{health.distanceMi} mi
+								</span>
+							)}
+							{isNum(health.steps) && (
+								<span class="rounded-md border border-gray-200 px-2.5 py-1 font-mono text-gray-700 dark:border-gray-800 dark:text-gray-200">
+									{health.steps.toLocaleString()} steps
+								</span>
+							)}
+						</div>
+					)}
+
+					{section.gates && section.gates.length > 0 && (
+						<div class="flex flex-wrap gap-1.5 text-xs">
+							{section.gates.map((gate) => (
+								<span class="rounded-md border border-amber-300/70 bg-amber-50/70 px-2.5 py-1 text-gray-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-gray-100">
+									<strong>{gate.name}</strong>
+									{isNum(gate.elevationM) ? ` · ${gate.elevationM.toLocaleString()} m` : ''}
+									{isNum(gate.hrAtPoint) ? ` · ♥ ${gate.hrAtPoint}` : ''}
+									{isNum(gate.spo2AtPoint) ? ` · O₂ ${gate.spo2AtPoint}%` : ''}
+								</span>
+							))}
+						</div>
+					)}
+
+					{subStories.length > 0 ? (
+						<div class="space-y-8">
+							{subStories.map((stop) => {
+								const stopKey = `${section.slug}/${stop.slug}`;
+								const timeRange =
+									stop.startTime && stop.endTime && stop.startTime !== stop.endTime
+										? `${stop.startTime}–${stop.endTime}`
+										: stop.startTime || '';
+								return (
+									<section
+										id={`stop-${section.slug}-${stop.slug}`}
+										data-spy-child={stopKey}
+										data-spy-parent={section.slug}
+										data-spy-title={stop.title}
+										data-spy-time={timeRange}
+										data-spy-lat={isNum(stop.lat) ? String(stop.lat) : ''}
+										data-spy-lon={isNum(stop.lon) ? String(stop.lon) : ''}
+										class="space-y-3"
+									>
+										<header class="flex flex-wrap items-baseline justify-between gap-2 border-b border-gray-200/60 pb-1.5 dark:border-gray-800/60">
+											<div class="flex min-w-0 items-center gap-2">
+												<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500/80"></span>
+												<h3 class="truncate text-sm font-semibold tracking-tight text-gray-800 dark:text-gray-100">
+													{stop.title}
+												</h3>
+											</div>
+											{timeRange && (
+												<span class="shrink-0 font-mono text-[11px] text-slate-500 dark:text-gray-400">
+													{timeRange}
+												</span>
+											)}
+										</header>
+
+										<TripPhotoGallery
+											tripSlug={trip.slug}
+											sectionSlug={section.slug}
+											sectionTitle={`${title} — ${stop.title}`}
+											photos={stop.photos}
+											routePoints={routePoints}
+											gates={section.gates ?? []}
+											sectionLikes={sectionLikes}
+											isAdmin={isAdmin}
+										/>
+									</section>
+								);
+							})}
+						</div>
+					) : (
+						<TripPhotoGallery
+							tripSlug={trip.slug}
+							sectionSlug={section.slug}
+							sectionTitle={title}
+							photos={section.photos ?? []}
+							routePoints={routePoints}
+							gates={section.gates ?? []}
+							sectionLikes={sectionLikes}
+							isAdmin={isAdmin}
+						/>
+					)}
+				</article>
+			),
+		)}
+	</div>
+</TripsShellLayout>
+
+<script>
+	let visCleanup: (() => void) | null = null;
+
+	function initTripVisibilityToggle() {
+		visCleanup?.();
+		visCleanup = null;
+		const btn = document.querySelector<HTMLButtonElement>('[data-trip-visibility-toggle]');
+		if (!btn) return;
+		const apiUrl = btn.dataset.visibilityApi;
+		if (!apiUrl) return;
+		const labelEl = btn.querySelector<HTMLElement>('[data-vis-label]');
+		const ac = new AbortController();
+
+		const publicClasses = [
+			'border-emerald-300',
+			'bg-emerald-50',
+			'text-emerald-800',
+			'hover:bg-emerald-100',
+			'dark:border-emerald-700',
+			'dark:bg-emerald-950/60',
+			'dark:text-emerald-200',
+		];
+		const privateClasses = [
+			'border-amber-300',
+			'bg-amber-50',
+			'text-amber-800',
+			'hover:bg-amber-100',
+			'dark:border-amber-700',
+			'dark:bg-amber-950/60',
+			'dark:text-amber-200',
+		];
+
+		function renderState(isPub: boolean) {
+			btn!.setAttribute('aria-pressed', isPub ? 'true' : 'false');
+			if (labelEl) labelEl.textContent = isPub ? 'Public' : 'Private';
+			btn!.title = isPub
+				? 'Publicly visible on ncrmro.com (click to make private)'
+				: 'Private — admin only (click to publish)';
+			btn!.classList.remove(...(isPub ? privateClasses : publicClasses));
+			btn!.classList.add(...(isPub ? publicClasses : privateClasses));
+		}
+
+		btn.addEventListener(
+			'click',
+			async () => {
+				const prev = btn.getAttribute('aria-pressed') === 'true';
+				const next = !prev;
+				btn.disabled = true;
+				renderState(next);
+				try {
+					const res = await fetch(apiUrl, {
+						method: 'POST',
+						credentials: 'same-origin',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ public: next }),
+					});
+					if (!res.ok) throw new Error('Visibility update failed');
+				} catch {
+					renderState(prev);
+				} finally {
+					btn.disabled = false;
+				}
+			},
+			{ signal: ac.signal },
+		);
+
+		visCleanup = () => ac.abort();
+	}
+
+	document.addEventListener('astro:page-load', initTripVisibilityToggle);
+	document.addEventListener('astro:before-swap', () => {
+		visCleanup?.();
+		visCleanup = null;
+	});
+</script>
