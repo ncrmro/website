@@ -94,6 +94,7 @@ jobs:
   sync-screenshots:
     name: Sync Playwright LFS baselines
     needs: deploy
+    runs-on: ubuntu-latest
     enable-openid-connect: true
     uses: ncrmro/agents/.forgejo/workflows/website-visual-diff.yaml@main
     with:
