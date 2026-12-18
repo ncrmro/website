@@ -3,7 +3,7 @@ name: Validate
 on:
   pull_request:
     paths:
-      - 'docs/posts/**'
+      - 'content/posts/**'
       - 'docs/screenshots/**'
       - 'code/web/**'
       - '.forgejo/workflows/validate.yaml'
@@ -18,6 +18,10 @@ jobs:
     name: Astro build
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 15
+    env:
+      HOME: /tmp
+      npm_config_cache: /tmp/.npm
+      ASTRO_TELEMETRY_DISABLED: '1'
     steps:
       - name: Checkout (LFS resolved via Batch API)
         uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -37,24 +41,25 @@ jobs:
       - name: Resolve Git LFS media via Batch API
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 .agents-tools/scripts/fetch-lfs.py --download docs/posts code/web/public
+        run: python3 .agents-tools/scripts/fetch-lfs.py --download content/posts code/web/public
 
       - name: Setup Node.js
         uses: https://github.com/actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Setup bun
-        uses: https://github.com/oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+      - name: Setup pnpm
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund -g --prefix /tmp/tools pnpm@10.12.4
+          echo /tmp/tools/bin >> "$GITHUB_PATH"
 
       - name: Install & Build
         run: |
           set -euo pipefail
           cd code/web
-          bun install --frozen-lockfile
-          bun run astro build
+          pnpm install --frozen-lockfile
+          pnpm run build
 
   visual-diff:
     name: Playwright screenshot delta
@@ -62,13 +67,13 @@ jobs:
     with:
       mode: check
       app_dir: code/web
-      package_manager: bun
-      build_cmd: bun run astro build
-      start_cmd: bun run astro preview -- --host 127.0.0.1 --port 4321
+      package_manager: pnpm
+      build_cmd: pnpm run build
+      start_cmd: pnpm exec astro preview --host 127.0.0.1 --port 4321
       base_url: http://127.0.0.1:4321
       routes: '/,/posts'
       baseline_dir: docs/screenshots
-      lfs_paths: 'docs/posts code/web/public docs/screenshots'
+      lfs_paths: 'content/posts code/web/public docs/screenshots'
       threshold: '0.005'
       fail_on_diff: true
     secrets: inherit

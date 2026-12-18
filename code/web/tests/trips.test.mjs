@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
 import {
 	audioRecordingKey,
 	audioRecordingPrefix,
@@ -89,111 +90,120 @@ describe('trips privacy guard and helpers', () => {
 		const section = sanitized.sections[0];
 		const serialized = JSON.stringify(sanitized);
 
-		expect(section.immichAlbumUrl).toBeUndefined();
-		expect(section.immichAlbumId).toBeUndefined();
-		expect(section.immichAlbumName).toBeUndefined();
-		expect(section.finance).toBeUndefined();
-		expect(section.financeCount).toBe(1);
-		expect(section.photos[0].id).toBeUndefined();
-		expect(section.photos[0].lat).toBe(-3.0758);
-		expect(section.photos[0].lon).toBe(37.3533);
-		expect(section.photos[1].lat).toBeUndefined();
-		expect(section.photos[1].lon).toBeUndefined();
-		expect(section.photos[0].immichUrl).toBeUndefined();
-		expect(section.photos[0].city).toBe('Uhuru Peak');
-		expect(section.photos[0].hrBpm).toBe(162);
-		expect(section.photos[0].thumbFile).toBe('0001.webp');
-		expect(section.photos[0].isFavorite).toBe(true);
-		expect(section.coverThumbFile).toBe('01.webp');
+		assert.equal(section.immichAlbumUrl, undefined);
+		assert.equal(section.immichAlbumId, undefined);
+		assert.equal(section.immichAlbumName, undefined);
+		assert.equal(section.finance, undefined);
+		assert.equal(section.financeCount, 1);
+		assert.equal(section.photos[0].id, undefined);
+		assert.equal(section.photos[0].lat, -3.0758);
+		assert.equal(section.photos[0].lon, 37.3533);
+		assert.equal(section.photos[1].lat, undefined);
+		assert.equal(section.photos[1].lon, undefined);
+		assert.equal(section.photos[0].immichUrl, undefined);
+		assert.equal(section.photos[0].city, 'Uhuru Peak');
+		assert.equal(section.photos[0].hrBpm, 162);
+		assert.equal(section.photos[0].thumbFile, '0001.webp');
+		assert.equal(section.photos[0].isFavorite, true);
+		assert.equal(section.coverThumbFile, '01.webp');
 
-		expect(sanitized.routePoints).toHaveLength(1);
-		expect(sanitized.routePoints?.[0].city).toBe('Uhuru Peak');
-		expect(sanitized.arrivalWaypoints).toHaveLength(1);
-		expect(sanitized.arrivalWaypoints?.[0].label).toBe('JRO Kilimanjaro Airport');
+		assert.equal(sanitized.routePoints.length, 1);
+		assert.equal(sanitized.routePoints?.[0].city, 'Uhuru Peak');
+		assert.equal(sanitized.arrivalWaypoints.length, 1);
+		assert.equal(sanitized.arrivalWaypoints?.[0].label, 'JRO Kilimanjaro Airport');
 
-		expect(serialized).not.toContain('photos.ncrmro.com');
-		expect(serialized).not.toContain('photo-uuid-secret');
-		expect(serialized).not.toContain('MIDDLEBELT');
-		expect(serialized).not.toContain('29.78');
+		assert.ok(!serialized.includes('photos.ncrmro.com'));
+		assert.ok(!serialized.includes('photo-uuid-secret'));
+		assert.ok(!serialized.includes('MIDDLEBELT'));
+		assert.ok(!serialized.includes('29.78'));
 	});
 
 	test('preserves Immich links, finance, and full coordinates for authenticated admin sessions', () => {
 		const adminTrip = sanitizeTripForAudience(sampleTrip, true);
-		expect(adminTrip.sections[0].immichAlbumUrl).toBe(
+		assert.equal(
+			adminTrip.sections[0].immichAlbumUrl,
 			'https://photos.ncrmro.com/albums/album-uuid',
 		);
-		expect(adminTrip.sections[0].photos[0].immichUrl).toBe(
+		assert.equal(
+			adminTrip.sections[0].photos[0].immichUrl,
 			'https://photos.ncrmro.com/photos/photo-uuid-secret',
 		);
-		expect(adminTrip.sections[0].finance).toHaveLength(1);
-		expect(adminTrip.routePoints).toHaveLength(2);
+		assert.equal(adminTrip.sections[0].finance.length, 1);
+		assert.equal(adminTrip.routePoints.length, 2);
 	});
 
 	test('validates Immich URLs against the configured HTTPS origin', () => {
-		expect(isSafeImmichUrl('https://photos.ncrmro.com/albums/123')).toBe(true);
-		expect(isSafeImmichUrl('http://photos.ncrmro.com/albums/123')).toBe(false);
-		expect(isSafeImmichUrl('https://evil.example/albums/123')).toBe(false);
-		expect(isSafeImmichUrl('javascript:alert(1)')).toBe(false);
-		expect(isSafeImmichUrl(undefined)).toBe(false);
+		assert.equal(isSafeImmichUrl('https://photos.ncrmro.com/albums/123'), true);
+		assert.equal(isSafeImmichUrl('http://photos.ncrmro.com/albums/123'), false);
+		assert.equal(isSafeImmichUrl('https://evil.example/albums/123'), false);
+		assert.equal(isSafeImmichUrl('javascript:alert(1)'), false);
+		assert.equal(isSafeImmichUrl(undefined), false);
 	});
 
 	test('validates slugs and audio filenames against traversal', () => {
-		expect(isValidTripSlug('kilimanjaro-2022')).toBe(true);
-		expect(isValidTripSlug('climb-day-5')).toBe(true);
-		expect(isValidTripSlug('../etc/passwd')).toBe(false);
-		expect(isValidTripSlug('UpperCase')).toBe(false);
+		assert.equal(isValidTripSlug('kilimanjaro-2022'), true);
+		assert.equal(isValidTripSlug('climb-day-5'), true);
+		assert.equal(isValidTripSlug('../etc/passwd'), false);
+		assert.equal(isValidTripSlug('UpperCase'), false);
 
-		expect(isValidAudioFilename('2026-12-15T22-17-00-000Z-a1b2c3d4.webm')).toBe(true);
-		expect(isValidAudioFilename('2026-12-15T22-17-00-000Z.m4a')).toBe(true);
-		expect(isValidAudioFilename('../secret.webm')).toBe(false);
-		expect(isValidAudioFilename('take.exe')).toBe(false);
+		assert.equal(isValidAudioFilename('2026-12-15T22-17-00-000Z-a1b2c3d4.webm'), true);
+		assert.equal(isValidAudioFilename('2026-12-15T22-17-00-000Z.m4a'), true);
+		assert.equal(isValidAudioFilename('../secret.webm'), false);
+		assert.equal(isValidAudioFilename('take.exe'), false);
 	});
 
 	test('builds R2 recording keys and API URLs', () => {
-		expect(audioRecordingPrefix('kilimanjaro-2022', 'summit-day')).toBe(
+		assert.equal(
+			audioRecordingPrefix('kilimanjaro-2022', 'summit-day'),
 			'recordings/kilimanjaro-2022/summit-day/',
 		);
-		expect(audioRecordingKey('kilimanjaro-2022', 'summit-day', 'take1.webm')).toBe(
+		assert.equal(
+			audioRecordingKey('kilimanjaro-2022', 'summit-day', 'take1.webm'),
 			'recordings/kilimanjaro-2022/summit-day/take1.webm',
 		);
-		expect(audioRecordingUrl('kilimanjaro-2022', 'summit-day', 'take1.webm')).toBe(
+		assert.equal(
+			audioRecordingUrl('kilimanjaro-2022', 'summit-day', 'take1.webm'),
 			'/api/trips/kilimanjaro-2022/summit-day/audio/take1.webm',
 		);
 
-		expect(isValidMediaFilename('01.webp')).toBe(true);
-		expect(isValidMediaFilename('12.jpg')).toBe(true);
-		expect(isValidMediaFilename('0001.mp4')).toBe(true);
-		expect(isValidMediaFilename('../01.webp')).toBe(false);
-		expect(isValidMediaFilename('uuid-name.webp')).toBe(false);
-		expect(tripMediaKey('kilimanjaro-2022', 'summit-day', '01.webp')).toBe(
+		assert.equal(isValidMediaFilename('01.webp'), true);
+		assert.equal(isValidMediaFilename('12.jpg'), true);
+		assert.equal(isValidMediaFilename('0001.mp4'), true);
+		assert.equal(isValidMediaFilename('../01.webp'), false);
+		assert.equal(isValidMediaFilename('uuid-name.webp'), false);
+		assert.equal(
+			tripMediaKey('kilimanjaro-2022', 'summit-day', '01.webp'),
 			'media/kilimanjaro-2022/summit-day/01.webp',
 		);
-		expect(tripMediaUrl('kilimanjaro-2022', 'summit-day', '01.webp')).toBe(
+		assert.equal(
+			tripMediaUrl('kilimanjaro-2022', 'summit-day', '01.webp'),
 			'/api/trips/kilimanjaro-2022/summit-day/media/01.webp',
 		);
 	});
 
 	test('formats trip date ranges cleanly and strips redundant section dates', () => {
-		expect(formatTripDateRange('2022-06-12', '2022-06-28')).toBe('Jun 12–28, 2022');
-		expect(formatTripDateRange('2022-06-12', '2022-06-28', { includeYear: false })).toBe('Jun 12–28');
-		expect(formatTripDateRange('2017-10-30', '2017-11-30')).toBe('Oct 30 – Nov 30, 2017');
-		expect(formatTripDateRange('2026-10-03', '2026-10-03')).toBe('Oct 3, 2026');
-		expect(formatTripDateRange('2026-12-28', '2027-01-03', { includeYear: false })).toBe(
+		assert.equal(formatTripDateRange('2022-06-12', '2022-06-28'), 'Jun 12–28, 2022');
+		assert.equal(formatTripDateRange('2022-06-12', '2022-06-28', { includeYear: false }), 'Jun 12–28');
+		assert.equal(formatTripDateRange('2017-10-30', '2017-11-30'), 'Oct 30 – Nov 30, 2017');
+		assert.equal(formatTripDateRange('2026-10-03', '2026-10-03'), 'Oct 3, 2026');
+		assert.equal(
+			formatTripDateRange('2026-12-28', '2027-01-03', { includeYear: false }),
 			'Dec 28, 2026 – Jan 3, 2027',
 		);
 
-		expect(cleanSectionTitle('Minato City (2026-09-24 → 2026-09-27)')).toBe('Minato City');
-		expect(cleanSectionTitle('Nara-shi (2026-09-30)')).toBe('Nara-shi');
-		expect(cleanSectionTitle('Day 1 — Machame Gate (1,800m)')).toBe('Day 1 — Machame Gate (1,800m)');
+		assert.equal(cleanSectionTitle('Minato City (2026-09-24 → 2026-09-27)'), 'Minato City');
+		assert.equal(cleanSectionTitle('Nara-shi (2026-09-30)'), 'Nara-shi');
+		assert.equal(cleanSectionTitle('Day 1 — Machame Gate (1,800m)'), 'Day 1 — Machame Gate (1,800m)');
 
-		expect(cleanSectionPrompt('What happened in Minato City (2026-09-24 → 2026-09-27)?')).toBe('');
-		expect(cleanSectionPrompt('Machame route to Uhuru Peak.')).toBe('Machame route to Uhuru Peak.');
+		assert.equal(cleanSectionPrompt('What happened in Minato City (2026-09-24 → 2026-09-27)?'), '');
+		assert.equal(cleanSectionPrompt('Machame route to Uhuru Peak.'), 'Machame route to Uhuru Peak.');
 
-		expect(
+		assert.equal(
 			formatSectionDates({
 				dates: '2026-09-24 → 2026-09-27',
 				window: { start: '2026-09-24T00:00:00', end: '2026-09-27T23:59:59' },
 			}),
-		).toBe('Sep 24–27, 2026');
+			'Sep 24–27, 2026',
+		);
 	});
 });

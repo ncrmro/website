@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'docs/posts/**'
+      - 'content/posts/**'
       - 'code/web/**'
       - '.forgejo/workflows/deploy.yaml'
   workflow_dispatch:
@@ -22,6 +22,9 @@ jobs:
     enable-openid-connect: true
     timeout-minutes: 30
     env:
+      HOME: /tmp
+      npm_config_cache: /tmp/.npm
+      ASTRO_TELEMETRY_DISABLED: '1'
       CLOUDFLARE_API_BASE_URL: http://cloudflare-api-proxy.kube-system.svc.cluster.local:8080/client/v4
 
     steps:
@@ -43,7 +46,7 @@ jobs:
       - name: Resolve Git LFS media via Batch API
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 .agents-tools/scripts/fetch-lfs.py --download docs/posts code/web/public
+        run: python3 .agents-tools/scripts/fetch-lfs.py --download content/posts code/web/public
 
       - name: Mint Forgejo OIDC token for cloudflare-api-proxy
         id: cf-oidc
@@ -66,27 +69,18 @@ jobs:
         with:
           node-version: 22
 
-      - name: Setup bun
-        uses: https://github.com/oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+      - name: Setup pnpm
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund -g --prefix /tmp/tools pnpm@10.12.4
+          echo /tmp/tools/bin >> "$GITHUB_PATH"
 
       - name: Install & Build Astro site
         run: |
           set -euo pipefail
           cd code/web
-          bun install --frozen-lockfile
-          bun run astro build
-
-      - name: Run database migrations
-        if: ${{ secrets.TURSO_DATABASE_URL != '' }}
-        env:
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-        run: |
-          set -euo pipefail
-          cd code/web
-          bun run db:migrate
+          pnpm install --frozen-lockfile
+          pnpm run build
 
       - name: Deploy Astro to Cloudflare
         env:
@@ -95,7 +89,7 @@ jobs:
         run: |
           set -euo pipefail
           cd code/web
-          bunx wrangler deploy
+          bash scripts/deploy.sh
 
   sync-screenshots:
     name: Sync Playwright LFS baselines
@@ -103,13 +97,14 @@ jobs:
     uses: ncrmro/agents/.forgejo/workflows/website-visual-diff.yaml@main
     with:
       mode: sync
+      sync_strategy: pr
       app_dir: code/web
-      package_manager: bun
-      build_cmd: bun run astro build
-      start_cmd: bun run astro preview -- --host 127.0.0.1 --port 4321
+      package_manager: pnpm
+      build_cmd: pnpm run build
+      start_cmd: pnpm exec astro preview --host 127.0.0.1 --port 4321
       base_url: http://127.0.0.1:4321
       routes: '/,/posts'
       baseline_dir: docs/screenshots
-      lfs_paths: 'docs/posts code/web/public docs/screenshots'
+      lfs_paths: 'content/posts code/web/public docs/screenshots'
       publish_report: true
     secrets: inherit

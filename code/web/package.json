@@ -2,6 +2,7 @@
   "name": "ncrmro-website",
   "type": "module",
   "version": "0.0.1",
+  "packageManager": "pnpm@10.12.4",
   "engines": {
     "node": ">=22.12.0"
   },
@@ -12,10 +13,11 @@
     "astro": "astro",
     "deploy": "astro build && bash scripts/deploy.sh",
     "cf-typegen": "wrangler types",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "check": "astro check"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.3.3",
+    "@astrojs/cloudflare": "14.3.3",
     "@astrojs/react": "^7.1.9",
     "@astrojs/rss": "^4.0.18",
     "@better-auth/mcp": "1.7.29",
@@ -28,7 +30,7 @@
     "@quiescent/editor": "0.4.0",
     "@quiescent/git": "0.3.0",
     "@quiescent/server": "0.3.0",
-    "astro": "^7.3.5",
+    "astro": "7.3.5",
     "better-auth": "1.7.29",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
