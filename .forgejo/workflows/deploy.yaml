@@ -102,8 +102,8 @@ jobs:
       package_manager: pnpm
       build_cmd: pnpm run build
       start_cmd: pnpm exec astro preview --host 127.0.0.1 --port 4321
-      base_url: http://127.0.0.1:4321
-      routes: '/,/posts'
+      base_url: http://127.0.0.1:4321/about
+      routes: '/about,/projects,/research'
       baseline_dir: docs/screenshots
       lfs_paths: 'content/posts code/web/public docs/screenshots'
       publish_report: true
