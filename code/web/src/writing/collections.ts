@@ -10,10 +10,59 @@ export interface ExampleMetadata extends Frontmatter {
   publish_date?: string | null;
   places?: string[];
 }
+export interface ResearchAuthorMetadata {
+  name: string;
+  role: string;
+  affiliation?: string;
+  credit?: string[];
+}
+export interface ResearchAiAssistanceMetadata {
+  agent: string;
+  model: string;
+  role: string;
+  notes?: string;
+}
+export interface ResearchMetadata extends Frontmatter {
+  title: string;
+  slug: string;
+  description: string;
+  abstract: string;
+  rq_id: string;
+  status: "working-paper" | "preprint" | "concluded";
+  publish_date: string;
+  published?: boolean;
+  tags?: string[];
+  pdf?: string | null;
+  repo_url?: string | null;
+  authors: ResearchAuthorMetadata[];
+  ai_assistance?: ResearchAiAssistanceMetadata[];
+  headerImage?: string | null;
+}
 export function collectionSchema(collection: Collection): JSONSchema {
   return configuration.collections[collection].schema as JSONSchema;
 }
-export function initialDocument(_collection: Collection) {
+export function initialDocument(collection: Collection) {
+  if (collection === "research") {
+    return {
+      frontmatter: {
+        title: "",
+        slug: "",
+        description: "",
+        abstract: "",
+        rq_id: "",
+        status: "working-paper" as const,
+        publish_date: new Date().toISOString().slice(0, 10),
+        published: true,
+        tags: [] as string[],
+        pdf: null as string | null,
+        repo_url: null as string | null,
+        authors: [] as ResearchAuthorMetadata[],
+        ai_assistance: [] as ResearchAiAssistanceMetadata[],
+        headerImage: null as string | null,
+      },
+      body: "",
+    };
+  }
   return {
     frontmatter: {
       title: "",
@@ -28,8 +77,10 @@ export function initialDocument(_collection: Collection) {
 }
 export const documentPath = (collection: Collection, document: DocumentRecord) =>
   `/${collection}/${encodeURIComponent(String(document.frontmatter.slug))}`;
-export const indexPaths = (_collection: Collection) =>
-  ["/", "/posts", "/rss.xml", "/sitemap-0.xml", "/posts/tech", "/posts/food", "/posts/travel"];
+export const indexPaths = (collection: Collection) =>
+  collection === "research"
+    ? ["/", "/research", "/sitemap-0.xml"]
+    : ["/", "/posts", "/rss.xml", "/sitemap-0.xml", "/posts/tech", "/posts/food", "/posts/travel"];
 
 /** The example chooses title-based slugs; the editor remains schema agnostic. */
 export function titleSlug(title: unknown): string {

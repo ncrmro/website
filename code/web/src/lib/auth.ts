@@ -4,12 +4,15 @@ import { mcp } from "@better-auth/mcp";
 export const ALLOWED_EMAIL = "ncrmro@gmail.com";
 
 export const issuerPath = "/api/auth";
-export const scopes = [
+export const ALL_SCOPES = [
   "posts:read",
   "posts:edit",
   "posts:publish",
-  "offline_access",
-];
+  "research:read",
+  "research:edit",
+  "research:publish",
+] as const;
+export const scopes = [...ALL_SCOPES, "offline_access"];
 export function websiteAuth(
   origin: string,
   database: BetterAuthOptions["database"],

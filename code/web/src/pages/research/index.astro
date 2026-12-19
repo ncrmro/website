@@ -1,15 +1,10 @@
 ---
-import { getCollection } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import FormattedDate from '../../components/FormattedDate.astro';
 import { abstractExcerpt, statusMeta, summarizeAiAssistance } from '../../lib/research';
+import { writingResearchPapers } from '../../writing/public-research';
 
-const papers = (await getCollection('research'))
-	.filter((paper) => paper.data.published !== false)
-	.sort((a, b) => {
-		const dateDiff = b.data.publish_date.valueOf() - a.data.publish_date.valueOf();
-		return dateDiff !== 0 ? dateDiff : a.id.localeCompare(b.id);
-	});
+const papers = await writingResearchPapers(Astro.url.origin, Astro.cache);
 ---
 <BaseLayout
 	title="Research"
@@ -47,7 +42,7 @@ const papers = (await getCollection('research'))
 
 						<h2 class="text-lg font-semibold leading-snug text-gray-900 dark:text-white">
 							<a
-								href={`/research/${paper.id}/`}
+								href={`/research/${paper.slug}/`}
 								class="hover:underline"
 							>
 								{paper.data.title}
@@ -86,7 +81,7 @@ const papers = (await getCollection('research'))
 
 							<div class="flex items-center gap-3 text-xs font-medium">
 								<a
-									href={`/research/${paper.id}/`}
+									href={`/research/${paper.slug}/`}
 									class="text-blue-700 hover:underline dark:text-blue-400"
 								>
 									Read paper →

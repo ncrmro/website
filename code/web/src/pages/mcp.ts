@@ -16,10 +16,26 @@ export const ALL: APIRoute = async ({ request, cache }) => {
     if (localSeedConfigured(env)) {
       grants.delete("posts:edit");
       grants.delete("posts:publish");
+      grants.delete("research:edit");
+      grants.delete("research:publish");
     }
-    const { service, pages } = collectionApp(origin, "posts", cache);
-    return postsHandler(service, grants, (result) =>
-      pages.afterPublication(cache, result.document, false, result.previous),
+    const posts = collectionApp(origin, "posts", cache);
+    const research = collectionApp(origin, "research", cache);
+    return postsHandler(
+      posts.service,
+      grants,
+      (result) =>
+        posts.pages.afterPublication(cache, result.document, false, result.previous),
+      {
+        service: research.service,
+        afterPublish: (result) =>
+          research.pages.afterPublication(
+            cache,
+            result.document,
+            false,
+            result.previous,
+          ),
+      },
     ).fetch(request);
   })(request);
 };

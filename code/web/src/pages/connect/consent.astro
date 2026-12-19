@@ -16,8 +16,11 @@ const client = await auth.api.getOAuthClientPublic({ headers, query: { client_id
 const redirect = new URL(query.get("redirect_uri")!);
 const permissions: Record<string, string> = {
   "posts:read": "Read posts, including unpublished drafts",
-  "posts:edit": "Create and edit drafts",
-  "posts:publish": "Publish drafts to the public site",
+  "posts:edit": "Create and edit post drafts",
+  "posts:publish": "Publish post drafts to the public site",
+  "research:read": "Read research papers, including unpublished drafts",
+  "research:edit": "Create and edit research paper drafts",
+  "research:publish": "Publish research paper drafts to the public site",
   "offline_access": "Stay connected between sessions",
 };
 ---
@@ -43,8 +46,8 @@ const permissions: Record<string, string> = {
     event.preventDefault();
     const accept = (event.submitter as HTMLButtonElement)?.value === "approve";
     const scopes = new FormData(form).getAll("scope").map(String);
-    if (accept && !scopes.some(scope => scope.startsWith("posts:"))) {
-      document.querySelector("[role=alert]")!.textContent = "Choose at least one post permission or deny the request.";
+    if (accept && !scopes.some(scope => scope.startsWith("posts:") || scope.startsWith("research:"))) {
+      document.querySelector("[role=alert]")!.textContent = "Choose at least one post or research permission or deny the request.";
       return;
     }
     await continueAuthorization("oauth2/consent", { accept, ...(accept && { scope: scopes.join(" ") }) });

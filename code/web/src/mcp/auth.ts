@@ -1,5 +1,5 @@
 import { requireMcpAuth } from "@better-auth/mcp";
-import { ALLOWED_EMAIL, scopes, type WebsiteAuth } from "../lib/auth.ts";
+import { ALLOWED_EMAIL, ALL_SCOPES, scopes, type WebsiteAuth } from "../lib/auth.ts";
 
 /** Verify the resource-bound access token, then recheck the owner's current grant. */
 export function protectPosts(
@@ -41,14 +41,23 @@ export function protectPosts(
           .split(" ")
           .filter((scope) => consent.scopes.includes(scope)),
       );
-      if (
-        !["posts:read", "posts:edit", "posts:publish"].some((scope) =>
-          granted.has(scope),
-        )
-      )
-        return denied();
+      if (!ALL_SCOPES.some((scope) => granted.has(scope))) return denied();
       return handle(request, granted);
     },
     { resource: origin + "/mcp", challengeScopes: scopes },
   );
+}
+
+/** Verify an MCP OAuth access token and return its active owner-granted scopes, or null. */
+export async function verifyMcpOAuthScopes(
+  auth: WebsiteAuth,
+  origin: string,
+  request: Request,
+): Promise<Set<string> | null> {
+  let verified: Set<string> | null = null;
+  const response = await protectPosts(auth, origin, async (_req, granted) => {
+    verified = granted;
+    return new Response(null, { status: 204 });
+  })(request);
+  return response.status === 204 ? verified : null;
 }

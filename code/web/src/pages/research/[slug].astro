@@ -1,20 +1,32 @@
 ---
-import { getCollection, render } from 'astro:content';
+import { render } from 'astro:content';
+import { documentMediaUrl } from '@quiescent/server/content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import FormattedDate from '../../components/FormattedDate.astro';
 import ResearchAiDisclosure from '../../components/ResearchAiDisclosure.astro';
 import ResearchCitationBox from '../../components/ResearchCitationBox.astro';
 import { statusMeta } from '../../lib/research';
+import { renderMarkdown } from '../../writing/markdown';
+import { writingResearchPapers } from '../../writing/public-research';
 
 const slug = Astro.params.slug;
-const papers = await getCollection('research');
-const paper = papers.find((entry) => entry.id === slug && entry.data.published !== false);
+const papers = await writingResearchPapers(Astro.url.origin, Astro.cache);
+const paper = papers.find((entry) => entry.slug === slug);
 
 if (!paper) {
 	return new Response('Not found', { status: 404 });
 }
 
-const { Content } = await render(paper);
+const staticRendered = paper.entry ? await render(paper.entry) : null;
+const StaticContent = staticRendered?.Content ?? null;
+const dynamicParts =
+	!StaticContent && paper.markdownBody
+		? renderMarkdown(paper.markdownBody, (name) =>
+				paper.documentId
+					? documentMediaUrl(paper.documentId, name, { revision: paper.headSha })
+					: name
+			)
+		: [];
 const {
 	title,
 	description,
@@ -149,14 +161,20 @@ const badge = statusMeta(status);
 		</section>
 
 		<div class="research-body prose dark:prose-invert max-w-none">
-			<Content />
+			{StaticContent ? (
+				<StaticContent />
+			) : (
+				dynamicParts.map((part) =>
+					part.kind === 'html' ? <Fragment set:html={part.html} /> : null
+				)
+			)}
 		</div>
 
 		<ResearchAiDisclosure authors={authors} entries={ai_assistance} />
 
 		<ResearchCitationBox
 			paper={{
-				slug: paper.id,
+				slug: paper.slug,
 				title,
 				rq_id,
 				status,
