@@ -162,11 +162,13 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
       meta.className = 'reflection-row-meta';
       const label = document.createElement('span');
       label.className = 'reflection-row-title';
-      const kindLabel = item.kind === 'video' ? 'Video note' : 'Voice note';
+      const kindLabel =
+        item.kind === 'video' ? 'Video note' : item.kind === 'text' ? 'Text note' : 'Voice note';
       const dateStr = new Date(item.createdAt).toLocaleDateString();
+      const durPart = item.kind === 'text' ? '' : ` · ${formatDuration(item.durationSec)}`;
       label.textContent = item.note
-        ? `${item.note} · ${formatDuration(item.durationSec)} · ${dateStr}`
-        : `${kindLabel} · ${formatDuration(item.durationSec)} · ${dateStr}`;
+        ? `${item.note}${durPart} · ${dateStr}`
+        : `${kindLabel}${durPart} · ${dateStr}`;
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -181,7 +183,12 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
       meta.append(label, delBtn);
       row.appendChild(meta);
 
-      if (item.blob instanceof Blob) {
+      if (item.kind === 'text' && item.text) {
+        const body = document.createElement('p');
+        body.className = 'reflection-text-body';
+        body.textContent = item.text;
+        row.appendChild(body);
+      } else if (item.blob instanceof Blob) {
         const url = URL.createObjectURL(item.blob);
         objectUrls.push(url);
         if (item.kind === 'video') {
@@ -310,8 +317,55 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
 
     promptsBox.append(promptsHead, promptsList, statusLine);
 
+    const textInput = document.createElement('textarea');
+    textInput.className = 'reflection-text-input';
+    textInput.rows = 3;
+    textInput.placeholder = 'Write a note for this trip… (⌘↵ to save)';
+    textInput.setAttribute('aria-label', 'Write a text reflection');
+
     const row = document.createElement('div');
     row.className = 'reflection-choice-row';
+
+    const saveTextBtn = document.createElement('button');
+    saveTextBtn.type = 'button';
+    saveTextBtn.className = 'btn btn-primary btn-small';
+    saveTextBtn.textContent = 'Save text';
+    saveTextBtn.disabled = true;
+
+    const commitTextNote = async () => {
+      const text = textInput.value.trim();
+      if (!text) return;
+      saveTextBtn.disabled = true;
+      try {
+        await saveReflection({
+          tripKey,
+          kind: 'text',
+          mimeType: 'text/plain',
+          durationSec: 0,
+          note: selectedPrompt || '',
+          text,
+          createdAt: Date.now(),
+        });
+        selectedPrompt = '';
+        composerEl.hidden = true;
+        renderGeoStrip();
+        await renderSavedList();
+        onCountChanged?.();
+      } catch {
+        saveTextBtn.disabled = false;
+      }
+    };
+
+    textInput.addEventListener('input', () => {
+      saveTextBtn.disabled = textInput.value.trim().length === 0;
+    });
+    textInput.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        commitTextNote();
+      }
+    });
+    saveTextBtn.addEventListener('click', commitTextNote);
 
     const voiceBtn = document.createElement('button');
     voiceBtn.type = 'button';
@@ -334,8 +388,8 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
       renderGeoStrip();
     });
 
-    row.append(voiceBtn, videoBtn, cancelBtn);
-    composerEl.append(promptsBox, row);
+    row.append(saveTextBtn, voiceBtn, videoBtn, cancelBtn);
+    composerEl.append(promptsBox, textInput, row);
   };
 
   const showPreviewStep = () => {

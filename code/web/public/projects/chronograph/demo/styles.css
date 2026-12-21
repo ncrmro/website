@@ -1781,6 +1781,33 @@ footer {
   margin-top: 0;
 }
 
+.reflection-text-input {
+  width: 100%;
+  min-height: 74px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.reflection-text-input:focus {
+  outline: none;
+  border-color: var(--accent, var(--text));
+}
+
+.reflection-text-body {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
 .scan-stage-map {
   width: 100%;
   height: var(--scan-map-h, 240px);
