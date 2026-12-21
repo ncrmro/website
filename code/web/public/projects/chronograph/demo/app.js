@@ -419,7 +419,7 @@ function updateMapFraming(focusedTrip = undefined) {
   if (focusedTrip !== undefined) {
     state.mapFocusedTrip = focusedTrip;
   }
-  const activeTrip = state.busy ? null : state.mapFocusedTrip || null;
+  const activeTrip = state.mapFocusedTrip || null;
   const W = els.scanMap.clientWidth || 960;
   const VH = W / 2;
   const b = state.mapBounds;
@@ -435,13 +435,16 @@ function updateMapFraming(focusedTrip = undefined) {
   if (tripBounds) {
     const rawLatSpan = Math.max(0, tripBounds.maxLat - tripBounds.minLat);
     const rawLonSpan = Math.max(0, tripBounds.maxLon - tripBounds.minLon);
-    const latSpan = Math.min(120, Math.max(22, rawLatSpan + 16));
-    const ratio = Math.min(1, Math.max(0, (latSpan - 22) / 96));
-    H = Math.round(Math.min(VH, 280 + ratio * 120));
+    // Zoom in tight enough to frame a single state/region (e.g. Colorado or Japan)
+    // while scaling back smoothly for multi-country trips.
+    const latSpan = Math.min(120, Math.max(9, rawLatSpan * 1.45 + 6));
+    const lonSpan = Math.max(18, rawLonSpan * 1.45 + 12);
+    const ratio = Math.min(1, Math.max(0, (latSpan - 9) / 80));
+    H = Math.round(Math.min(VH, 290 + ratio * 110));
 
     const vScale = H / (VH * (latSpan / 180));
-    const hScale = rawLonSpan < 160 ? 360 / Math.max(48, rawLonSpan + 32) : 1;
-    s = Math.max(1.35, Math.min(3.2, Math.min(vScale, hScale)));
+    const hScale = rawLonSpan < 160 ? 360 / lonSpan : 1;
+    s = Math.max(1.6, Math.min(11.0, Math.min(vScale, hScale)));
     midLat = tripBounds.midLat;
     midLon = tripBounds.midLon;
   } else if (!b || b.count === 0) {
