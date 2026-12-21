@@ -1,0 +1,1419 @@
+import { DEFAULT_OPTIONS, clusterPhotos, formatCoords, isValidCoord, lookupPlace } from './cluster.js';
+import { classifyFileExtension, extractExifFromFile } from './exif.js';
+import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js';
+import { generateHeuristicQuestions, probeLocalAiRuntime } from './prompt-suggester.js';
+import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
+import { createReflectionSection, stableTripKey } from './reflections.js';
+import {
+  clearScanProgress,
+  deleteScan,
+  loadCachedFiles,
+  loadGeocodeCache,
+  loadPartialScanFromCache,
+  loadReflectionCounts,
+  readFolderHandle,
+  readScan,
+  readScanProgress,
+  saveFolderHandle,
+  saveScan,
+  saveScanProgressBatch,
+} from './scan-cache.js';
+import {
+  getSavedTheme,
+  setTheme,
+  updateAdaptiveThemeForTrip,
+} from './theme-engine.js';
+
+const HOME_STORAGE_KEY = 'browser-trip-clustering.home';
+const WALK_CONCURRENCY = 16;
+const SCAN_CONCURRENCY = 16;
+const CHECKPOINT_BATCH_SIZE = 250;
+const CHECKPOINT_INTERVAL_MS = 3000;
+
+const HOME_BASIS_LABELS = {
+  manual: 'manually set',
+  previous_home: 'previous home / residence',
+  rolling_window: 'inferred home',
+  wide_window: 'inferred home',
+  global_fallback: 'inferred home',
+  unknown_home: 'unknown home',
+};
+
+const ROLE_LABELS = {
+  primary_destination: 'primary destination',
+  destination: 'destination',
+  transit_or_brief: 'transit / brief',
+};
+
+const els = {
+  tripPager: document.getElementById('trip-pager'),
+  prevTripBtn: document.getElementById('prev-trip-btn'),
+  nextTripBtn: document.getElementById('next-trip-btn'),
+  openTripsBtn: document.getElementById('open-trips-btn'),
+  pagerLabel: document.getElementById('pager-label'),
+  scanActivity: document.getElementById('scan-activity'),
+  themeSelect: document.getElementById('theme-select'),
+  openLibraryBtn: document.getElementById('open-library-btn'),
+  liveScanStrip: document.getElementById('live-scan-strip'),
+  scanStatus: document.getElementById('scan-status'),
+  scanProgress: document.getElementById('scan-progress'),
+  scanHint: document.getElementById('scan-hint'),
+  emptyHero: document.getElementById('empty-hero'),
+  heroOpenBtn: document.getElementById('hero-open-btn'),
+  heroReconnectBtn: document.getElementById('hero-reconnect-btn'),
+  heroDemoBtn: document.getElementById('hero-demo-btn'),
+  heroCacheNote: document.getElementById('hero-cache-note'),
+  heroInitStatus: document.getElementById('hero-init-status'),
+  heroInitText: document.getElementById('hero-init-text'),
+  tripFocus: document.getElementById('trip-focus'),
+  fallbackInput: document.getElementById('folder-fallback-input'),
+  tripsDrawer: document.getElementById('trips-drawer'),
+  closeTripsBtn: document.getElementById('close-trips-btn'),
+  tripsSubtitle: document.getElementById('trips-subtitle'),
+  filterDistinct: document.getElementById('filter-distinct'),
+  filterLongStays: document.getElementById('filter-long-stays'),
+  filterAll: document.getElementById('filter-all'),
+  tripsListIndex: document.getElementById('trips-list-index'),
+  libraryDrawer: document.getElementById('library-drawer'),
+  closeLibraryBtn: document.getElementById('close-library-btn'),
+  cacheStatus: document.getElementById('cache-status'),
+  pickDirBtn: document.getElementById('pick-dir-btn'),
+  reconnectFolderBtn: document.getElementById('reconnect-folder-btn'),
+  runDemoBtn: document.getElementById('run-demo-btn'),
+  forgetScanBtn: document.getElementById('forget-scan-btn'),
+  libraryStats: document.getElementById('library-stats'),
+  statHome: document.getElementById('stat-home'),
+  statHomeSub: document.getElementById('stat-home-sub'),
+  homeStatus: document.getElementById('home-status'),
+  useLocationBtn: document.getElementById('use-location-btn'),
+  clearHomeBtn: document.getElementById('clear-home-btn'),
+  homeForm: document.getElementById('home-form'),
+  homeLat: document.getElementById('home-lat'),
+  homeLon: document.getElementById('home-lon'),
+  homeMap: document.getElementById('home-map'),
+  homeMapLocations: document.getElementById('home-map-locations'),
+  homeMapMarkers: document.getElementById('home-map-markers'),
+  resolveOsmBtn: document.getElementById('resolve-osm-btn'),
+  osmStatus: document.getElementById('osm-status'),
+  optAwayKm: document.getElementById('opt-away-km'),
+  optGapDays: document.getElementById('opt-gap-days'),
+  optSegmentKm: document.getElementById('opt-segment-km'),
+  optWindowDays: document.getElementById('opt-window-days'),
+  optMinHome: document.getElementById('opt-min-home'),
+  optGazKm: document.getElementById('opt-gaz-km'),
+  resetOptsBtn: document.getElementById('reset-opts-btn'),
+  photoLightbox: document.getElementById('photo-lightbox'),
+  lightboxImg: document.getElementById('lightbox-img'),
+  lightboxCaption: document.getElementById('lightbox-caption'),
+  lightboxClose: document.getElementById('lightbox-close'),
+};
+
+const state = {
+  gazetteer: [],
+  osmCache: new Map(),
+  records: [],
+  sourceLabel: '',
+  scanMeta: null,
+  busy: false,
+  manualHome: null,
+  locationRequest: null,
+  mapCells: new Set(),
+  pendingMapPoints: [],
+  tripFilter: 'distinct_trip',
+  visibleTrips: [],
+  focusedIndex: 0,
+  lastClusterResult: null,
+  osmResolving: false,
+  savedFolderHandle: null,
+  savedFolderPerm: 'prompt',
+  interruptedProgress: null,
+  fileLookup: new Map(),
+  mosaicObserver: null,
+  activeReflectionCleanup: null,
+  focusedOsmAbort: null,
+  navLocked: false,
+  reflectionCounts: new Map(),
+};
+
+function resetMapLocations() {
+  state.mapCells.clear();
+  state.pendingMapPoints.length = 0;
+  els.homeMapLocations?.replaceChildren();
+}
+
+function queueMapLocation(lat, lon) {
+  if (!isValidCoord(lat, lon)) return false;
+  const key = `${Math.round(lat * 2)}:${Math.round(lon * 2)}`;
+  if (state.mapCells.has(key)) return false;
+  state.mapCells.add(key);
+  state.pendingMapPoints.push({ lat, lon });
+  return true;
+}
+
+function flushMapLocations() {
+  if (!els.homeMapLocations || state.pendingMapPoints.length === 0) return;
+  const points = state.pendingMapPoints.splice(0);
+  const frag = document.createDocumentFragment();
+  const radiusKm = Number(els.optGazKm?.value) || DEFAULT_OPTIONS.gazetteerRadiusKm;
+  const hasGaz =
+    (Array.isArray(state.gazetteer) && state.gazetteer.length > 0) ||
+    Boolean(state.gazetteer?.cities?.length);
+  for (const { lat, lon } of points) {
+    const dot = document.createElement('span');
+    dot.className = 'home-map-photo-dot';
+    dot.style.left = `${((lon + 180) / 360) * 100}%`;
+    dot.style.top = `${((90 - lat) / 180) * 100}%`;
+    const place = hasGaz ? lookupPlace(lat, lon, state.gazetteer, radiusKm, state.osmCache) : null;
+    dot.title = place?.label ?? formatCoords(lat, lon);
+    frag.append(dot);
+  }
+  els.homeMapLocations.append(frag);
+  els.homeMap.toggleAttribute('data-empty', false);
+}
+
+function renderMapLocations(records) {
+  resetMapLocations();
+  for (const r of records) queueMapLocation(r.lat, r.lon);
+  flushMapLocations();
+}
+
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    await navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' });
+  } catch {}
+}
+
+async function loadGazetteer() {
+  try {
+    const res = await fetch('./data/gazetteer.json');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    state.gazetteer = await res.json();
+  } catch {
+    state.gazetteer = [];
+  }
+}
+
+function readClusteringOptions() {
+  const num = (el, fallback) => {
+    const v = Number(el?.value);
+    return Number.isFinite(v) && v > 0 ? v : fallback;
+  };
+  return {
+    homeRadiusKm: DEFAULT_OPTIONS.homeRadiusKm,
+    awayRadiusKm: num(els.optAwayKm, DEFAULT_OPTIONS.awayRadiusKm),
+    maxGapDays: num(els.optGapDays, DEFAULT_OPTIONS.maxGapDays),
+    segmentRadiusKm: num(els.optSegmentKm, DEFAULT_OPTIONS.segmentRadiusKm),
+    windowDays: num(els.optWindowDays, DEFAULT_OPTIONS.windowDays),
+    minHomeDays: num(els.optMinHome, DEFAULT_OPTIONS.minHomeDays),
+    gazetteerRadiusKm: num(els.optGazKm, DEFAULT_OPTIONS.gazetteerRadiusKm),
+    gazetteer: state.gazetteer,
+    osmCache: state.osmCache,
+    manualHome: state.manualHome,
+  };
+}
+
+function readSavedHome() {
+  try {
+    const home = JSON.parse(localStorage.getItem(HOME_STORAGE_KEY));
+    return home && isValidCoord(home.lat, home.lon) ? { lat: home.lat, lon: home.lon } : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveManualHome(home, message) {
+  try {
+    if (home) localStorage.setItem(HOME_STORAGE_KEY, JSON.stringify(home));
+    else localStorage.removeItem(HOME_STORAGE_KEY);
+  } catch {}
+  setManualHome(home, message);
+}
+
+function setManualHome(home, message) {
+  state.manualHome = home;
+  state.locationRequest = null;
+  els.useLocationBtn.disabled = false;
+  els.clearHomeBtn.hidden = !home;
+  els.homeStatus.textContent = message;
+  if (state.records.length > 0) renderClustering();
+  else renderHome([], readClusteringOptions());
+}
+
+function updateManualHome(event) {
+  event.preventDefault();
+  const lat = els.homeLat.valueAsNumber;
+  const lon = els.homeLon.valueAsNumber;
+  if (!isValidCoord(lat, lon)) {
+    els.homeStatus.textContent = 'Enter valid coordinates away from 0°, 0°.';
+    return;
+  }
+  saveManualHome({ lat, lon }, 'Home base saved in this browser.');
+}
+
+function useCurrentLocation() {
+  const geo = navigator.geolocation;
+  if (!geo) {
+    els.homeStatus.textContent = 'Location is unavailable in this browser.';
+    return;
+  }
+  const req = Symbol();
+  state.locationRequest = req;
+  els.useLocationBtn.disabled = true;
+  els.homeStatus.textContent = 'Getting your current location…';
+  geo.getCurrentPosition(
+    ({ coords: { latitude: lat, longitude: lon } }) => {
+      if (state.locationRequest !== req) return;
+      if (!isValidCoord(lat, lon)) {
+        setManualHome(state.manualHome, 'Invalid coordinates returned.');
+        return;
+      }
+      els.homeLat.value = String(lat);
+      els.homeLon.value = String(lon);
+      saveManualHome({ lat, lon }, 'Current location saved as home.');
+    },
+    () => {
+      if (state.locationRequest !== req) return;
+      setManualHome(state.manualHome, 'Could not get location. Enter coordinates below.');
+    },
+    { timeout: 10000 }
+  );
+}
+
+function setBusy(isBusy) {
+  state.busy = isBusy;
+  for (const btn of [
+    els.heroOpenBtn,
+    els.heroDemoBtn,
+    els.pickDirBtn,
+    els.runDemoBtn,
+    els.forgetScanBtn,
+  ]) {
+    if (btn) btn.disabled = isBusy;
+  }
+  for (const btn of [els.reconnectFolderBtn, els.heroReconnectBtn]) {
+    if (btn) btn.disabled = isBusy || !state.savedFolderHandle;
+  }
+}
+
+function showScanProgress(phase, message) {
+  els.scanActivity.textContent = phase;
+  els.scanActivity.hidden = false;
+  els.liveScanStrip.hidden = false;
+  els.scanProgress.hidden = false;
+  els.scanProgress.removeAttribute('value');
+  els.scanStatus.textContent = message;
+  els.scanHint.textContent = 'Keep this tab open — progress checkpoints automatically.';
+}
+
+function finishScanProgress() {
+  els.scanActivity.hidden = true;
+  els.liveScanStrip.hidden = true;
+  els.scanProgress.hidden = true;
+}
+
+function getPhotoSource(photoPath) {
+  const direct = state.fileLookup.get(photoPath);
+  if (direct) return direct;
+  if (state.savedFolderHandle && state.savedFolderPerm === 'granted') {
+    return state.savedFolderHandle;
+  }
+  return null;
+}
+
+function hasLivePhotoAccess() {
+  return (
+    state.fileLookup.size > 0 ||
+    Boolean(state.savedFolderHandle && state.savedFolderPerm === 'granted')
+  );
+}
+
+async function updateReconnectButton(dirHandle, progress = null) {
+  state.savedFolderHandle = dirHandle || null;
+  state.interruptedProgress = progress || null;
+  state.savedFolderPerm = 'prompt';
+
+  if (!dirHandle || typeof dirHandle.entries !== 'function') {
+    els.reconnectFolderBtn.hidden = true;
+    els.heroReconnectBtn.hidden = true;
+    return;
+  }
+
+  let perm = 'prompt';
+  if (typeof dirHandle.queryPermission === 'function') {
+    try {
+      perm = await dirHandle.queryPermission({ mode: 'read' });
+    } catch {
+      perm = 'prompt';
+    }
+  }
+  state.savedFolderPerm = perm;
+  const isResume = Boolean(progress && progress.sourceLabel === dirHandle.name && progress.scanned > 0);
+  const label =
+    perm === 'granted'
+      ? isResume
+        ? `Resume "${dirHandle.name}"`
+        : `Rescan "${dirHandle.name}"`
+      : isResume
+      ? `Reconnect & resume "${dirHandle.name}"`
+      : `Reconnect "${dirHandle.name}"`;
+
+  for (const btn of [els.reconnectFolderBtn, els.heroReconnectBtn]) {
+    btn.textContent = label;
+    btn.hidden = false;
+    btn.disabled = state.busy;
+  }
+}
+
+async function collectDirectoryEntries(dirHandle, onProgress) {
+  const entries = [];
+  const queue = [{ handle: dirHandle, prefix: '' }];
+  let queueHead = 0;
+  let active = 0;
+  let lastUpdate = performance.now();
+
+  await new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    const pump = () => {
+      while (!settled && active < WALK_CONCURRENCY && queueHead < queue.length) {
+        const current = queue[queueHead++];
+        active += 1;
+        (async () => {
+          try {
+            for await (const [name, handle] of current.handle.entries()) {
+              const relPath = current.prefix ? `${current.prefix}/${name}` : name;
+              if (handle.kind === 'directory') {
+                queue.push({ handle, prefix: relPath });
+              } else if (handle.kind === 'file') {
+                entries.push({ handle, path: relPath });
+                const now = performance.now();
+                if (onProgress && now - lastUpdate >= 750) {
+                  lastUpdate = now;
+                  onProgress(entries.length);
+                }
+              }
+            }
+          } finally {
+            active -= 1;
+          }
+          if (!settled) {
+            if (queueHead < queue.length) pump();
+            else if (active === 0) {
+              settled = true;
+              resolve();
+            }
+          }
+        })().catch(fail);
+      }
+      if (!settled && active === 0 && queueHead >= queue.length) {
+        settled = true;
+        resolve();
+      }
+    };
+    pump();
+  });
+
+  return entries;
+}
+
+function isCachedEntryMatch(cached, file) {
+  if (!cached) return false;
+  if (!file) return true;
+  if (cached.size !== null && cached.size !== file.size) return false;
+  if (cached.lastModified !== null && cached.lastModified !== file.lastModified) return false;
+  return true;
+}
+
+function entryPriorityScore(item) {
+  const p = item.path || '';
+  if (/(^|\/)upload\//i.test(p)) return 9999;
+  const yearMatch = /(?:^|\/)(20\d{2}|19\d{2})(?:\/|-)/.exec(p);
+  if (yearMatch) return Number(yearMatch[1]);
+  return 0;
+}
+
+async function processEntries(entries, sourceLabel) {
+  setBusy(true);
+  if (els.libraryDrawer?.open) els.libraryDrawer.close();
+  const orderedEntries = [...entries].sort((a, b) => entryPriorityScore(b) - entryPriorityScore(a));
+  const records = [];
+  const skipReasons = {};
+  let scanned = 0;
+  let skipped = 0;
+  let resumed = 0;
+  let lastUpdate = performance.now();
+  let lastMapFlush = performance.now();
+  let lastCheckpoint = performance.now();
+  const total = orderedEntries.length;
+
+  resetMapLocations();
+  clearPhotoThumbCache();
+  state.fileLookup.clear();
+  for (const item of orderedEntries) {
+    if (item.path) state.fileLookup.set(item.path, item.file || item.handle);
+  }
+
+  const bumpSkip = (reason) => {
+    skipped += 1;
+    skipReasons[reason] = (skipReasons[reason] || 0) + 1;
+  };
+
+  showScanProgress('Scanning · 0%', `Scanning "${sourceLabel}" — 0 of ${total.toLocaleString()} files`);
+  els.scanProgress.max = Math.max(1, total);
+  els.scanProgress.value = 0;
+
+  const cachedFiles = await loadCachedFiles(sourceLabel).catch(() => new Map());
+  let pendingBatch = [];
+  let checkpointChain = Promise.resolve();
+
+  const flushCheckpoint = (force = false) => {
+    if (pendingBatch.length === 0) return;
+    const now = performance.now();
+    if (!force && pendingBatch.length < CHECKPOINT_BATCH_SIZE && now - lastCheckpoint < CHECKPOINT_INTERVAL_MS) {
+      return;
+    }
+    const batch = pendingBatch;
+    pendingBatch = [];
+    lastCheckpoint = now;
+    const meta = { scanned, total, geotagged: records.length };
+    checkpointChain = checkpointChain
+      .then(() => saveScanProgressBatch(sourceLabel, batch, meta))
+      .catch(() => {});
+  };
+
+  let nextIndex = 0;
+  const workerCount = Math.min(SCAN_CONCURRENCY, total);
+
+  const worker = async () => {
+    while (true) {
+      const idx = nextIndex++;
+      if (idx >= total) break;
+      const item = orderedEntries[idx];
+
+      try {
+        const cached = cachedFiles.get(item.path);
+        if (cached && isCachedEntryMatch(cached, item.file || null)) {
+          resumed += 1;
+          if (cached.ok && cached.record) {
+            records.push(cached.record);
+            queueMapLocation(cached.record.lat, cached.record.lon);
+          } else {
+            bumpSkip(cached.reason || 'no_exif');
+          }
+        } else {
+          const kind = classifyFileExtension(item.path);
+          if (kind !== 'supported_image') {
+            bumpSkip(kind);
+            pendingBatch.push({
+              path: item.path,
+              size: item.file ? item.file.size : null,
+              lastModified: item.file ? item.file.lastModified : null,
+              ok: false,
+              reason: kind,
+            });
+          } else {
+            const file = item.file ? item.file : await item.handle.getFile();
+            if (cached && isCachedEntryMatch(cached, file)) {
+              resumed += 1;
+              if (cached.ok && cached.record) {
+                records.push(cached.record);
+                queueMapLocation(cached.record.lat, cached.record.lon);
+              } else {
+                bumpSkip(cached.reason || 'no_exif');
+              }
+            } else {
+              const res = await extractExifFromFile(file, item.path);
+              if (res.ok) {
+                records.push(res.record);
+                queueMapLocation(res.record.lat, res.record.lon);
+                pendingBatch.push({
+                  path: item.path,
+                  size: file.size,
+                  lastModified: file.lastModified,
+                  ok: true,
+                  record: res.record,
+                });
+              } else {
+                const reason = res.reason || 'no_exif';
+                bumpSkip(reason);
+                if (reason !== 'read_error') {
+                  pendingBatch.push({
+                    path: item.path,
+                    size: file.size,
+                    lastModified: file.lastModified,
+                    ok: false,
+                    reason,
+                  });
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        bumpSkip('read_error');
+      }
+
+      scanned += 1;
+      flushCheckpoint(false);
+
+      const now = performance.now();
+      if (state.pendingMapPoints.length > 0 && (now - lastMapFlush >= 250 || scanned === total)) {
+        lastMapFlush = now;
+        flushMapLocations();
+      }
+      if (now - lastUpdate >= 600 || scanned === total) {
+        lastUpdate = now;
+        const pct = Math.floor((100 * scanned) / total);
+        els.scanActivity.textContent = `Scanning · ${pct}%`;
+        els.scanProgress.value = scanned;
+        const resumedNote = resumed > 0 ? ` · ${resumed.toLocaleString()} cached` : '';
+        els.scanStatus.textContent = `Scanning "${sourceLabel}" — ${scanned.toLocaleString()} of ${total.toLocaleString()} (${pct}%) · ${records.length.toLocaleString()} geotagged${resumedNote}`;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  flushMapLocations();
+  flushCheckpoint(true);
+  await checkpointChain;
+
+  const scan = { records, sourceLabel, scanMeta: { scanned, skipped, skipReasons } };
+  try {
+    if (scanned > 0 && !skipReasons.read_error) {
+      const savedAt = await saveScan(scan);
+      els.forgetScanBtn.hidden = false;
+      els.cacheStatus.textContent = `Saved in this browser · ${new Date(savedAt).toLocaleString()}`;
+    } else {
+      await clearScanProgress().catch(() => {});
+    }
+  } catch {} finally {
+    finishScanProgress();
+    setBusy(false);
+  }
+  showFolderScan(scan);
+}
+
+async function scanDirectoryHandle(dirHandle) {
+  showScanProgress('Finding files…', `Finding files in "${dirHandle.name}"…`);
+  const entries = await collectDirectoryEntries(dirHandle, (count) => {
+    els.scanStatus.textContent = `Finding files in "${dirHandle.name}" — ${count.toLocaleString()} found`;
+  });
+  await processEntries(entries, dirHandle.name);
+  await updateReconnectButton(dirHandle, null);
+}
+
+async function handleOpenFolder() {
+  if (typeof window.showDirectoryPicker !== 'function') {
+    els.fallbackInput.click();
+    return;
+  }
+  setBusy(true);
+  try {
+    const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+    await saveFolderHandle(dirHandle).catch(() => {});
+    await updateReconnectButton(dirHandle, null);
+    await scanDirectoryHandle(dirHandle);
+  } catch (err) {
+    setBusy(false);
+    finishScanProgress();
+    if (err && err.name === 'AbortError') return;
+    els.cacheStatus.textContent = `Could not open folder: ${err?.message || err}`;
+  }
+}
+
+async function handleReconnectFolder() {
+  const dirHandle = state.savedFolderHandle;
+  if (!dirHandle) return;
+  setBusy(true);
+  try {
+    let perm = 'granted';
+    if (typeof dirHandle.queryPermission === 'function') {
+      perm = await dirHandle.queryPermission({ mode: 'read' });
+    }
+    if (perm !== 'granted' && typeof dirHandle.requestPermission === 'function') {
+      perm = await dirHandle.requestPermission({ mode: 'read' });
+    }
+    if (perm !== 'granted') {
+      setBusy(false);
+      return;
+    }
+    state.savedFolderPerm = 'granted';
+    // If we already have a complete scan (no newer interrupted progress) and user
+    // clicked Reconnect from the focus view or hero, just refresh thumbnails!
+    const needsScan =
+      Boolean(state.interruptedProgress) ||
+      state.records.length === 0 ||
+      els.libraryDrawer?.open;
+    if (needsScan) {
+      await scanDirectoryHandle(dirHandle);
+    } else {
+      setBusy(false);
+      await updateReconnectButton(dirHandle, null);
+      renderFocusedTrip();
+    }
+  } catch {
+    setBusy(false);
+    finishScanProgress();
+  }
+}
+
+async function handleFallbackFiles(event) {
+  const files = Array.from(event.target.files || []);
+  if (files.length === 0) return;
+  const firstRel = files[0].webkitRelativePath || '';
+  const folderName = firstRel.includes('/') ? firstRel.split('/')[0] : 'selected files';
+  const entries = files.map((file) => ({
+    file,
+    path: file.webkitRelativePath || file.name,
+  }));
+  await processEntries(entries, folderName);
+  event.target.value = '';
+}
+
+async function handleRunDemo() {
+  setBusy(true);
+  if (els.libraryDrawer?.open) els.libraryDrawer.close();
+  try {
+    const res = await fetch('./data/demo-photos.json');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const demoRecords = await res.json();
+    state.fileLookup.clear();
+    showFolderScan({
+      records: demoRecords,
+      sourceLabel: 'Sample Archive',
+      scanMeta: { scanned: demoRecords.length, skipped: 0, skipReasons: {} },
+    });
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function forgetSavedScan() {
+  setBusy(true);
+  try {
+    await deleteScan();
+    await updateReconnectButton(null, null);
+    els.forgetScanBtn.hidden = true;
+    els.cacheStatus.textContent = 'Saved scan removed.';
+  } finally {
+    setBusy(false);
+  }
+}
+
+function showFolderScan({ records, sourceLabel, scanMeta }) {
+  Object.assign(state, { records, sourceLabel, scanMeta });
+  state.focusedIndex = 0;
+  renderMapLocations(records);
+  renderClustering();
+}
+
+function tripToMarkdownDraft(trip) {
+  const prompts = generateHeuristicQuestions(trip, state.osmCache);
+  const places = [...new Set((trip.segments || []).map((s) => s.place?.country || s.place?.shortLabel).filter(Boolean))];
+  const stopLines = (trip.segments || []).flatMap((seg) => [
+    `    - name: "${seg.place?.shortLabel || 'Stop'}"`,
+    `      start: '${seg.startDay}'`,
+    `      end: '${seg.endDay}'`,
+    `      days: ${seg.observedDays}`,
+  ]);
+
+  const lines = [
+    '---',
+    `title: "${trip.destinationLabel}"`,
+    `description: "Field notes from ${trip.startDay} to ${trip.endDay} (${trip.durationDays} days)."`,
+    `publish_date: '${trip.startDay}'`,
+    'published: false',
+    'draft: true',
+    'tags:',
+    '  - travel',
+    'places:',
+    ...(places.length ? places.map((p) => `  - "${p}"`) : [`  - "${trip.destinationLabel}"`]),
+    'trip:',
+    `  id: ${trip.startDay}_${trip.endDay}`,
+    `  start: '${trip.startDay}'`,
+    `  end: '${trip.endDay}'`,
+    `  duration_days: ${trip.durationDays}`,
+    `  photos: ${trip.awayPhotoCount}`,
+    '  stops:',
+    ...stopLines,
+    '---',
+    '',
+    '## Overview',
+    '',
+    `${trip.itinerary} · ${trip.durationDays} days · ${trip.awayPhotoCount} photos across ${trip.observedAwayDays} observed days.`,
+    '',
+    '## Reflection Prompts',
+    '',
+    ...prompts.map((q) => `- ${q}`),
+    '',
+    '## Stops',
+    '',
+    '| # | Place | Dates | Days | Role | Photos |',
+    '| --- | --- | --- | --- | --- | --- |',
+  ];
+  for (const seg of trip.segments) {
+    const dates = seg.startDay === seg.endDay ? seg.startDay : `${seg.startDay} .. ${seg.endDay}`;
+    lines.push(
+      `| ${seg.order} | ${seg.place.label} | ${dates} | ${seg.observedDays} | ${ROLE_LABELS[seg.role] || seg.role} | ${seg.photoCount} |`
+    );
+  }
+  return lines.join('\n');
+}
+
+function openLightbox(photoPath, caption) {
+  const handle = getPhotoSource(photoPath);
+  els.lightboxCaption.textContent = caption;
+  els.lightboxImg.removeAttribute('src');
+  els.photoLightbox.showModal();
+  requestPhotoThumb(photoPath, handle, (err, url) => {
+    if (!err && url) els.lightboxImg.src = url;
+  });
+}
+
+function samplePhotosEvenly(photos, count) {
+  if (photos.length <= count) return photos;
+  const out = [];
+  const step = (photos.length - 1) / (count - 1);
+  for (let i = 0; i < count; i += 1) {
+    out.push(photos[Math.round(i * step)]);
+  }
+  return out;
+}
+
+function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
+  const tile = document.createElement('button');
+  tile.type = 'button';
+  tile.className = 'mosaic-tile';
+  if (tileIndex === 0) tile.classList.add('hero');
+  else if (tileIndex % 7 === 0) tile.classList.add('wide');
+  else if (tileIndex % 11 === 0) tile.classList.add('tall');
+
+  tile.dataset.photoPath = photo.path;
+  const captionText = `${photo.timestamp || photo.day} · ${placeLabel}${photo.filename ? ` · ${photo.filename}` : ''}`;
+  tile.title = captionText;
+
+  const img = document.createElement('img');
+  img.alt = `${placeLabel} (${photo.day})`;
+  img.loading = 'lazy';
+  if (onImageLoaded) {
+    img.addEventListener('load', () => onImageLoaded(img), { once: true });
+  }
+  tile.appendChild(img);
+
+  const cap = document.createElement('span');
+  cap.className = 'mosaic-tile-caption';
+  cap.textContent = photo.day;
+  tile.appendChild(cap);
+
+  tile.addEventListener('click', () => openLightbox(photo.path, captionText));
+  state.mosaicObserver?.observe(tile);
+  return tile;
+}
+
+function updatePagerUI() {
+  const n = state.visibleTrips.length;
+  if (n === 0) {
+    els.tripPager.hidden = true;
+    return;
+  }
+  els.tripPager.hidden = false;
+  els.pagerLabel.textContent = `Trip ${state.focusedIndex + 1} / ${n}`;
+  els.prevTripBtn.disabled = state.navLocked || state.focusedIndex <= 0;
+  els.nextTripBtn.disabled = state.navLocked || state.focusedIndex >= n - 1;
+  els.openTripsBtn.disabled = state.navLocked;
+}
+
+function focusTripAt(index) {
+  if (state.navLocked || state.visibleTrips.length === 0) return;
+  const clamped = Math.max(0, Math.min(state.visibleTrips.length - 1, index));
+  state.focusedIndex = clamped;
+  renderFocusedTrip();
+  renderTripsIndex();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function renderFocusedTrip() {
+  if (state.activeReflectionCleanup) {
+    state.activeReflectionCleanup();
+    state.activeReflectionCleanup = null;
+  }
+  if (state.focusedOsmAbort) {
+    state.focusedOsmAbort.abort();
+    state.focusedOsmAbort = null;
+  }
+  if (state.mosaicObserver) {
+    state.mosaicObserver.disconnect();
+  }
+
+  const trips = state.visibleTrips;
+  updatePagerUI();
+
+  if (trips.length === 0) {
+    els.tripFocus.hidden = true;
+    els.emptyHero.hidden = false;
+    return;
+  }
+
+  els.emptyHero.hidden = true;
+  els.tripFocus.hidden = false;
+  els.tripFocus.replaceChildren();
+
+  const trip = trips[state.focusedIndex] || trips[0];
+  const tripKey = stableTripKey(trip);
+  setTheme(els.themeSelect.value, tripKey);
+
+  const header = document.createElement('header');
+  header.className = 'trip-focus-header';
+
+  const eyebrow = document.createElement('p');
+  eyebrow.className = 'trip-eyebrow';
+  const dateStr = trip.startDay === trip.endDay ? trip.startDay : `${trip.startDay} → ${trip.endDay}`;
+  eyebrow.textContent = `${dateStr} · ${trip.durationDays} day${trip.durationDays === 1 ? '' : 's'} · ${trip.awayPhotoCount.toLocaleString()} photo${trip.awayPhotoCount === 1 ? '' : 's'}`;
+
+  const title = document.createElement('h1');
+  title.className = 'trip-focus-title';
+  title.textContent = trip.destinationLabel;
+
+  const itinerary = document.createElement('p');
+  itinerary.className = 'trip-focus-itinerary';
+  itinerary.textContent = trip.itinerary || trip.destinationLabel;
+
+  const actions = document.createElement('div');
+  actions.className = 'trip-focus-actions';
+
+  const addRefBtn = document.createElement('button');
+  addRefBtn.type = 'button';
+  addRefBtn.className = 'text-link';
+  addRefBtn.textContent = '+ Add reflection';
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'text-link';
+  copyBtn.textContent = 'Copy Markdown';
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(tripToMarkdownDraft(trip));
+      copyBtn.textContent = 'Copied';
+      setTimeout(() => { copyBtn.textContent = 'Copy Markdown'; }, 1400);
+    } catch {}
+  });
+
+  const allTripsLink = document.createElement('button');
+  allTripsLink.type = 'button';
+  allTripsLink.className = 'text-link';
+  allTripsLink.textContent = `All trips (${trips.length})`;
+  allTripsLink.addEventListener('click', () => els.tripsDrawer.showModal());
+
+  actions.append(addRefBtn, copyBtn, allTripsLink);
+
+  const reflectionCtrl = createReflectionSection(trip, {
+    osmCache: state.osmCache,
+    onLockNav: (locked) => {
+      state.navLocked = locked;
+      updatePagerUI();
+    },
+    onCountChanged: async () => {
+      state.reflectionCounts = await loadReflectionCounts().catch(() => new Map());
+      renderTripsIndex();
+    },
+  });
+  state.activeReflectionCleanup = reflectionCtrl.destroy;
+  addRefBtn.addEventListener('click', () => reflectionCtrl.openComposer());
+
+  header.append(eyebrow, title, itinerary, actions, reflectionCtrl.element);
+  els.tripFocus.appendChild(header);
+
+  // Automatically enrich the focused trip with polite OpenStreetMap place/landmark context
+  autoEnrichFocusedTrip(trip, reflectionCtrl, { titleEl: title, itineraryEl: itinerary });
+
+  // Adaptive color sampling once thumbnails load for this trip
+  const loadedImgs = [];
+  let themeSampled = false;
+  const onTileImageLoaded = (img) => {
+    loadedImgs.push(img);
+    if (!themeSampled && loadedImgs.length >= 2) {
+      themeSampled = true;
+      updateAdaptiveThemeForTrip(tripKey, loadedImgs);
+    } else if (!themeSampled && loadedImgs.length === 1) {
+      setTimeout(() => {
+        if (!themeSampled && loadedImgs.length > 0) {
+          themeSampled = true;
+          updateAdaptiveThemeForTrip(tripKey, loadedImgs);
+        }
+      }, 600);
+    }
+  };
+
+  state.mosaicObserver = createMosaicObserver((p) => getPhotoSource(p));
+
+  const sectionsWrap = document.createElement('div');
+  sectionsWrap.className = 'focus-sections';
+
+  if (!hasLivePhotoAccess() && state.sourceLabel !== 'Sample Archive') {
+    const note = document.createElement('div');
+    note.className = 'mosaic-reconnect-note';
+    const text = document.createElement('span');
+    text.textContent = state.savedFolderHandle
+      ? `Reconnect "${state.savedFolderHandle.name}" to load full photo thumbnails.`
+      : 'Open your photo folder in Library to display photo thumbnails.';
+    note.appendChild(text);
+    if (state.savedFolderHandle) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'text-link';
+      btn.textContent = `Reconnect "${state.savedFolderHandle.name}"`;
+      btn.addEventListener('click', handleReconnectFolder);
+      note.appendChild(btn);
+    }
+    sectionsWrap.appendChild(note);
+  }
+
+  for (const seg of trip.segments) {
+    const sec = document.createElement('section');
+    sec.className = 'focus-segment';
+
+    const head = document.createElement('div');
+    head.className = 'focus-segment-head';
+
+    const segTitle = document.createElement('h2');
+    segTitle.className = 'focus-segment-title';
+    segTitle.textContent = seg.place.label;
+
+    const segMeta = document.createElement('span');
+    segMeta.className = 'focus-segment-meta';
+    const segDates = seg.startDay === seg.endDay ? seg.startDay : `${seg.startDay} → ${seg.endDay}`;
+    segMeta.textContent = `${segDates} · ${seg.observedDays}d · ${seg.photoCount} photo${seg.photoCount === 1 ? '' : 's'}`;
+
+    head.append(segTitle, segMeta);
+    sec.appendChild(head);
+
+    const availablePhotos =
+      state.fileLookup.size > 0
+        ? (seg.photos || []).filter((p) => p.path && state.fileLookup.has(p.path))
+        : (seg.photos || []).filter((p) => Boolean(p.path));
+
+    if (availablePhotos.length > 0) {
+      const grid = document.createElement('div');
+      grid.className = 'mosaic-grid';
+
+      const INITIAL_COUNT = 6;
+      const BATCH_SIZE = 12;
+      const shown = new Set();
+      const initial = samplePhotosEvenly(availablePhotos, INITIAL_COUNT);
+      initial.forEach((p, idx) => {
+        shown.add(p.path);
+        grid.appendChild(buildMosaicTile(p, idx, seg.place.shortLabel, onTileImageLoaded));
+      });
+      sec.appendChild(grid);
+
+      const remaining = availablePhotos.filter((p) => !shown.has(p.path));
+      if (remaining.length > 0) {
+        let cursor = 0;
+        const moreRow = document.createElement('div');
+        moreRow.className = 'mosaic-more-row';
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'text-link';
+        const updateLabel = () => {
+          const left = remaining.length - cursor;
+          if (left <= 0) {
+            moreRow.remove();
+            return;
+          }
+          moreBtn.textContent = `Show ${Math.min(BATCH_SIZE, left)} more (${left} remaining)`;
+        };
+        updateLabel();
+        moreBtn.addEventListener('click', () => {
+          const slice = remaining.slice(cursor, cursor + BATCH_SIZE);
+          const baseIdx = grid.children.length;
+          slice.forEach((p, i) => {
+            grid.appendChild(buildMosaicTile(p, baseIdx + i, seg.place.shortLabel, onTileImageLoaded));
+          });
+          cursor += slice.length;
+          updateLabel();
+        });
+        moreRow.appendChild(moreBtn);
+        sec.appendChild(moreRow);
+      }
+    }
+
+    sectionsWrap.appendChild(sec);
+  }
+
+  els.tripFocus.appendChild(sectionsWrap);
+}
+
+function renderTripsIndex() {
+  const trips = state.visibleTrips;
+  els.tripsListIndex.replaceChildren();
+  if (trips.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'sheet-sub';
+    empty.textContent = 'No trips match this filter.';
+    els.tripsListIndex.appendChild(empty);
+    return;
+  }
+
+  trips.forEach((trip, idx) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'trip-index-row' + (idx === state.focusedIndex ? ' active' : '');
+
+    const title = document.createElement('span');
+    title.className = 'trip-index-title';
+    title.textContent = trip.destinationLabel;
+
+    const refCount = state.reflectionCounts.get(stableTripKey(trip)) || 0;
+    const refNote = refCount > 0 ? ` · ${refCount} note${refCount === 1 ? '' : 's'}` : '';
+
+    const meta = document.createElement('span');
+    meta.className = 'trip-index-meta';
+    meta.textContent = `${trip.startDay} · ${trip.durationDays}d · ${trip.awayPhotoCount} photos${refNote}`;
+
+    row.append(title, meta);
+    row.addEventListener('click', () => {
+      els.tripsDrawer.close();
+      focusTripAt(idx);
+    });
+    els.tripsListIndex.appendChild(row);
+  });
+}
+
+function renderHome(homeBases, opts) {
+  if (homeBases.length === 0 && state.manualHome) {
+    const { lat, lon } = state.manualHome;
+    const place = lookupPlace(lat, lon, opts.gazetteer, opts.gazetteerRadiusKm, opts.osmCache);
+    const coords = formatCoords(lat, lon);
+    homeBases = [{
+      lat, lon, basis: 'manual',
+      label: place?.label ?? coords,
+      shortLabel: place?.shortLabel ?? coords,
+      startDay: '',
+      endDay: '',
+    }];
+  }
+
+  els.homeMap.toggleAttribute('data-empty', homeBases.length === 0 && state.mapCells.size === 0);
+  els.statHomeSub.hidden = homeBases.length === 0;
+  els.homeMapMarkers.replaceChildren();
+  if (homeBases.length === 0) {
+    els.statHome.textContent = 'No home set';
+    els.statHomeSub.textContent = '';
+    return;
+  }
+
+  const names = homeBases.map(({ shortLabel }) => shortLabel).join(' → ');
+  const basis = HOME_BASIS_LABELS[homeBases[0].basis] || homeBases[0].basis;
+  els.statHome.textContent = names;
+  els.statHomeSub.textContent =
+    homeBases.length > 1
+      ? homeBases
+          .map((hb) => `${hb.shortLabel} (${hb.startDay.slice(0, 7)}–${hb.endDay.slice(0, 7)})`)
+          .join(' · ')
+      : `${homeBases[0].label} · ${basis}`;
+
+  for (const { lat, lon, label } of homeBases) {
+    const marker = document.createElement('span');
+    marker.className = 'home-map-marker';
+    marker.title = label;
+    marker.style.left = `${((lon + 180) / 360) * 100}%`;
+    marker.style.top = `${((90 - lat) / 180) * 100}%`;
+    els.homeMapMarkers.append(marker);
+  }
+}
+
+function autoEnrichFocusedTrip(trip, reflectionCtrl, domRefs = {}) {
+  if (!navigator.onLine || state.osmResolving || !trip) return;
+  const targets = collectFocusedTripTargets(trip, state.osmCache, 3);
+  if (targets.length === 0) return;
+
+  const controller = new AbortController();
+  state.focusedOsmAbort = controller;
+
+  resolvePlacesWithOsm(targets, state.osmCache, {
+    signal: controller.signal,
+    onProgress: ({ entry }) => {
+      if (controller.signal.aborted || !entry) return;
+      let labelChanged = false;
+      for (const seg of trip.segments || []) {
+        if (typeof seg.centroidLat !== 'number' || typeof seg.centroidLon !== 'number') continue;
+        const place = lookupPlace(
+          seg.centroidLat,
+          seg.centroidLon,
+          state.gazetteer,
+          Number(els.gazRadius?.value || 55),
+          state.osmCache
+        );
+        if (place) {
+          if (!seg.place?.matched && place.matched) {
+            labelChanged = true;
+          }
+          seg.place = place;
+        }
+      }
+      if (labelChanged) {
+        const active = (trip.segments || []).filter((s) => s.role !== 'transit_or_brief');
+        const list = active.length > 0 ? active : trip.segments || [];
+        const primary = list.find((s) => s.role === 'primary_destination') || list[0];
+        if (primary?.place?.label) {
+          trip.destinationLabel = primary.place.label;
+          if (domRefs.titleEl) domRefs.titleEl.textContent = trip.destinationLabel;
+        }
+        trip.itinerary = list
+          .map((s) => `${s.place?.shortLabel || 'Stop'} (${s.observedDays || 1}d)`)
+          .join(' → ');
+        if (domRefs.itineraryEl) domRefs.itineraryEl.textContent = trip.itinerary;
+        renderTripsIndex();
+      }
+      reflectionCtrl.refreshGeoContext(trip, state.osmCache);
+    },
+  }).catch(() => {});
+}
+
+function updateOsmControls(trips, homeBases) {
+  const unmatched = collectUnmatchedTargets(trips, homeBases, state.osmCache);
+  if (state.osmResolving) {
+    els.resolveOsmBtn.hidden = false;
+    els.resolveOsmBtn.disabled = true;
+    return;
+  }
+  if (unmatched.length === 0) {
+    els.resolveOsmBtn.hidden = true;
+    els.osmStatus.textContent =
+      state.osmCache.size > 0
+        ? `All places resolved (${state.osmCache.size} cached via OpenStreetMap).`
+        : 'All places resolved offline via GeoNames.';
+    return;
+  }
+  els.resolveOsmBtn.hidden = false;
+  els.resolveOsmBtn.disabled = !navigator.onLine;
+  els.resolveOsmBtn.textContent = `Resolve ${unmatched.length} unnamed place${unmatched.length === 1 ? '' : 's'} (OpenStreetMap)`;
+  els.osmStatus.textContent = `${unmatched.length} remote stop${unmatched.length === 1 ? '' : 's'} outside offline gazetteer.`;
+}
+
+async function handleResolveOsm() {
+  if (state.osmResolving || !state.lastClusterResult) return;
+  const { trips, homeBases } = state.lastClusterResult;
+  const targets = collectUnmatchedTargets(trips, homeBases, state.osmCache);
+  if (targets.length === 0) return;
+
+  state.osmResolving = true;
+  els.resolveOsmBtn.disabled = true;
+  els.osmStatus.textContent = `Resolving trip titles (0/${targets.length})…`;
+
+  try {
+    const res = await resolvePlacesWithOsm(targets, state.osmCache, {
+      onProgress: ({ done, total, resolved, phase }) => {
+        const label = phase === 'trip_title' ? 'trip titles' : phase === 'sub_stop' ? 'sub-stops' : 'home bases';
+        els.osmStatus.textContent = `Resolving ${label} (${done}/${total} · ${resolved} cached)…`;
+        renderClustering();
+      },
+    });
+    els.osmStatus.textContent = res.rateLimited
+      ? `Rate-limited after ${res.resolved}/${res.total}; cached progress saved.`
+      : `Resolved ${res.resolved} place${res.resolved === 1 ? '' : 's'} (cached locally).`;
+  } finally {
+    state.osmResolving = false;
+    renderClustering();
+  }
+}
+
+function setTripFilter(filter) {
+  state.tripFilter = filter;
+  state.focusedIndex = 0;
+  for (const btn of [els.filterDistinct, els.filterLongStays, els.filterAll]) {
+    const active = btn.dataset.filter === filter;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  if (state.lastClusterResult) applyFilteredTrips(state.lastClusterResult);
+}
+
+function applyFilteredTrips(result) {
+  const { trips, homeBases, days } = result;
+  const distinctTrips = trips.filter((t) => t.category === 'distinct_trip');
+  const longStays = trips.filter((t) => t.category === 'long_stay');
+
+  els.filterDistinct.textContent = `Distinct trips (${distinctTrips.length})`;
+  els.filterLongStays.textContent = `Long stays (${longStays.length})`;
+  els.filterAll.textContent = `All (${trips.length})`;
+
+  const dateRange =
+    days.length > 0 ? `${days[0].day.slice(0, 7)} → ${days[days.length - 1].day.slice(0, 7)}` : '';
+  els.tripsSubtitle.textContent = `${state.sourceLabel}${dateRange ? ` · ${dateRange}` : ''} · ${distinctTrips.length} distinct trips`;
+
+  state.visibleTrips =
+    state.tripFilter === 'distinct_trip'
+      ? distinctTrips.length > 0
+        ? distinctTrips
+        : trips
+      : state.tripFilter === 'long_stay'
+      ? longStays
+      : trips;
+
+  if (state.focusedIndex >= state.visibleTrips.length) {
+    state.focusedIndex = 0;
+  }
+
+  updateOsmControls(trips, homeBases);
+  renderTripsIndex();
+  renderFocusedTrip();
+}
+
+function renderClustering() {
+  const opts = readClusteringOptions();
+  const result = clusterPhotos(state.records, opts);
+  state.lastClusterResult = result;
+
+  const { summary, trips, homeBases } = result;
+  const distinctCount = trips.filter((t) => t.category === 'distinct_trip').length;
+  els.libraryStats.textContent = `${state.sourceLabel} · ${summary.validPhotos.toLocaleString()} geotagged photos · ${summary.observedDays} days · ${distinctCount} distinct trips (${trips.length} total)`;
+
+  renderHome(homeBases, opts);
+  applyFilteredTrips(result);
+}
+
+function resetOptions() {
+  els.optAwayKm.value = String(DEFAULT_OPTIONS.awayRadiusKm);
+  els.optGapDays.value = String(DEFAULT_OPTIONS.maxGapDays);
+  els.optSegmentKm.value = String(DEFAULT_OPTIONS.segmentRadiusKm);
+  els.optWindowDays.value = String(DEFAULT_OPTIONS.windowDays);
+  els.optMinHome.value = String(DEFAULT_OPTIONS.minHomeDays);
+  els.optGazKm.value = String(DEFAULT_OPTIONS.gazetteerRadiusKm);
+  if (state.records.length > 0) renderClustering();
+}
+
+async function init() {
+  setBusy(true);
+
+  const initialTheme = getSavedTheme();
+  els.themeSelect.value = initialTheme;
+  setTheme(initialTheme);
+
+  els.themeSelect.addEventListener('change', () => {
+    const trip = state.visibleTrips[state.focusedIndex];
+    setTheme(els.themeSelect.value, trip ? stableTripKey(trip) : null);
+    if (els.themeSelect.value === 'adaptive' && trip) {
+      const imgs = [...els.tripFocus.querySelectorAll('.mosaic-tile-loaded img')];
+      updateAdaptiveThemeForTrip(stableTripKey(trip), imgs);
+    }
+  });
+
+  els.heroOpenBtn.addEventListener('click', handleOpenFolder);
+  els.pickDirBtn.addEventListener('click', handleOpenFolder);
+  els.heroReconnectBtn.addEventListener('click', handleReconnectFolder);
+  els.reconnectFolderBtn.addEventListener('click', handleReconnectFolder);
+  els.heroDemoBtn.addEventListener('click', handleRunDemo);
+  els.runDemoBtn.addEventListener('click', handleRunDemo);
+  els.fallbackInput.addEventListener('change', handleFallbackFiles);
+  els.forgetScanBtn.addEventListener('click', forgetSavedScan);
+
+  els.prevTripBtn.addEventListener('click', () => focusTripAt(state.focusedIndex - 1));
+  els.nextTripBtn.addEventListener('click', () => focusTripAt(state.focusedIndex + 1));
+  els.openTripsBtn.addEventListener('click', () => els.tripsDrawer.showModal());
+  els.closeTripsBtn.addEventListener('click', () => els.tripsDrawer.close());
+  els.openLibraryBtn.addEventListener('click', () => els.libraryDrawer.showModal());
+  els.closeLibraryBtn.addEventListener('click', () => els.libraryDrawer.close());
+  els.lightboxClose.addEventListener('click', () => els.photoLightbox.close());
+
+  for (const dlg of [els.tripsDrawer, els.libraryDrawer, els.photoLightbox]) {
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) dlg.close();
+    });
+  }
+
+  for (const btn of [els.filterDistinct, els.filterLongStays, els.filterAll]) {
+    btn.addEventListener('click', () => setTripFilter(btn.dataset.filter));
+  }
+
+  els.homeForm.addEventListener('submit', updateManualHome);
+  els.useLocationBtn.addEventListener('click', useCurrentLocation);
+  els.clearHomeBtn.addEventListener('click', () => {
+    els.homeForm.reset();
+    saveManualHome(null, 'Inferring home from your photos.');
+  });
+  els.resolveOsmBtn.addEventListener('click', handleResolveOsm);
+  els.resetOptsBtn.addEventListener('click', resetOptions);
+
+  for (const input of [
+    els.optAwayKm,
+    els.optGapDays,
+    els.optSegmentKm,
+    els.optWindowDays,
+    els.optMinHome,
+    els.optGazKm,
+  ]) {
+    input.addEventListener('change', () => {
+      if (state.records.length > 0) renderClustering();
+    });
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (state.navLocked) return;
+    if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    if (els.tripsDrawer.open || els.libraryDrawer.open || els.photoLightbox.open) return;
+    if (e.key === 'ArrowLeft') focusTripAt(state.focusedIndex - 1);
+    else if (e.key === 'ArrowRight') focusTripAt(state.focusedIndex + 1);
+  });
+
+  const savedHome = readSavedHome();
+  if (savedHome) {
+    els.homeLat.value = String(savedHome.lat);
+    els.homeLon.value = String(savedHome.lon);
+    setManualHome(savedHome, 'Using saved home base.');
+  }
+
+  registerServiceWorker();
+  probeLocalAiRuntime().then((status) => {
+    if (els.heroInitText && status?.label) {
+      els.heroInitText.textContent = status.label;
+    }
+    const dot = els.heroInitStatus?.querySelector('.init-dot');
+    if (dot && status?.ready) {
+      dot.classList.remove('is-loading');
+    }
+  }).catch(() => {});
+  try {
+    const [scan, progress, geocodeCache, savedHandle, refCounts] = await Promise.all([
+      readScan().catch(() => null),
+      readScanProgress().catch(() => null),
+      loadGeocodeCache().catch(() => new Map()),
+      readFolderHandle().catch(() => null),
+      loadReflectionCounts().catch(() => new Map()),
+      loadGazetteer(),
+    ]);
+    if (geocodeCache instanceof Map) state.osmCache = geocodeCache;
+    if (refCounts instanceof Map) state.reflectionCounts = refCounts;
+
+    const hasNewerProgress =
+      progress &&
+      progress.sourceLabel &&
+      progress.scanned > 0 &&
+      (!scan || (progress.updatedAt || 0) > (scan.savedAt || 0));
+
+    await updateReconnectButton(savedHandle, hasNewerProgress ? progress : null);
+
+    if (hasNewerProgress) {
+      const partial = await loadPartialScanFromCache(progress.sourceLabel).catch(() => null);
+      if (partial) showFolderScan(partial);
+      els.forgetScanBtn.hidden = false;
+      els.cacheStatus.textContent = `Partial scan saved (${progress.scanned.toLocaleString()} of ${(progress.total || progress.scanned).toLocaleString()} files).`;
+    } else if (scan) {
+      showFolderScan(scan);
+      els.forgetScanBtn.hidden = false;
+      els.cacheStatus.textContent = `Saved in this browser · ${new Date(scan.savedAt).toLocaleString()}`;
+    } else if (state.manualHome) {
+      renderHome([], readClusteringOptions());
+    }
+  } finally {
+    setBusy(false);
+  }
+}
+
+init();

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="japanese-glass">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f5f2ec" />
+  <title>Trip Timeline</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css?v=26" />
+</head>
+<body>
+  <header class="top-bar">
+    <div class="header-inner">
+      <div class="header-left">
+        <a class="brand" href="./" aria-label="Trip Timeline home">
+          <img src="./icon.svg" alt="" width="22" height="22" />
+          <span>Trip Timeline</span>
+        </a>
+
+        <nav id="trip-pager" class="trip-pager" aria-label="Trip navigation" hidden>
+          <button id="prev-trip-btn" type="button" class="pager-btn" aria-label="Newer trip" title="Newer trip (←)">‹</button>
+          <button id="open-trips-btn" type="button" class="pager-index" aria-haspopup="dialog">
+            <span id="pager-label">Trip 1 / 1</span>
+          </button>
+          <button id="next-trip-btn" type="button" class="pager-btn" aria-label="Older trip" title="Older trip (→)">›</button>
+        </nav>
+      </div>
+
+      <div class="header-right">
+        <span id="scan-activity" class="scan-pill" aria-live="polite" hidden></span>
+        <label class="sr-only" for="theme-select">Appearance theme</label>
+        <select id="theme-select" class="theme-select" aria-label="Appearance theme">
+          <option value="japanese-glass">Japanese Glass</option>
+          <option value="adaptive">Adaptive Color</option>
+          <option value="swiss-mono">Swiss Mono</option>
+          <option value="sumi-dark">Sumi Dark</option>
+        </select>
+        <button id="open-library-btn" type="button" class="nav-btn" aria-haspopup="dialog">Library</button>
+        <a class="nav-link" href="./about.html">About</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="app-main">
+    <div id="live-scan-strip" class="live-scan-strip" hidden>
+      <div id="scan-status" class="scan-status-line" role="status"></div>
+      <progress id="scan-progress" class="scan-progress" aria-label="Photo scan progress" hidden></progress>
+      <p id="scan-hint" class="scan-hint-line"></p>
+    </div>
+
+    <section id="empty-hero" class="empty-hero" aria-label="Get started">
+      <p class="eyebrow">Private Photo Archive · On-Device</p>
+      <h1 class="hero-headline">Your journeys, quiet and in focus.</h1>
+      <p class="hero-sub">
+        No account or cloud upload. Add a local photo folder below while on-device models and offline place data prepare in the background.
+      </p>
+      <div id="hero-init-status" class="hero-init-status" role="status" aria-live="polite">
+        <span class="init-dot is-loading" aria-hidden="true"></span>
+        <span id="hero-init-text">Preparing local LLMs and offline place data…</span>
+      </div>
+      <div class="hero-actions">
+        <button id="hero-open-btn" type="button" class="btn btn-primary">Add photo folder</button>
+        <button id="hero-reconnect-btn" type="button" class="btn" hidden>Reconnect folder</button>
+        <button id="hero-demo-btn" type="button" class="text-link">Explore sample trips</button>
+      </div>
+      <p id="hero-cache-note" class="hero-cache-note"></p>
+    </section>
+
+    <article id="trip-focus" class="trip-focus" hidden aria-live="polite"></article>
+  </main>
+
+  <!-- Hidden file input used automatically when showDirectoryPicker is unavailable -->
+  <input
+    id="folder-fallback-input"
+    type="file"
+    webkitdirectory
+    directory
+    multiple
+    hidden
+    aria-label="Choose photo folder"
+  />
+
+  <!-- Layer 1: All Trips frosted sheet -->
+  <dialog id="trips-drawer" class="sheet-dialog" aria-labelledby="trips-drawer-title">
+    <div class="sheet-inner">
+      <div class="sheet-header">
+        <div>
+          <h2 id="trips-drawer-title">All Trips</h2>
+          <p id="trips-subtitle" class="sheet-sub"></p>
+        </div>
+        <button id="close-trips-btn" type="button" class="text-link">Close</button>
+      </div>
+
+      <div id="trips-toolbar" class="sheet-toolbar">
+        <div class="filter-pills" role="tablist" aria-label="Trip visibility filter">
+          <button id="filter-distinct" type="button" class="filter-pill active" role="tab" aria-selected="true" data-filter="distinct_trip">
+            Distinct trips
+          </button>
+          <button id="filter-long-stays" type="button" class="filter-pill" role="tab" aria-selected="false" data-filter="long_stay">
+            Long stays
+          </button>
+          <button id="filter-all" type="button" class="filter-pill" role="tab" aria-selected="false" data-filter="all">
+            All
+          </button>
+        </div>
+      </div>
+
+      <div id="trips-list-index" class="trips-list-index"></div>
+    </div>
+  </dialog>
+
+  <!-- Layer 2: Library, Home Base, Map, OSM & Settings frosted sheet -->
+  <dialog id="library-drawer" class="sheet-dialog" aria-labelledby="library-drawer-title">
+    <div class="sheet-inner">
+      <div class="sheet-header">
+        <div>
+          <h2 id="library-drawer-title">Library &amp; Settings</h2>
+          <p id="cache-status" class="sheet-sub" role="status"></p>
+        </div>
+        <button id="close-library-btn" type="button" class="text-link">Close</button>
+      </div>
+
+      <section class="sheet-section">
+        <h3>Photo Folder</h3>
+        <div class="sheet-actions">
+          <button id="pick-dir-btn" type="button" class="btn btn-primary btn-small">Open photo folder</button>
+          <button id="reconnect-folder-btn" type="button" class="btn btn-small" hidden>Reconnect folder</button>
+          <button id="run-demo-btn" type="button" class="btn btn-small">Load sample trips</button>
+          <button id="forget-scan-btn" type="button" class="text-link danger-link" hidden>Forget saved scan</button>
+        </div>
+        <div id="library-stats" class="library-stats"></div>
+      </section>
+
+      <section class="sheet-section">
+        <h3>Home Base &amp; World Map</h3>
+        <div class="home-compact">
+          <div>
+            <div id="stat-home" class="home-place-compact">No home set</div>
+            <div id="stat-home-sub" class="sheet-sub" hidden></div>
+            <div id="home-status" class="sheet-sub" role="status">Inferred automatically from your photos, or set manually.</div>
+            <div class="sheet-actions" style="margin-top: 8px;">
+              <button id="use-location-btn" type="button" class="btn btn-small">Use current location</button>
+              <button id="clear-home-btn" type="button" class="text-link" hidden>Use inferred home</button>
+            </div>
+          </div>
+          <figure id="home-map" class="home-map" aria-label="World photo map" data-empty>
+            <img src="./data/world-land.png" width="960" height="480" alt="" />
+            <div id="home-map-locations" aria-hidden="true"></div>
+            <div id="home-map-markers" aria-hidden="true"></div>
+            <div class="home-map-skeleton" aria-hidden="true"></div>
+          </figure>
+        </div>
+        <details class="sheet-details">
+          <summary>Enter coordinates manually</summary>
+          <form id="home-form" class="settings-grid">
+            <div class="field">
+              <label for="home-lat">Latitude</label>
+              <input id="home-lat" type="number" min="-90" max="90" step="any" required />
+            </div>
+            <div class="field">
+              <label for="home-lon">Longitude</label>
+              <input id="home-lon" type="number" min="-180" max="180" step="any" required />
+            </div>
+            <div class="field field-align-end">
+              <button type="submit" class="btn btn-small">Apply</button>
+            </div>
+          </form>
+        </details>
+      </section>
+
+      <section class="sheet-section">
+        <h3>Place Names</h3>
+        <div class="sheet-actions">
+          <button id="resolve-osm-btn" type="button" class="btn btn-small" hidden>Resolve unnamed places (OSM)</button>
+          <span id="osm-status" class="sheet-sub" role="status"></span>
+        </div>
+      </section>
+
+      <section class="sheet-section">
+        <details class="sheet-details">
+          <summary>Clustering parameters</summary>
+          <div class="settings-grid">
+            <div class="field">
+              <label for="opt-away-km">Away radius (km)</label>
+              <input id="opt-away-km" type="number" min="5" max="1000" step="5" value="80" />
+            </div>
+            <div class="field">
+              <label for="opt-gap-days">Max gap (days)</label>
+              <input id="opt-gap-days" type="number" min="1" max="30" step="1" value="4" />
+            </div>
+            <div class="field">
+              <label for="opt-segment-km">Segment radius (km)</label>
+              <input id="opt-segment-km" type="number" min="5" max="500" step="5" value="30" />
+            </div>
+            <div class="field">
+              <label for="opt-window-days">Home window (±days)</label>
+              <input id="opt-window-days" type="number" min="7" max="365" step="5" value="90" />
+            </div>
+            <div class="field">
+              <label for="opt-min-home">Min home days</label>
+              <input id="opt-min-home" type="number" min="1" max="60" step="1" value="5" />
+            </div>
+            <div class="field">
+              <label for="opt-gaz-km">Place radius (km)</label>
+              <input id="opt-gaz-km" type="number" min="5" max="250" step="5" value="55" />
+            </div>
+          </div>
+          <div class="sheet-actions" style="margin-top: 10px;">
+            <button id="reset-opts-btn" type="button" class="text-link">Reset defaults</button>
+          </div>
+        </details>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- Photo Lightbox -->
+  <dialog id="photo-lightbox" class="photo-lightbox" aria-label="Photo preview">
+    <div class="lightbox-inner">
+      <button id="lightbox-close" type="button" class="text-link lightbox-close" aria-label="Close photo">Close</button>
+      <img id="lightbox-img" alt="" />
+      <div id="lightbox-caption" class="lightbox-caption"></div>
+    </div>
+  </dialog>
+
+  <footer>
+    <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
+  </footer>
+
+  <script type="module" src="./app.js?v=26"></script>
+</body>
+</html>

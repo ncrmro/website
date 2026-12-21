@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>About — Trip Timeline</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css?v=26" />
+</head>
+<body>
+  <header class="top-bar">
+    <div class="header-inner">
+      <div class="header-left">
+        <a class="brand" href="./">
+          <img src="./icon.svg" alt="" width="22" height="22" />
+          <span>Trip Timeline</span>
+        </a>
+      </div>
+      <div class="header-right">
+        <a class="nav-link" href="./">← Timeline</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="about-main">
+    <section class="panel about-section">
+      <h2>Goal</h2>
+      <p>
+        Turn a local photo archive into a chronological timeline of distinct trips, stops, and residences
+        directly in your browser — with no backend server, no account, and no photo uploads.
+      </p>
+    </section>
+
+    <section class="panel about-section">
+      <h2>Offline-First Privacy</h2>
+      <ul class="about-list">
+        <li>
+          <strong>Zero photo uploads:</strong> Image files are read locally from your selected folder in
+          browser memory. Only the minimum header bytes needed for timestamps and GPS coordinates are parsed.
+        </li>
+        <li>
+          <strong>Local browser storage:</strong> Scan checkpoints, geotagged metadata, folder handles, and
+          resolved place names stay in your browser’s local IndexedDB and can be cleared at any time with
+          <em>Forget saved scan</em>.
+        </li>
+        <li>
+          <strong>Offline place names by default:</strong> City and country names are resolved locally against
+          a bundled gazetteer. Optional OpenStreetMap Nominatim lookup only runs when you click it, sends only
+          ~2 km rounded centroids at ≤ 1 request/second for unnamed stops, and caches results locally.
+        </li>
+      </ul>
+    </section>
+
+    <section class="panel about-section">
+      <h2>Technology</h2>
+      <dl class="tech-grid">
+        <div>
+          <dt>File Access &amp; Parallel Scanning</dt>
+          <dd>
+            File System Access API (<code>showDirectoryPicker</code> with persisted directory handles for
+            1-click reconnect) plus <code>webkitdirectory</code> fallback. Uses a 16-way parallel BFS
+            directory walk and 16-way concurrent scan worker pool, prioritizing recent folders first.
+          </dd>
+        </div>
+        <div>
+          <dt>Zero-Dependency EXIF Parser</dt>
+          <dd>
+            Pure-JS <code>DataView</code> parser reading 64 KB fast slices for JPEG/TIFF/WebP, zero-extra-read
+            ISOBMFF box parsing for HEIC/HEIF/AVIF, and an 8-byte PNG chunk walker that skips image payloads.
+          </dd>
+        </div>
+        <div>
+          <dt>Offline Gazetteer (GeoNames)</dt>
+          <dd>
+            Bundled GeoNames <code>cities15000</code> dataset (CC-BY 4.0) covering 31,857 cities across 244
+            countries (~484 KB gzipped), indexed by latitude for O(log N) binary search with metro-population
+            weighting.
+          </dd>
+        </div>
+        <div>
+          <dt>Home &amp; Trip Clustering</dt>
+          <dd>
+            Rolling ±90-day home-base inference with multi-week span guards and move-boundary snapping to
+            distinguish current/previous residences, extended stays (&gt; 21 days), and distinct multi-day trips.
+          </dd>
+        </div>
+        <div>
+          <dt>Local Mosaic Thumbnails</dt>
+          <dd>
+            Lazy <code>IntersectionObserver</code> decoding downscaled to 480 px JPEG blobs via
+            <code>createImageBitmap</code> for native formats and bundled <code>libheif-js</code> WASM for HEIC.
+          </dd>
+        </div>
+        <div>
+          <dt>IndexedDB &amp; Service Worker</dt>
+          <dd>
+            IndexedDB v3 checkpoints per-file scan progress every 250 files for crash/reload resume alongside
+            a Service Worker caching the app shell and gazetteer for offline use.
+          </dd>
+        </div>
+      </dl>
+    </section>
+  </main>
+
+  <footer>
+    Heuristic estimate from photo EXIF locations. City data from GeoNames (CC-BY 4.0).
+  </footer>
+</body>
+</html>

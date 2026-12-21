@@ -1,0 +1,611 @@
+/**
+ * Offline-first trip reflection prompt generator.
+ *
+ * - Default path (`generateHeuristicQuestions`): 0-byte, instant, deterministic
+ *   prompts tailored to the trip's destination, stops, duration, photo density,
+ *   and date span.
+ * - Opt-in local AI path (`generateLocalAiQuestions`): ONLY runs when explicitly
+ *   requested by the user. Checks Chrome Built-in AI first (0 MB download),
+ *   otherwise lazily imports `@huggingface/transformers` v3 from jsDelivr and
+ *   runs Qwen3 locally via WebGPU or WASM, falling back cleanly to heuristic
+ *   prompts if offline or unsupported.
+ */
+
+import { geocodeCellKey } from './cluster.js';
+
+const TRANSFORMERS_CDN_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/+esm';
+const MODEL_SMALL = 'onnx-community/Qwen3-0.6B-ONNX';
+const MODEL_DESKTOP = 'onnx-community/Qwen3-1.7B-ONNX';
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const SHORT_MONTH_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+const pipelineCache = new Map();
+
+function placeName(seg) {
+  if (!seg || !seg.place) return '';
+  return seg.place.shortLabel || seg.place.label || '';
+}
+
+function formatMonthYear(isoDay) {
+  if (!isoDay || typeof isoDay !== 'string') return '';
+  const [y, m] = isoDay.split('-').map(Number);
+  if (!y || !m || m < 1 || m > 12) return isoDay;
+  return `${MONTH_NAMES[m - 1]} ${y}`;
+}
+
+function formatShortDate(isoDay) {
+  if (!isoDay || typeof isoDay !== 'string') return '';
+  const [, m, d] = isoDay.split('-').map(Number);
+  if (!m || !d || m < 1 || m > 12) return isoDay;
+  return `${SHORT_MONTH_NAMES[m - 1]} ${d}`;
+}
+
+function findBusiestDay(trip) {
+  const dayMap = new Map();
+  for (const seg of trip?.segments || []) {
+    const segPlace = placeName(seg);
+    for (const p of seg.photos || []) {
+      if (!p || !p.day) continue;
+      const rec = dayMap.get(p.day) || { day: p.day, count: 0, place: segPlace };
+      rec.count += 1;
+      if (!rec.place && segPlace) rec.place = segPlace;
+      dayMap.set(p.day, rec);
+    }
+  }
+  let best = null;
+  for (const rec of dayMap.values()) {
+    if (!best || rec.count > best.count) best = rec;
+  }
+  return best;
+}
+
+function resolveSegmentOsm(seg, osmCache) {
+  if (seg?.place?.osm && (seg.place.osm.landmark || seg.place.osm.neighborhood || seg.place.osm.name)) {
+    return seg.place.osm;
+  }
+  if (
+    osmCache &&
+    typeof osmCache.get === 'function' &&
+    typeof seg?.centroidLat === 'number' &&
+    typeof seg?.centroidLon === 'number'
+  ) {
+    return osmCache.get(geocodeCellKey(seg.centroidLat, seg.centroidLon)) || null;
+  }
+  return null;
+}
+
+/**
+ * Extract structured local geo + OpenStreetMap context for a trip.
+ */
+export function extractTripGeoContext(trip, osmCache = null) {
+  const segments = Array.isArray(trip?.segments) ? trip.segments : [];
+  const landmarks = [];
+  const neighborhoods = [];
+  const seenLandmarks = new Set();
+  const seenNeighborhoods = new Set();
+  let hasOsm = false;
+
+  for (const seg of segments) {
+    const osm = resolveSegmentOsm(seg, osmCache);
+    if (!osm) continue;
+    hasOsm = true;
+    const city = placeName(seg) || osm.name || '';
+    if (osm.landmark && !seenLandmarks.has(osm.landmark)) {
+      seenLandmarks.add(osm.landmark);
+      landmarks.push({
+        name: osm.landmark,
+        placeKind: osm.placeKind || 'landmark',
+        city,
+      });
+    }
+    if (osm.neighborhood && !seenNeighborhoods.has(osm.neighborhood)) {
+      seenNeighborhoods.add(osm.neighborhood);
+      neighborhoods.push({
+        name: osm.neighborhood,
+        city,
+      });
+    }
+  }
+
+  return {
+    hasOsm,
+    landmarks,
+    neighborhoods,
+    maxDistanceKm: Number(trip?.maxDistanceFromHomeKm || trip?.medianDistanceFromHomeKm || 0) || 0,
+  };
+}
+
+function buildOsmSpecificQuestion(geo, destination) {
+  const topLandmark = geo.landmarks[0];
+  if (topLandmark) {
+    const where =
+      topLandmark.city && topLandmark.city !== topLandmark.name
+        ? ` near ${topLandmark.city}`
+        : '';
+    switch (topLandmark.placeKind) {
+      case 'national_park':
+      case 'park':
+        return `Spending time around ${topLandmark.name}${where} — what trail, view, or quiet stretch made you stop and take it in?`;
+      case 'coastal':
+        return `Down by the water around ${topLandmark.name}${where} — what moment or sound from that stretch still lingers?`;
+      case 'mountain':
+        return `Out around ${topLandmark.name}${where} — what view or shift in the weather stood out most?`;
+      case 'historic':
+        return `Visiting ${topLandmark.name}${where} — what detail or story from that place surprised you most?`;
+      default:
+        return `Stopping by ${topLandmark.name}${where} — what small detail caught your eye that photos couldn't quite hold?`;
+    }
+  }
+
+  const topHood = geo.neighborhoods[0];
+  if (topHood) {
+    const cityPart = topHood.city && topHood.city !== topHood.name ? ` in ${topHood.city}` : '';
+    return `Wandering through ${topHood.name}${cityPart} — what street corner, meal, or local rhythm stands out in memory?`;
+  }
+
+  if (geo.maxDistanceKm >= 800) {
+    const dist = Math.round(geo.maxDistanceKm).toLocaleString();
+    return `More than ${dist} km from home in ${destination} — what felt most different from your everyday rhythm?`;
+  }
+
+  return null;
+}
+
+/**
+ * Generate 3-4 instant, zero-download heuristic reflection questions tailored to
+ * a specific trip's local geo data (stops, duration, distance, photo density,
+ * date span) and any enriched OpenStreetMap landmarks or neighborhoods.
+ */
+export function generateHeuristicQuestions(trip, osmCache = null) {
+  if (!trip) {
+    return [
+      'What moment from this trip still feels clearest in your memory?',
+      'What small detail or conversation did not make it into any photo?',
+      'If you returned tomorrow, where would you go first?',
+    ];
+  }
+
+  const segments = Array.isArray(trip.segments) ? trip.segments : [];
+  const nonTransit = segments.filter((s) => s.role !== 'transit_or_brief');
+  const activeStops = nonTransit.length > 0 ? nonTransit : segments;
+
+  const destination = trip.destinationLabel || placeName(activeStops[0]) || 'this trip';
+  const durationDays = Number(trip.durationDays) || 1;
+  const photoCount = Number(trip.awayPhotoCount) || 0;
+  const monthYear = formatMonthYear(trip.startDay);
+  const geo = extractTripGeoContext(trip, osmCache);
+
+  // Longest / primary stop
+  const primaryStop =
+    activeStops.find((s) => s.role === 'primary_destination') ||
+    [...activeStops].sort(
+      (a, b) => (b.observedDays || 0) - (a.observedDays || 0) || (b.photoCount || 0) - (a.photoCount || 0)
+    )[0] ||
+    null;
+  const primaryPlace = placeName(primaryStop) || destination;
+
+  // Distinct named stops in chronological order
+  const distinctStops = [];
+  const seenPlaces = new Set();
+  for (const seg of activeStops) {
+    const name = placeName(seg);
+    if (!name || seenPlaces.has(name)) continue;
+    seenPlaces.add(name);
+    distinctStops.push({ name, seg });
+  }
+
+  const questions = [];
+
+  // 1. Longest / primary stop anchor
+  if (primaryStop && (primaryStop.observedDays || 0) >= 3) {
+    questions.push(
+      `You spent ${primaryStop.observedDays} days in ${primaryPlace} — what small daily routine or corner of the place still lingers with you?`
+    );
+  } else if (monthYear) {
+    questions.push(
+      `Thinking back to ${primaryPlace} in ${monthYear}, what moment feels most vivid when you close your eyes?`
+    );
+  } else {
+    questions.push(
+      `Thinking back to ${primaryPlace}, what moment feels most vivid when you close your eyes?`
+    );
+  }
+
+  // 2. Multi-stop transition OR single-stop rhythm
+  if (distinctStops.length >= 2) {
+    const first = distinctStops[0].name;
+    const second = distinctStops[1].name;
+    questions.push(
+      `Moving from ${first} to ${second}, how did the pace or atmosphere of the trip shift?`
+    );
+  } else if (durationDays >= 5) {
+    questions.push(
+      `Over ${durationDays} days in ${primaryPlace}, when did you feel yourself truly settle into the rhythm of the place?`
+    );
+  } else {
+    questions.push(
+      `For a ${durationDays}-day trip to ${primaryPlace}, what surprised you most about how it unfolded?`
+    );
+  }
+
+  // 3. Photo-dense day OR busiest stop
+  const busiestDay = findBusiestDay(trip);
+  if (busiestDay && busiestDay.count >= 3) {
+    const dateLabel = formatShortDate(busiestDay.day);
+    const where = busiestDay.place ? ` in ${busiestDay.place}` : '';
+    questions.push(
+      `You took ${busiestDay.count} photos on ${dateLabel}${where} — what was happening right before or after you put the camera down?`
+    );
+  } else {
+    const busiestStop = [...activeStops].sort((a, b) => (b.photoCount || 0) - (a.photoCount || 0))[0];
+    if (busiestStop && (busiestStop.photoCount || 0) >= 5 && placeName(busiestStop)) {
+      questions.push(
+        `Your camera was busiest in ${placeName(busiestStop)} (${busiestStop.photoCount} photos) — what were you trying to hold onto there?`
+      );
+    } else if (photoCount > 0) {
+      questions.push(
+        `Looking past your ${photoCount.toLocaleString()} photos from ${destination}, what conversation or detail never made it into a frame?`
+      );
+    } else {
+      questions.push(
+        `What conversation or quiet moment from ${destination} never made it into a photo?`
+      );
+    }
+  }
+
+  // 4. OSM landmark / neighborhood / distance takeaway (falls back to multi-stop or sensory detail)
+  const osmQuestion = buildOsmSpecificQuestion(geo, destination);
+  if (osmQuestion) {
+    questions.push(osmQuestion);
+  } else if (distinctStops.length >= 3) {
+    const stopList = distinctStops.slice(0, 3).map((s) => s.name).join(', ');
+    questions.push(
+      `Across ${distinctStops.length} stops (${stopList}), which place would you return to first — and why?`
+    );
+  } else {
+    questions.push(
+      `What is one sensory detail from ${destination} — a meal, a sound, or the weather — you don't want to forget?`
+    );
+  }
+
+  return questions;
+}
+
+/**
+ * Build a concise (~140-token) trip summary suitable for a small on-device LLM.
+ */
+export function buildTripSummary(trip, osmCache = null) {
+  if (!trip) return 'Trip with no details.';
+  const segments = Array.isArray(trip.segments) ? trip.segments : [];
+  const active = segments.filter((s) => s.role !== 'transit_or_brief');
+  const stops = (active.length > 0 ? active : segments).slice(0, 6);
+  const geo = extractTripGeoContext(trip, osmCache);
+
+  const dateSpan =
+    trip.startDay && trip.endDay && trip.startDay !== trip.endDay
+      ? `${trip.startDay} to ${trip.endDay}`
+      : trip.startDay || 'unknown dates';
+
+  const lines = [
+    `Destination: ${trip.destinationLabel || 'Unknown'}`,
+    `Dates: ${dateSpan} (${trip.durationDays || 1} days, ${trip.awayPhotoCount || 0} photos)`,
+  ];
+
+  if (stops.length > 0) {
+    const stopParts = stops.map((s) => {
+      const name = placeName(s) || 'Stop';
+      return `${name} (${s.observedDays || 1}d, ${s.photoCount || 0} photos)`;
+    });
+    lines.push(`Stops: ${stopParts.join(' -> ')}`);
+  }
+
+  if (geo.landmarks.length > 0) {
+    lines.push(`Landmarks/Parks (OSM): ${geo.landmarks.slice(0, 3).map((l) => l.name).join(', ')}`);
+  }
+  if (geo.neighborhoods.length > 0) {
+    lines.push(`Neighborhoods (OSM): ${geo.neighborhoods.slice(0, 3).map((n) => n.name).join(', ')}`);
+  }
+  if (geo.maxDistanceKm >= 100) {
+    lines.push(`Distance from home: ~${Math.round(geo.maxDistanceKm)} km`);
+  }
+
+  const busiest = findBusiestDay(trip);
+  if (busiest && busiest.count >= 3) {
+    lines.push(
+      `Busiest photo day: ${busiest.day}${busiest.place ? ` in ${busiest.place}` : ''} (${busiest.count} photos)`
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Non-blocking probe of the browser's on-device LLM readiness for the calm init screen.
+ * Never triggers a heavy network download on its own unless Chrome Built-in AI is built-in.
+ */
+export async function probeLocalAiRuntime(env = globalThis.navigator) {
+  const spec = selectLocalModel(env);
+  try {
+    const LM = globalThis.LanguageModel;
+    if (LM && typeof LM.availability === 'function') {
+      const avail = await LM.availability();
+      if (avail === 'available' || avail === 'readily') {
+        return {
+          ready: true,
+          kind: 'chrome-ai',
+          label: 'Local LLM ready · Chrome Built-in AI (on-device)',
+        };
+      }
+      if (avail === 'downloadable' || avail === 'downloading' || avail === 'after-download') {
+        return {
+          ready: false,
+          kind: 'chrome-ai',
+          label: 'Preparing Chrome Built-in AI on-device…',
+        };
+      }
+    }
+  } catch {
+    // Fall through to ONNX spec
+  }
+
+  return {
+    ready: true,
+    kind: 'transformers-js',
+    label: `Local LLM ready on demand · ${spec.shortName} (${spec.device.toUpperCase()}) + offline geo`,
+    spec,
+  };
+}
+
+/**
+ * Auto-select the local ONNX model and execution device for the current hardware.
+ */
+export function selectLocalModel(env = globalThis.navigator) {
+  const ua = String(env?.userAgent || '');
+  const deviceMemory = Number(env?.deviceMemory || 0);
+  const maxTouchPoints = Number(env?.maxTouchPoints || 0);
+  const isMobileOrIos =
+    /iPhone|iPad|iPod|Android|Mobile/i.test(ua) ||
+    (maxTouchPoints > 1 && /Mac/i.test(ua));
+  const isSmallMemory = deviceMemory > 0 && deviceMemory <= 4;
+
+  const useSmall = isMobileOrIos || isSmallMemory;
+  const modelId = useSmall ? MODEL_SMALL : MODEL_DESKTOP;
+  const shortName = useSmall ? 'Qwen3-0.6B' : 'Qwen3-1.7B';
+  const approxSizeLabel = useSmall ? '~400 MB' : '~1.1 GB';
+  const device = env?.gpu ? 'webgpu' : 'wasm';
+
+  return {
+    modelId,
+    shortName,
+    approxSizeLabel,
+    dtype: 'q4f16',
+    device,
+  };
+}
+
+/**
+ * Parse 3-5 clean, concise reflection questions from raw LLM output.
+ */
+export function parseQuestionLines(rawText) {
+  if (!rawText || typeof rawText !== 'string') return [];
+
+  // Strip Qwen3 <think>...</think> reasoning blocks (closed or unclosed)
+  const cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*$/gi, '')
+    .trim();
+
+  const lines = cleaned.split(/\r?\n/);
+  const seen = new Set();
+  const questions = [];
+
+  for (const rawLine of lines) {
+    let line = rawLine
+      .trim()
+      .replace(/^(?:[-*•·]+|\d+[.)]|Q\d+[:.)]?)\s*/i, '')
+      .replace(/^["'“”]+|["'“”]+$/g, '')
+      .trim();
+
+    if (line.length < 18 || line.length > 220) continue;
+    // Skip preamble lines like "Here are 4 reflection questions:"
+    if (/^(here are|sure|certainly|below are|reflection questions)/i.test(line) && !line.endsWith('?')) {
+      continue;
+    }
+    if (!line.endsWith('?')) continue;
+
+    const key = line.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    questions.push(line);
+    if (questions.length >= 5) break;
+  }
+
+  return questions;
+}
+
+const SYSTEM_PROMPT =
+  'You write brief, personal, non-generic travel journal reflection questions. ' +
+  'Given a trip summary, reply with exactly 4 distinct, thoughtful questions (one per line, no numbering, no intro, no outro). ' +
+  'Reference specific places, transitions, durations, or photo-dense days from the trip.';
+
+async function tryChromeBuiltInAi(summary, onProgress) {
+  // 1. Modern Chrome Prompt API (`self.LanguageModel`)
+  const LM = globalThis.LanguageModel;
+  if (LM && typeof LM.availability === 'function' && typeof LM.create === 'function') {
+    const avail = await LM.availability();
+    if (avail && avail !== 'unavailable' && avail !== 'no') {
+      onProgress?.({
+        stage: 'chrome-ai',
+        progress: null,
+        message: 'Generating with Chrome Built-in AI…',
+      });
+      const session = await LM.create({
+        initialPrompts: [{ role: 'system', content: SYSTEM_PROMPT }],
+        monitor(m) {
+          m?.addEventListener?.('downloadprogress', (e) => {
+            const pct = typeof e.loaded === 'number' ? Math.round(e.loaded * 100) : null;
+            onProgress?.({
+              stage: 'download',
+              progress: pct,
+              message: pct != null ? `Preparing Chrome Built-in AI (${pct}%)…` : 'Preparing Chrome Built-in AI…',
+            });
+          });
+        },
+      });
+      try {
+        const out = await session.prompt(summary);
+        const questions = parseQuestionLines(out);
+        if (questions.length >= 2) {
+          return { questions, source: 'chrome-ai', model: 'Chrome Built-in AI' };
+        }
+      } finally {
+        session.destroy?.();
+      }
+    }
+  }
+
+  // 2. Legacy Chrome Prompt API (`window.ai?.languageModel`)
+  const legacy = globalThis.ai?.languageModel;
+  if (legacy && typeof legacy.capabilities === 'function' && typeof legacy.create === 'function') {
+    const caps = await legacy.capabilities();
+    if (caps && caps.available && caps.available !== 'no') {
+      onProgress?.({
+        stage: 'chrome-ai',
+        progress: null,
+        message: 'Generating with Chrome Built-in AI…',
+      });
+      const session = await legacy.create({ systemPrompt: SYSTEM_PROMPT });
+      try {
+        const out = await session.prompt(summary);
+        const questions = parseQuestionLines(out);
+        if (questions.length >= 2) {
+          return { questions, source: 'chrome-ai', model: 'Chrome Built-in AI' };
+        }
+      } finally {
+        session.destroy?.();
+      }
+    }
+  }
+
+  return null;
+}
+
+async function getTransformersPipeline(spec, onProgress) {
+  const cacheKey = `${spec.modelId}:${spec.device}:${spec.dtype}`;
+  if (pipelineCache.has(cacheKey)) {
+    return pipelineCache.get(cacheKey);
+  }
+
+  onProgress?.({
+    stage: 'import',
+    progress: 0,
+    message: `Loading local AI runtime (${spec.shortName}, ${spec.approxSizeLabel})…`,
+  });
+
+  const transformers = await import(/* @vite-ignore */ TRANSFORMERS_CDN_URL);
+  const { pipeline } = transformers;
+
+  const loadPromise = pipeline('text-generation', spec.modelId, {
+    dtype: spec.dtype,
+    device: spec.device,
+    progress_callback: (info) => {
+      if (!info) return;
+      if (info.status === 'progress' && typeof info.progress === 'number') {
+        const pct = Math.max(0, Math.min(100, Math.round(info.progress)));
+        onProgress?.({
+          stage: 'download',
+          progress: pct,
+          message: `Downloading ${spec.shortName} (${pct}%)…`,
+        });
+      } else if (info.status === 'initiate' || info.status === 'loading') {
+        onProgress?.({
+          stage: 'load',
+          progress: null,
+          message: `Initializing ${spec.shortName} (${spec.device})…`,
+        });
+      }
+    },
+  }).catch((err) => {
+    pipelineCache.delete(cacheKey);
+    throw err;
+  });
+
+  pipelineCache.set(cacheKey, loadPromise);
+  return loadPromise;
+}
+
+/**
+ * Opt-in local AI reflection question generator.
+ *
+ * Always falls back cleanly to `generateHeuristicQuestions(trip)` on offline,
+ * unsupported devices, or generation errors.
+ */
+export async function generateLocalAiQuestions(trip, { onProgress, osmCache = null } = {}) {
+  const summary = buildTripSummary(trip, osmCache);
+
+  // 1. Prefer zero-download Chrome Built-in AI when available
+  try {
+    const chromeResult = await tryChromeBuiltInAi(summary, onProgress);
+    if (chromeResult) {
+      return chromeResult;
+    }
+  } catch {
+    // Fall through to Transformers.js local model
+  }
+
+  // 2. Lazy-load Transformers.js + Qwen3 ONNX
+  const spec = selectLocalModel();
+  try {
+    const generator = await getTransformersPipeline(spec, onProgress);
+
+    onProgress?.({
+      stage: 'generate',
+      progress: null,
+      message: `Writing prompts with ${spec.shortName}…`,
+    });
+
+    const messages = [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: `${summary}\n\n/no_think` },
+    ];
+
+    const output = await generator(messages, {
+      max_new_tokens: 220,
+      temperature: 0.7,
+      do_sample: true,
+      return_full_text: false,
+    });
+
+    const first = Array.isArray(output) ? output[0] : output;
+    const generated = first?.generated_text;
+    const text = Array.isArray(generated)
+      ? generated[generated.length - 1]?.content || ''
+      : String(generated || '');
+
+    const questions = parseQuestionLines(text);
+    if (questions.length >= 2) {
+      return {
+        questions,
+        source: 'transformers-js',
+        model: `${spec.shortName} (${spec.device})`,
+      };
+    }
+
+    throw new Error('Could not parse questions from local model output');
+  } catch (err) {
+    return {
+      questions: generateHeuristicQuestions(trip, osmCache),
+      source: 'heuristic-fallback',
+      model: null,
+      error: err?.message || 'Local AI unavailable',
+    };
+  }
+}

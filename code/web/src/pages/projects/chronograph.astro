@@ -1,0 +1,54 @@
+---
+import ProjectLayout from '../../layouts/ProjectLayout.astro';
+---
+<ProjectLayout
+	title="Chronograph (Working Codename)"
+	description="Offline-first personal photo corpus, trip timelines, and privacy-preserving story studio for Web, macOS, and iOS"
+	url="/projects/chronograph/demo/"
+>
+	<p class="py-1 text-sm text-gray-500 dark:text-gray-400">
+		<em>Early product preview — "Chronograph" is a working codename while we test the Web PWA and iOS TestFlight builds with founding design partners.</em>
+	</p>
+
+	<div class="my-4 flex flex-wrap gap-3">
+		<a
+			href="/projects/chronograph/demo/"
+			class="inline-flex items-center rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
+		>
+			Open Offline Web Demo
+		</a>
+		<a
+			href="/research/offline-semantic-photo-indexes"
+			class="inline-flex items-center rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-500 dark:border-gray-600 dark:text-gray-100 dark:hover:border-gray-400"
+		>
+			Read Research Paper (RQ-0130 / RQ-0132)
+		</a>
+	</div>
+
+	<h2 class="pt-4 pb-2 text-lg font-semibold text-gray-900 dark:text-white">
+		What it does
+	</h2>
+	<p class="py-1">
+		Chronograph turns any local photo folder (or lazy-mounted home NAS folder) into a calm,
+		chronological set of trip and outing stories—with <strong>no account, no login, and zero cloud photo uploads</strong>.
+		Everything runs locally on your device.
+	</p>
+	<ul class="list-inside list-disc space-y-1 py-2">
+		<li><strong>Offline-First Web Demo (<a href="/projects/chronograph/demo/" class="underline">/projects/chronograph/demo/</a>):</strong> Point your browser at any local folder to cluster trips from EXIF GPS + timestamps, name places offline via GeoNames + cached OpenStreetMap, and record local voice or video reflections.</li>
+		<li><strong>Native macOS &amp; iOS App (TestFlight v0.1.0):</strong> Hardware-accelerated HEIC mosaics, on-device Apple Vision screenshot filtering and scene/face tagging, Apple Intelligence / heuristic reflection prompts, and one-click portable MDX draft export.</li>
+		<li><strong>Tiered Offline Semantic Search:</strong> Combines Apple Vision (0 MB Layer-1 screenshot gate) with optional self-hosted Immich CLIP embeddings or desktop-GPU local VLMs (<code>qwen3-4b</code> + <code>qwen3-vl-8b</code>) to identify plant species, wildlife, dishes, and concrete scenes without touching third-party clouds.</li>
+	</ul>
+
+	<h2 class="pt-4 pb-2 text-lg font-semibold text-gray-900 dark:text-white">
+		Publishing Bridge &amp; Founding Use Cases
+	</h2>
+	<p class="py-1">
+		Raw photo folders stay private on your disk; only curated routes, reflection notes, and selected
+		stories are exported to portable Markdown/MDX:
+	</p>
+	<ul class="list-inside list-disc space-y-1 py-2">
+		<li><strong>Personal Travel Field Notes:</strong> Powers travel stories on this site (<a href="/trips" class="underline">/trips</a>).</li>
+		<li><strong><a href="https://eonmun.com/" target="_blank" rel="noopener" class="underline">EONMUN</a>:</strong> Artist gallery posts, exhibition documentation, and out-of-city art event stories.</li>
+		<li><strong><a href="https://lovelandyoga.com/" target="_blank" rel="noopener" class="underline">Loveland Yoga</a>:</strong> Studio outings, workshops, and community trip stories with Annavy &amp; Bobby Phelan in Houston.</li>
+	</ul>
+</ProjectLayout>
