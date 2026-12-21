@@ -46,7 +46,16 @@ jobs:
       - name: Resolve Git LFS media via Batch API
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 .agents-tools/scripts/fetch-lfs.py --download content/posts code/web/public
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            if python3 .agents-tools/scripts/fetch-lfs.py --download content/posts code/web/public; then
+              exit 0
+            fi
+            echo "LFS fetch attempt $attempt failed; retrying remaining pointers in 5s..."
+            sleep 5
+          done
+          exit 1
 
       - name: Mint Forgejo OIDC token for cloudflare-api-proxy
         id: cf-oidc
