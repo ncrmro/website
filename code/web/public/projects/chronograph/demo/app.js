@@ -7,7 +7,7 @@ import {
   formatCleanTripTitle,
   generateHeuristicQuestions,
   generateTripSynthesis,
-} from './prompt-suggester.js?v=51';
+} from './prompt-suggester.js?v=56';
 import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
 import { createReflectionSection, stableTripKey } from './reflections.js?v=51';
 import {
@@ -26,8 +26,8 @@ import {
   saveFolderHandle,
   saveScan,
   saveScanProgressBatch,
-} from './scan-cache.js?v=55';
-import { createAtifRecorder, formatDurationCompact } from './atif-recorder.js?v=55';
+} from './scan-cache.js?v=56';
+import { createAtifRecorder, formatDurationCompact } from './atif-recorder.js?v=56';
 import {
   getSavedTheme,
   setTheme,
@@ -725,7 +725,8 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
-let atifRecorder = createAtifRecorder({ appVersion: 'v55' });
+let atifRecorder = createAtifRecorder({ appVersion: 'v56', runKind: 'warm-restore' });
+let lastSavedColdAtif = null;
 let lastSavedAtif = null;
 let atifSaveTimer = null;
 
@@ -739,19 +740,40 @@ function scheduleAtifPersist() {
       trips: state.visibleTrips.length,
     });
     lastSavedAtif = traj;
-    saveAtifTrace(traj).catch(() => {});
+    saveAtifTrace(traj, 'latest').catch(() => {});
+    if (atifRecorder.runKind === 'cold-scan') {
+      lastSavedColdAtif = traj;
+      saveAtifTrace(traj, 'cold').catch(() => {});
+    }
     if (els.exportAtifBtn) els.exportAtifBtn.hidden = false;
-  }, 600);
+  }, 400);
 }
 
 function downloadAtifTrace() {
-  const traj =
-    atifRecorder.buildTrajectory({
-      source_label: state.sourceLabel || null,
-      geotagged: state.records.length,
-      trips: state.visibleTrips.length,
-    });
-  const payload = traj.steps.length > 0 ? traj : lastSavedAtif || traj;
+  const current = atifRecorder.buildTrajectory({
+    source_label: state.sourceLabel || null,
+    geotagged: state.records.length,
+    trips: state.visibleTrips.length,
+  });
+  // Prefer the active cold-scan trace; on a warm restore with no new scan, preserve the saved cold trace if available
+  // while attaching the current warm-restore summary in extra.
+  let payload = current;
+  if (atifRecorder.runKind !== 'cold-scan' && lastSavedColdAtif) {
+    payload = {
+      ...lastSavedColdAtif,
+      extra: {
+        ...(lastSavedColdAtif.extra || {}),
+        latest_warm_restore: {
+          session_id: current.session_id,
+          total_steps: current.final_metrics?.total_steps || 0,
+          total_duration_ms: current.final_metrics?.extra?.total_duration_ms || 0,
+          stage_durations_ms: current.final_metrics?.extra?.stage_durations_ms || {},
+        },
+      },
+    };
+  } else if (current.steps.length === 0 && lastSavedAtif) {
+    payload = lastSavedAtif;
+  }
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -810,7 +832,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
-    atifRecorder = createAtifRecorder({ appVersion: 'v55', sourceLabel: detail || state.sourceLabel || '' });
+    atifRecorder = createAtifRecorder({ appVersion: 'v56', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
   }
   const stateChanged = task.state !== nextState;
   if (stateChanged) {
@@ -2655,19 +2677,19 @@ async function init() {
   window.addEventListener('resize', () => updateMapFraming());
   let autoResumeHandle = null;
   try {
-    const [scan, progress, geocodeCache, savedHandle, refCounts, savedAtif] = await Promise.all([
+    const [scan, progress, geocodeCache, savedHandle, refCounts, savedAtif, savedColdAtif] = await Promise.all([
       readScan().catch(() => null),
       readScanProgress().catch(() => null),
       loadGeocodeCache().catch(() => new Map()),
       readFolderHandle().catch(() => null),
       loadReflectionCounts().catch(() => new Map()),
-      readAtifTrace().catch(() => null),
+      readAtifTrace('latest').catch(() => null),
+      readAtifTrace('cold').catch(() => null),
       loadGazetteer(),
     ]);
-    if (savedAtif) {
-      lastSavedAtif = savedAtif;
-      if (els.exportAtifBtn) els.exportAtifBtn.hidden = false;
-    }
+    if (savedAtif) lastSavedAtif = savedAtif;
+    if (savedColdAtif) lastSavedColdAtif = savedColdAtif;
+    if ((savedAtif || savedColdAtif) && els.exportAtifBtn) els.exportAtifBtn.hidden = false;
     if (geocodeCache instanceof Map) state.osmCache = geocodeCache;
     if (refCounts instanceof Map) state.reflectionCounts = refCounts;
 

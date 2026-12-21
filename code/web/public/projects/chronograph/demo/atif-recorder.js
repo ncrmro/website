@@ -5,13 +5,14 @@ export const ATIF_SCHEMA_VERSION = 'ATIF-v1.8';
  * Tracks per-stage durations, throughput, and which local LLM runtime/model ran.
  */
 export function createAtifRecorder({
-  appVersion = 'v55',
+  appVersion = 'v56',
   sourceLabel = '',
+  runKind = 'warm-restore',
   env = globalThis.navigator,
 } = {}) {
   const startedAtMs = Date.now();
   const startedPerf = typeof performance !== 'undefined' ? performance.now() : startedAtMs;
-  const sessionId = `chronograph-${new Date(startedAtMs).toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`;
+  const sessionId = `chronograph-${runKind}-${new Date(startedAtMs).toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`;
 
   const stageStarts = new Map();
   const stageDurationsMs = {};
@@ -37,7 +38,7 @@ export function createAtifRecorder({
 
     if (state === 'active' && !stageStarts.has(stage)) {
       stageStarts.set(stage, nowPerf);
-    } else if ((state === 'done' || state === 'error') && stageStarts.has(stage)) {
+    } else if (['done', 'failed', 'error', 'skipped'].includes(state) && stageStarts.has(stage)) {
       durationMs = Math.max(0, Math.round(nowPerf - stageStarts.get(stage)));
       stageDurationsMs[stage] = (stageDurationsMs[stage] || 0) + durationMs;
       stageStarts.delete(stage);
@@ -80,6 +81,7 @@ export function createAtifRecorder({
         version: appVersion,
         model_name: models[models.length - 1] || 'none',
         extra: {
+          run_kind: runKind,
           source_label: sourceLabel || null,
           models_used: models,
           hardware_concurrency: Number(env?.hardwareConcurrency) || null,
@@ -91,6 +93,7 @@ export function createAtifRecorder({
       final_metrics: {
         total_steps: steps.length,
         extra: {
+          run_kind: runKind,
           total_duration_ms: totalDurationMs,
           stage_durations_ms: { ...stageDurationsMs },
           models_used: models,
@@ -102,6 +105,7 @@ export function createAtifRecorder({
 
   return {
     sessionId,
+    runKind,
     startedAtMs,
     nowElapsedMs,
     recordStep,

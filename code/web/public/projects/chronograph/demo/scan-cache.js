@@ -9,6 +9,7 @@ const LAST_SCAN = 'last';
 const IN_PROGRESS_SCAN = 'in_progress';
 const FOLDER_HANDLE = 'folder_handle';
 const LAST_ATIF_TRACE = 'last_atif_trace';
+const LAST_COLD_ATIF_TRACE = 'last_cold_atif_trace';
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -161,12 +162,14 @@ export function readFolderHandle() {
   return withDb(STORE, 'readonly', (tx) => tx.objectStore(STORE).get(FOLDER_HANDLE));
 }
 
-export function saveAtifTrace(trajectory) {
-  return withDb(STORE, 'readwrite', (tx) => tx.objectStore(STORE).put(trajectory, LAST_ATIF_TRACE));
+export function saveAtifTrace(trajectory, kind = 'latest') {
+  const key = kind === 'cold' ? LAST_COLD_ATIF_TRACE : LAST_ATIF_TRACE;
+  return withDb(STORE, 'readwrite', (tx) => tx.objectStore(STORE).put(trajectory, key));
 }
 
-export function readAtifTrace() {
-  return withDb(STORE, 'readonly', (tx) => tx.objectStore(STORE).get(LAST_ATIF_TRACE));
+export function readAtifTrace(kind = 'latest') {
+  const key = kind === 'cold' ? LAST_COLD_ATIF_TRACE : LAST_ATIF_TRACE;
+  return withDb(STORE, 'readonly', (tx) => tx.objectStore(STORE).get(key));
 }
 
 export async function loadPartialScanFromCache(sourceLabel) {
@@ -280,10 +283,12 @@ export function loadGeocodeCache() {
 export function saveGeocodeEntry(entry) {
   return withDb(GEOCODE_STORE, 'readwrite', (tx) => {
     tx.objectStore(GEOCODE_STORE).put({
+      ...entry,
       key: entry.key,
       name: entry.name ?? null,
       region: entry.region ?? null,
       country: entry.country ?? null,
+      enriched: Boolean(entry.enriched),
       savedAt: Date.now(),
     });
   });
