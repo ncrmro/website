@@ -24,6 +24,7 @@ import {
   setTheme,
   updateAdaptiveThemeForTrip,
 } from './theme-engine.js';
+import { parseUrlState, serializeUrlState } from './url-state.js?v=49';
 
 const HOME_STORAGE_KEY = 'browser-trip-clustering.home';
 const HW_CORES = Math.max(4, Number(navigator.hardwareConcurrency) || 8);
@@ -156,7 +157,165 @@ const state = {
   focusedOsmAbort: null,
   navLocked: false,
   reflectionCounts: new Map(),
+  pendingUrlState: null,
+  restoringFromUrl: false,
 };
+
+function syncUrlState({ push = false } = {}) {
+  if (state.restoringFromUrl) return;
+  const trip = state.visibleTrips[state.focusedIndex] || null;
+  const tripKey = trip ? stableTripKey(trip) : null;
+  const mf = state.activeMosaicFilter;
+  const stop = mf && (mf.kind === 'stop' || mf.kind === 'day') ? mf.segIdx : null;
+  const day = mf && mf.kind === 'day' ? mf.day : null;
+  const drawer = els.libraryDrawer?.open ? 'settings' : els.tripsDrawer?.open ? 'trips' : null;
+
+  const qs = serializeUrlState({
+    trip: tripKey,
+    view: state.sidebarMode === 'trip-detail' ? 'detail' : 'trips',
+    stop,
+    day,
+    filter: state.tripFilter,
+    drawer,
+  });
+  const nextUrl = `${window.location.pathname}${qs}${window.location.hash}`;
+  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (nextUrl !== currentUrl) {
+    try {
+      if (push) history.pushState(null, '', nextUrl);
+      else history.replaceState(null, '', nextUrl);
+    } catch {}
+  }
+  document.title = trip ? `${formatCleanTripTitle(trip)} — Trip Timeline` : 'Trip Timeline';
+}
+
+function applySubSelection(trip, { stop = null, day = null } = {}) {
+  if (!trip) return false;
+  const segments = trip.segments || [];
+  const multiStop = segments.length > 1;
+  let segIdx = Number.isInteger(stop) && stop >= 0 && stop < segments.length ? stop : null;
+
+  if (day) {
+    // Find matching segment if stop wasn't specified or doesn't contain this day.
+    const findBucketInSeg = (idx) => {
+      const seg = segments[idx];
+      if (!seg) return null;
+      const photos = (seg.photos || []).filter(
+        (p) => (p.day || (p.timestamp ? String(p.timestamp).slice(0, 10) : seg.startDay)) === day,
+      );
+      if (photos.length === 0) return null;
+      let latSum = 0;
+      let lonSum = 0;
+      let geoCount = 0;
+      for (const p of photos) {
+        if (isValidCoord(p.lat, p.lon)) {
+          latSum += p.lat;
+          lonSum += p.lon;
+          geoCount += 1;
+        }
+      }
+      return {
+        seg,
+        segIdx: idx,
+        photos,
+        lat: geoCount > 0 ? latSum / geoCount : seg.centroidLat,
+        lon: geoCount > 0 ? lonSum / geoCount : seg.centroidLon,
+      };
+    };
+
+    let found = segIdx !== null ? findBucketInSeg(segIdx) : null;
+    if (!found) {
+      for (let i = 0; i < segments.length; i++) {
+        found = findBucketInSeg(i);
+        if (found) break;
+      }
+    }
+    if (found) {
+      const stopName = found.seg.place?.shortLabel || found.seg.place?.label || `Stop ${found.segIdx + 1}`;
+      const dayFriendly = formatDayLabel(day);
+      const dayKey = `day:${found.segIdx}:${day}`;
+      state.sidebarActiveSubKey = dayKey;
+      const filter = { kind: 'day', segIdx: found.segIdx, day, dayLabel: dayFriendly };
+      state.activeMosaicFilter = filter;
+      applyMapDotFilter(found.photos, { lat: found.lat, lon: found.lon });
+      state.rerenderMosaic?.(filter);
+      state.activeReflectionCtrl?.setGrain({
+        grain: 'day',
+        key: dayKey,
+        label: `${dayFriendly} · ${stopName}`,
+        breadcrumb: multiStop
+          ? [formatCleanTripTitle(trip), stopName, dayFriendly]
+          : [formatCleanTripTitle(trip), dayFriendly],
+        segment: found.seg,
+        day,
+        dayLabel: dayFriendly,
+        stopLabel: stopName,
+        photoCount: found.photos.length,
+      });
+      renderSidebarTripDetail(trip);
+      return true;
+    }
+  }
+
+  if (segIdx !== null) {
+    const seg = segments[segIdx];
+    const stopName = seg.place?.shortLabel || seg.place?.label || `Stop ${segIdx + 1}`;
+    const segKey = `seg:${segIdx}`;
+    state.sidebarActiveSubKey = segKey;
+    const filter = { kind: 'stop', segIdx };
+    state.activeMosaicFilter = filter;
+    applyMapDotFilter(seg.photos || [], { lat: seg.centroidLat, lon: seg.centroidLon });
+    state.rerenderMosaic?.(filter);
+    state.activeReflectionCtrl?.setGrain({
+      grain: 'stop',
+      key: segKey,
+      label: stopName,
+      breadcrumb: [formatCleanTripTitle(trip), stopName],
+      segment: seg,
+      day: null,
+      dayLabel: null,
+      stopLabel: stopName,
+      photoCount: seg.photoCount || 0,
+    });
+    renderSidebarTripDetail(trip);
+    return true;
+  }
+
+  return false;
+}
+
+function applyUrlStateFromLocation() {
+  const parsed = parseUrlState(window.location.search);
+  state.restoringFromUrl = true;
+  try {
+    if (parsed.drawer === 'settings') {
+      if (els.tripsDrawer?.open) els.tripsDrawer.close();
+      if (!els.libraryDrawer?.open) els.libraryDrawer?.showModal();
+    } else if (parsed.drawer === 'trips') {
+      if (els.libraryDrawer?.open) els.libraryDrawer.close();
+      if (!els.tripsDrawer?.open) els.tripsDrawer?.showModal();
+    } else {
+      if (els.libraryDrawer?.open) els.libraryDrawer.close();
+      if (els.tripsDrawer?.open) els.tripsDrawer.close();
+    }
+
+    if (!state.lastClusterResult) {
+      state.pendingUrlState = parsed;
+      return;
+    }
+
+    state.tripFilter = parsed.filter;
+    for (const btn of [els.filterDistinct, els.filterLongStays, els.filterAll]) {
+      const active = btn.dataset.filter === parsed.filter;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    }
+    state.pendingUrlState = parsed;
+    applyFilteredTrips(state.lastClusterResult);
+  } finally {
+    state.restoringFromUrl = false;
+  }
+}
 
 function computeTripBounds(trip) {
   if (!trip) return null;
@@ -571,6 +730,9 @@ function formatDayLabel(dayStr) {
 function exitTripDrilldown() {
   state.sidebarMode = 'trips';
   state.sidebarActiveSubKey = null;
+  state.activeMosaicFilter = null;
+  applyMapDotFilter(null);
+  state.rerenderMosaic?.(null);
   const activeTrip = state.visibleTrips[state.focusedIndex] || null;
   if (activeTrip) updateMapFraming(activeTrip);
   renderSidebarTimeline(state.visibleTrips, {
@@ -578,6 +740,7 @@ function exitTripDrilldown() {
     activeIndex: state.focusedIndex,
     animateIn: true,
   });
+  syncUrlState({ push: true });
 }
 
 function drillIntoTrip(idx, clickedEl) {
@@ -658,6 +821,7 @@ function renderSidebarTripDetail(trip) {
       photoCount: trip.awayPhotoCount ?? trip.photoCount ?? 0,
     });
     renderSidebarTripDetail(trip);
+    syncUrlState({ push: true });
   });
   frag.appendChild(tripBtn);
 
@@ -683,23 +847,8 @@ function renderSidebarTripDetail(trip) {
       segBtn.append(t, m);
 
       segBtn.addEventListener('click', () => {
-        state.sidebarActiveSubKey = segKey;
-        const filter = { kind: 'stop', segIdx };
-        state.activeMosaicFilter = filter;
-        applyMapDotFilter(seg.photos || [], { lat: seg.centroidLat, lon: seg.centroidLon });
-        state.rerenderMosaic?.(filter);
-        state.activeReflectionCtrl?.setGrain({
-          grain: 'stop',
-          key: segKey,
-          label: stopName,
-          breadcrumb: [formatCleanTripTitle(trip), stopName],
-          segment: seg,
-          day: null,
-          dayLabel: null,
-          stopLabel: stopName,
-          photoCount: seg.photoCount || 0,
-        });
-        renderSidebarTripDetail(trip);
+        applySubSelection(trip, { stop: segIdx });
+        syncUrlState({ push: true });
       });
       frag.appendChild(segBtn);
     }
@@ -743,27 +892,8 @@ function renderSidebarTripDetail(trip) {
       dayBtn.append(t, m);
 
       dayBtn.addEventListener('click', () => {
-        state.sidebarActiveSubKey = dayKey;
-        const dayLat = bucket.geoCount > 0 ? bucket.latSum / bucket.geoCount : seg.centroidLat;
-        const dayLon = bucket.geoCount > 0 ? bucket.lonSum / bucket.geoCount : seg.centroidLon;
-        const filter = { kind: 'day', segIdx, day: bucket.day, dayLabel: dayFriendly };
-        state.activeMosaicFilter = filter;
-        applyMapDotFilter(bucket.photos, { lat: dayLat, lon: dayLon });
-        state.rerenderMosaic?.(filter);
-        state.activeReflectionCtrl?.setGrain({
-          grain: 'day',
-          key: dayKey,
-          label: `${dayFriendly} · ${stopName}`,
-          breadcrumb: multiStop
-            ? [formatCleanTripTitle(trip), stopName, dayFriendly]
-            : [formatCleanTripTitle(trip), dayFriendly],
-          segment: seg,
-          day: bucket.day,
-          dayLabel: dayFriendly,
-          stopLabel: stopName,
-          photoCount: bucket.count,
-        });
-        renderSidebarTripDetail(trip);
+        applySubSelection(trip, { stop: segIdx, day: bucket.day });
+        syncUrlState({ push: true });
       });
       frag.appendChild(dayBtn);
     }
@@ -1697,12 +1827,15 @@ function updatePagerUI() {
   // Top-nav pager was removed; arrow-key navigation remains active in keydown handler.
 }
 
-function focusTripAt(index) {
+function focusTripAt(index, { push = true } = {}) {
   if (state.navLocked || state.visibleTrips.length === 0) return;
   const clamped = Math.max(0, Math.min(state.visibleTrips.length - 1, index));
   state.focusedIndex = clamped;
+  state.sidebarActiveSubKey = null;
+  state.activeMosaicFilter = null;
   renderFocusedTrip();
   renderTripsIndex();
+  syncUrlState({ push });
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -1780,7 +1913,10 @@ function renderFocusedTrip() {
   allTripsLink.type = 'button';
   allTripsLink.className = 'text-link';
   allTripsLink.textContent = `All trips (${trips.length})`;
-  allTripsLink.addEventListener('click', () => els.tripsDrawer.showModal());
+  allTripsLink.addEventListener('click', () => {
+    els.tripsDrawer.showModal();
+    syncUrlState({ push: false });
+  });
 
   actions.append(addRefBtn, copyBtn, allTripsLink);
 
@@ -2185,12 +2321,16 @@ async function handleResolveOsm() {
 function setTripFilter(filter) {
   state.tripFilter = filter;
   state.focusedIndex = 0;
+  state.sidebarMode = 'trips';
+  state.sidebarActiveSubKey = null;
+  state.activeMosaicFilter = null;
   for (const btn of [els.filterDistinct, els.filterLongStays, els.filterAll]) {
     const active = btn.dataset.filter === filter;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
   }
   if (state.lastClusterResult) applyFilteredTrips(state.lastClusterResult);
+  syncUrlState({ push: true });
 }
 
 function applyFilteredTrips(result) {
@@ -2215,6 +2355,19 @@ function applyFilteredTrips(result) {
       ? longStays
       : trips;
 
+  const pending = state.pendingUrlState;
+  state.pendingUrlState = null;
+
+  if (pending) {
+    if (pending.trip) {
+      const idx = state.visibleTrips.findIndex((t) => stableTripKey(t) === pending.trip);
+      if (idx >= 0) state.focusedIndex = idx;
+    }
+    state.sidebarMode = pending.view === 'detail' ? 'trip-detail' : 'trips';
+    state.sidebarActiveSubKey = null;
+    state.activeMosaicFilter = null;
+  }
+
   if (state.focusedIndex >= state.visibleTrips.length) {
     state.focusedIndex = 0;
   }
@@ -2222,6 +2375,12 @@ function applyFilteredTrips(result) {
   updateOsmControls(trips, homeBases);
   renderTripsIndex();
   renderFocusedTrip();
+
+  const activeTrip = state.visibleTrips[state.focusedIndex] || null;
+  if (pending && activeTrip && (pending.stop !== null || pending.day)) {
+    applySubSelection(activeTrip, { stop: pending.stop, day: pending.day });
+  }
+  syncUrlState({ push: false });
 }
 
 function renderClustering() {
@@ -2250,6 +2409,15 @@ function resetOptions() {
 async function init() {
   setBusy(true);
 
+  const initialUrlState = parseUrlState(window.location.search);
+  state.pendingUrlState = initialUrlState;
+  state.tripFilter = initialUrlState.filter;
+  for (const btn of [els.filterDistinct, els.filterLongStays, els.filterAll]) {
+    const active = btn.dataset.filter === initialUrlState.filter;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+
   const initialTheme = getSavedTheme();
   els.themeSelect.value = initialTheme;
   setTheme(initialTheme);
@@ -2267,19 +2435,37 @@ async function init() {
   els.pickDirBtn?.addEventListener('click', handleOpenFolder);
   els.heroReconnectBtn?.addEventListener('click', handleReconnectFolder);
   els.reconnectFolderBtn?.addEventListener('click', handleReconnectFolder);
-  els.navHomeBase?.addEventListener('click', () => els.libraryDrawer.showModal());
+  els.navHomeBase?.addEventListener('click', () => {
+    els.libraryDrawer.showModal();
+    syncUrlState({ push: false });
+  });
   els.fallbackInput.addEventListener('change', handleFallbackFiles);
   els.forgetScanBtn.addEventListener('click', forgetSavedScan);
 
   els.closeTripsBtn.addEventListener('click', () => els.tripsDrawer.close());
-  els.openLibraryBtn.addEventListener('click', () => els.libraryDrawer.showModal());
+  els.openLibraryBtn.addEventListener('click', () => {
+    els.libraryDrawer.showModal();
+    syncUrlState({ push: false });
+  });
   els.closeLibraryBtn.addEventListener('click', () => els.libraryDrawer.close());
   els.lightboxClose.addEventListener('click', () => els.photoLightbox.close());
+
+  for (const dlg of [els.tripsDrawer, els.libraryDrawer]) {
+    dlg.addEventListener('close', () => syncUrlState({ push: false }));
+  }
 
   for (const dlg of [els.tripsDrawer, els.libraryDrawer, els.photoLightbox]) {
     dlg.addEventListener('click', (e) => {
       if (e.target === dlg) dlg.close();
     });
+  }
+
+  window.addEventListener('popstate', applyUrlStateFromLocation);
+
+  if (initialUrlState.drawer === 'settings') {
+    els.libraryDrawer.showModal();
+  } else if (initialUrlState.drawer === 'trips') {
+    els.tripsDrawer.showModal();
   }
 
   for (const btn of [els.filterDistinct, els.filterLongStays, els.filterAll]) {
