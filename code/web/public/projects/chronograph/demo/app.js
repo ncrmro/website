@@ -50,6 +50,7 @@ import { createComputeGraph } from './compute-graph.js?v=63';
 import { evaluatePublishGate } from './semantic-index.js?v=63';
 import { createManifestWatcher } from './manifest-watcher.js?v=64';
 import { extractTopoPolygons, renderVectorMapCanvas } from './vector-map.js?v=69';
+import { createMapLibreController } from './maplibre-map.js?v=80';
 import {
   aggregateColorProfile,
   getSavedTheme,
@@ -149,6 +150,9 @@ const els = {
   openLibraryBtn: document.getElementById('open-library-btn'),
   scanMap: document.getElementById('scan-map'),
   scanMapVector: document.getElementById('scan-map-vector'),
+  scanMapGl: document.getElementById('scan-map-gl'),
+  mapModeControls: document.getElementById('map-mode-controls'),
+  map3dBtn: document.getElementById('map-3d-btn'),
   scanMapViewport: document.getElementById('scan-map-viewport'),
   tripHeroCaption: document.getElementById('trip-hero-caption'),
   scanMapLocations: document.getElementById('scan-map-locations'),
@@ -255,6 +259,9 @@ const state = {
   onboardingDismissed: false,
   onboardingLlmStarted: false,
   onboardingLlmState: null,
+  mapLibreCtrl: null,
+  mapMode: 'topo',
+  map3d: false,
 };
 
 function readLocalFirstMode() {
@@ -285,6 +292,7 @@ function setLocalFirstMode(mode) {
         ? 'Photos stay on this device. Optional OSM + local AI model.'
         : 'Photos never leave this device.';
   }
+  updateMapFraming();
 }
 
 function syncConnectivityUI() {
@@ -667,6 +675,57 @@ function updateMapFraming(focusedTrip = undefined) {
     });
     if (rendered) els.scanMap.classList.add('has-vector');
   }
+
+  syncMapLibre(activeTrip, focusBounds);
+}
+
+function getCurrentHomePoint() {
+  const homeBases = state.lastClusterResult?.homeBases || [];
+  if (homeBases.length > 0) {
+    return [...homeBases].sort((a, b) => (b.endDay || '').localeCompare(a.endDay || ''))[0];
+  }
+  return state.manualHome || null;
+}
+
+function syncMapLibre(activeTrip, focusBounds) {
+  if (!els.scanMap || !els.scanMapGl) return;
+  const allowed = navigator.onLine && state.localFirstMode !== 'strict';
+  if (!allowed) {
+    els.scanMap.classList.remove('has-maplibre');
+    if (els.mapModeControls) els.mapModeControls.hidden = true;
+    return;
+  }
+
+  if (!state.mapLibreCtrl) {
+    state.mapLibreCtrl = createMapLibreController(els.scanMapGl, {
+      onReady: () => {
+        if (navigator.onLine && state.localFirstMode !== 'strict') {
+          els.scanMap.classList.add('has-maplibre');
+          els.scanMap.dataset.mapMode = state.mapMode;
+          if (els.mapModeControls) els.mapModeControls.hidden = false;
+        }
+      },
+      onUnavailable: () => {
+        els.scanMap.classList.remove('has-maplibre');
+        if (els.mapModeControls) els.mapModeControls.hidden = true;
+      },
+    });
+    state.mapLibreCtrl.setMode(state.mapMode);
+    state.mapLibreCtrl.setTerrain3d(state.map3d);
+    void state.mapLibreCtrl.mount();
+  } else if (state.mapLibreCtrl.isActive()) {
+    els.scanMap.classList.add('has-maplibre');
+    els.scanMap.dataset.mapMode = state.mapMode;
+    if (els.mapModeControls) els.mapModeControls.hidden = false;
+    state.mapLibreCtrl.resize();
+  }
+
+  state.mapLibreCtrl.update({
+    trip: activeTrip,
+    activeFilter: state.activeMosaicFilter,
+    home: getCurrentHomePoint(),
+    bounds: focusBounds || (state.mapBounds.count > 0 ? state.mapBounds : null),
+  });
 }
 
 function resetMapLocations() {
@@ -3360,8 +3419,42 @@ async function init() {
     });
   }
   syncConnectivityUI();
-  window.addEventListener('online', syncConnectivityUI);
-  window.addEventListener('offline', syncConnectivityUI);
+  window.addEventListener('online', () => {
+    syncConnectivityUI();
+    updateMapFraming();
+  });
+  window.addEventListener('offline', () => {
+    syncConnectivityUI();
+    updateMapFraming();
+  });
+
+  // MapLibre Topo / Satellite / 3D controls
+  try {
+    const savedMode = localStorage.getItem('chronograph.mapMode');
+    if (savedMode === 'topo' || savedMode === 'satellite') state.mapMode = savedMode;
+    state.map3d = localStorage.getItem('chronograph.map3d') === '1';
+  } catch {}
+  for (const btn of document.querySelectorAll('.map-mode-btn[data-map-mode]')) {
+    btn.classList.toggle('active', btn.dataset.mapMode === state.mapMode);
+    btn.addEventListener('click', () => {
+      state.mapMode = btn.dataset.mapMode;
+      try { localStorage.setItem('chronograph.mapMode', state.mapMode); } catch {}
+      for (const b of document.querySelectorAll('.map-mode-btn[data-map-mode]')) {
+        b.classList.toggle('active', b.dataset.mapMode === state.mapMode);
+      }
+      if (els.scanMap) els.scanMap.dataset.mapMode = state.mapMode;
+      state.mapLibreCtrl?.setMode(state.mapMode);
+    });
+  }
+  if (els.map3dBtn) {
+    els.map3dBtn.setAttribute('aria-pressed', String(state.map3d));
+    els.map3dBtn.addEventListener('click', () => {
+      state.map3d = !state.map3d;
+      try { localStorage.setItem('chronograph.map3d', state.map3d ? '1' : '0'); } catch {}
+      els.map3dBtn.setAttribute('aria-pressed', String(state.map3d));
+      state.mapLibreCtrl?.setTerrain3d(state.map3d);
+    });
+  }
 
   const initialTheme = getSavedTheme();
   els.themeSelect.value = initialTheme;
