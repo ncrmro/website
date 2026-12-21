@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "algorithm": {
+    "opaque_id": "hmac-sha256(secret, 'opaque:' + slug + ':' + immich_asset_id)[:32]",
+    "asset_id_seal": "hmac-sha256-ctr-keystream + hmac-sha256 tag (v1)",
+    "manifest_signature": "hmac-sha256 over canonical JSON (sort_keys, compact)"
+  },
+  "mediaProxyOrigin": "https://media.ncrmro.com",
+  "trips": {
+    "test-trip": {
+      "assets": {
+        "976e6bdab37b00007d504f8680266762": {
+          "immich_asset_id": "v1:0Yxxr5sVTEXoWUh2uB0yVA.CFaJf5ULEMzL6R_D0-qzc5pzAEU1kL9Uhk1-yt6Qph7qmXkq.e8KQtuRCdW1Y5Ck_xmJWyrNkbteJ6PLE5vpXt0VA100",
+          "visibility": "published",
+          "scrub_level": 2,
+          "sha256": "616f5c98e3f47cb5ec3e55fd7429c03a7cdd40594d736c14580e3cc26c5939f7",
+          "presets": [
+            "thumb",
+            "card",
+            "hero"
+          ],
+          "origin": "https://media.ncrmro.com/media/test-trip/976e6bdab37b00007d504f8680266762/[preset].webp"
+        }
+      }
+    }
+  },
+  "signature": {
+    "keyId": "media-manifest-v1",
+    "value": "5f35b2fe104180170c4931628fdf9d8c12f18157518a1c99f04cbda5a2bc741a"
+  }
+}

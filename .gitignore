@@ -34,3 +34,5 @@ yarn-error.log*
 .claude/worktrees/
 .deepwork/
 TASK.md
+__pycache__/
+*.pyc
