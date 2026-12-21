@@ -669,9 +669,96 @@ export function buildOfflineNarrativeDraft(trip, { osmCache = null, savedNotes =
   return parts.join('\n\n');
 }
 
+const AI_SLOP_RE = /\b(sun-kissed|hues of|quiet charm|scent of salt|tapestry|symphony of|nestled in|vibrant wildflowers|nature's resilience|fleeting beauty)\b/i;
+const STATS_SPEAK_RE = /\b\d+\s*(photos?|images?|pictures?|km|kilometers?|miles?)\b|photo output|concentrated photo|travel distance/i;
+
+/**
+ * Derive a clean, concise editorial display title for a trip without
+ * raw coordinates, domestic country prefixes ("United States — "), or "+3" suffixes.
+ */
+export function formatCleanTripTitle(trip) {
+  if (!trip) return 'Journey';
+  const segments = Array.isArray(trip.segments) ? trip.segments : [];
+  const active = segments.filter((s) => s.role !== 'transit_or_brief');
+  const pool = active.length > 0 ? active : segments;
+
+  const cleanStop = (s) =>
+    String(s || '')
+      .trim()
+      .replace(/-shi$/i, '')
+      .replace(/\s+/g, ' ');
+  const isRawCoord = (s) => /[°]|^-?\d+\.\d+/.test(s);
+
+  const ranked = [...pool]
+    .sort((a, b) => (b.observedDays || 0) - (a.observedDays || 0) || (b.photoCount || 0) - (a.photoCount || 0))
+    .map((seg) => ({
+      short: cleanStop(seg.place?.shortLabel),
+      label: cleanStop(seg.place?.label),
+      country: cleanStop(seg.place?.country),
+    }))
+    .filter((p) => p.short && !isRawCoord(p.short));
+
+  const seen = new Set();
+  const unique = [];
+  for (const p of ranked) {
+    const k = p.short.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    unique.push(p);
+  }
+
+  const isForeign = Boolean(trip.isInternational);
+  const country = unique[0]?.country || (Array.isArray(trip.destinationCountries) ? trip.destinationCountries[0] : '');
+
+  if (unique.length >= 2) {
+    const pair = `${unique[0].short} & ${unique[1].short}`;
+    if (isForeign && country && !pair.toLowerCase().includes(country.toLowerCase()) && pair.length + country.length + 2 <= 38) {
+      return `${pair}, ${country}`;
+    }
+    return pair;
+  }
+  if (unique.length === 1) {
+    // Strip domestic "United States — " prefix from place.label while preserving "City, ST"
+    const stripped = unique[0].label.replace(/^(?:United States|USA)\s*[—-]\s*/i, '');
+    if (stripped && !isRawCoord(stripped) && stripped.length <= 38) {
+      return stripped;
+    }
+    if (isForeign && country && !unique[0].short.toLowerCase().includes(country.toLowerCase())) {
+      return `${unique[0].short}, ${country}`;
+    }
+    return unique[0].short;
+  }
+
+  const fallback = String(trip.destinationLabel || 'Journey')
+    .replace(/^(?:United States|USA)\s*[—-]\s*/i, '')
+    .replace(/\s*&\s*-?\d+\.\d+°[NS],\s*-?\d+\.\d+°[EW]/gi, '')
+    .replace(/\s*\+\d+$/g, '')
+    .trim();
+  return fallback || 'Journey';
+}
+
+export function screenNarrativeDraft(draft, trip, opts = {}) {
+  const cleaned = String(draft || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^[#*\-\s]+/gm, '')
+    .trim();
+  const words = cleaned ? cleaned.split(/\s+/).length : 0;
+  const fails =
+    !cleaned ||
+    words < 18 ||
+    words > 120 ||
+    STATS_SPEAK_RE.test(cleaned) ||
+    AI_SLOP_RE.test(cleaned) ||
+    /[°]/.test(cleaned);
+  if (fails) {
+    return buildOfflineNarrativeDraft(trip, opts);
+  }
+  return cleaned;
+}
+
 /**
  * Synthesize a first-person narrative draft from map stops, photo timeline, OSM places, and saved notes.
- * Uses Chrome Built-in AI when available, with a clean offline geo-narrative fallback.
+ * Uses Chrome Built-in AI when available, with a clean offline geo-narrative fallback and runtime screener.
  */
 export async function generateNarrativeDraft(trip, { osmCache = null, savedNotes = [], grainInfo = null } = {}) {
   const summary = buildTripSummary(trip, osmCache);
@@ -704,12 +791,8 @@ export async function generateNarrativeDraft(trip, { osmCache = null, savedNotes
         const session = await api.create({ systemPrompt: NARRATIVE_SYSTEM_PROMPT });
         try {
           const raw = await session.prompt(promptBody);
-          const cleaned = String(raw || '')
-            .replace(/<think>[\s\S]*?<\/think>/gi, '')
-            .trim();
-          if (cleaned.length >= 30) {
-            return { draft: cleaned, source: 'chrome-ai', model: 'Chrome Built-in AI' };
-          }
+          const screened = screenNarrativeDraft(raw, trip, { osmCache, savedNotes, grainInfo });
+          return { draft: screened, source: 'chrome-ai', model: 'Chrome Built-in AI' };
         } finally {
           if (typeof session?.destroy === 'function') session.destroy();
         }

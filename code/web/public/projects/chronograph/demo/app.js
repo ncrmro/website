@@ -1,9 +1,9 @@
 import { DEFAULT_OPTIONS, clusterPhotos, formatCoords, isValidCoord, lookupPlace } from './cluster.js';
 import { classifyFileExtension, extractExifFromFile } from './exif.js';
 import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js';
-import { generateHeuristicQuestions, probeLocalAiRuntime } from './prompt-suggester.js?v=43';
+import { formatCleanTripTitle, generateHeuristicQuestions, probeLocalAiRuntime } from './prompt-suggester.js?v=44';
 import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
-import { createReflectionSection, stableTripKey } from './reflections.js?v=43';
+import { createReflectionSection, stableTripKey } from './reflections.js?v=44';
 import {
   clearScanProgress,
   deleteScan,
@@ -580,7 +580,7 @@ function renderSidebarTripDetail(trip) {
   tripBtn.style.setProperty('--stagger', `${++staggerIdx * 28}ms`);
   const tripTitle = document.createElement('div');
   tripTitle.className = 'timeline-item-title';
-  tripTitle.textContent = trip.destinationLabel || trip.title || 'Journey';
+  tripTitle.textContent = formatCleanTripTitle(trip);
   const tripMeta = document.createElement('div');
   tripMeta.className = 'timeline-item-meta';
   const dateStr = trip.startDay === trip.endDay ? trip.startDay : `${trip.startDay} → ${trip.endDay}`;
@@ -740,7 +740,7 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
     if (animateIn) el.style.setProperty('--stagger', `${Math.min(10, idx) * 24}ms`);
     const title = document.createElement('div');
     title.className = 'timeline-item-title';
-    title.textContent = trip.destinationLabel || trip.title || 'Journey';
+    title.textContent = formatCleanTripTitle(trip);
 
     const photoCount = trip.awayPhotoCount ?? trip.photoCount ?? 0;
     const stopNames = [...new Set((trip.segments || []).map((s) => s.place?.shortLabel).filter(Boolean))];
@@ -1631,7 +1631,7 @@ function renderFocusedTrip() {
 
   const title = document.createElement('h1');
   title.className = 'trip-focus-title';
-  title.textContent = trip.destinationLabel;
+  title.textContent = formatCleanTripTitle(trip);
 
   const itinerary = document.createElement('p');
   itinerary.className = 'trip-focus-itinerary';
@@ -1846,7 +1846,7 @@ function renderTripsIndex() {
 
     const title = document.createElement('span');
     title.className = 'trip-index-title';
-    title.textContent = trip.destinationLabel;
+    title.textContent = formatCleanTripTitle(trip);
 
     const refCount = state.reflectionCounts.get(stableTripKey(trip)) || 0;
     const refNote = refCount > 0 ? ` · ${refCount} note${refCount === 1 ? '' : 's'}` : '';
