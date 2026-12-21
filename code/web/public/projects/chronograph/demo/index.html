@@ -7,7 +7,7 @@
   <title>Chronograph</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=70" />
+  <link rel="stylesheet" href="./styles.css?v=71" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -86,8 +86,90 @@
         <p id="pwa-init-status" class="pwa-init-status mono">Initializing offline archive…</p>
       </section>
 
+      <!-- Compact frosted-glass 2-step onboarding card over the world map -->
+      <section id="onboarding-card" class="onboarding-card" aria-label="Get started with Chronograph" hidden>
+        <div class="onboarding-card-head">
+          <div class="onboarding-dots" aria-hidden="true">
+            <span id="onboarding-dot-1" class="onboarding-dot active"></span>
+            <span id="onboarding-dot-2" class="onboarding-dot"></span>
+          </div>
+          <button id="onboarding-dismiss-btn" type="button" class="text-link onboarding-dismiss" aria-label="Dismiss onboarding">Hide</button>
+        </div>
+
+        <!-- Step 1: Connect photo folder + collapsed privacy choice + Learn more shortcut -->
+        <div id="onboarding-step-connect" class="onboarding-step">
+          <h1 class="onboarding-title">Your trips, from your photos.</h1>
+          <p class="onboarding-sub">
+            <span id="onboarding-privacy-line">Photos never leave this device.</span>
+            <button id="onboarding-privacy-toggle" type="button" class="text-link onboarding-inline-link" aria-expanded="false">Change</button>
+          </p>
+          <div id="onboarding-privacy-tray" class="onboarding-privacy-tray" hidden>
+            <div class="local-first-picker" role="radiogroup" aria-label="Local-first privacy level">
+              <button type="button" class="lf-pill" data-local-first="strict" role="radio" aria-checked="false">Strict offline</button>
+              <button type="button" class="lf-pill active" data-local-first="places" role="radio" aria-checked="true">Place names (OSM)</button>
+              <button type="button" class="lf-pill" data-local-first="full" role="radio" aria-checked="false">Place names + Local AI</button>
+            </div>
+            <p id="onboarding-lf-desc" class="onboarding-lf-desc">
+              Sends only rounded ~1 km stop coordinates to OpenStreetMap Nominatim (cached locally). No model downloads.
+            </p>
+          </div>
+          <p id="onboarding-error-msg" class="onboarding-error" role="alert" hidden></p>
+          <button id="hero-open-btn" type="button" class="btn btn-primary onboarding-cta">Connect photo folder</button>
+          <div class="onboarding-foot-links">
+            <a class="text-link" href="./about.html">Learn more →</a>
+            <button id="onboarding-open-settings-btn" type="button" class="text-link">Settings</button>
+          </div>
+        </div>
+
+        <!-- Passive state: Scanning EXIF + optional parallel Local AI model progress -->
+        <div id="onboarding-step-scan" class="onboarding-step" hidden>
+          <h2 id="onboarding-scan-title" class="onboarding-title">Reading your photo archive…</h2>
+          <div class="onboarding-progress-block">
+            <div class="onboarding-progress-row">
+              <span id="onboarding-scan-status" class="onboarding-progress-label mono">Scanning photos…</span>
+              <span id="onboarding-scan-pct" class="onboarding-progress-pct mono"></span>
+            </div>
+            <div class="pwa-init-bar" aria-hidden="true"><span id="onboarding-scan-fill" class="pwa-init-fill"></span></div>
+          </div>
+          <div id="onboarding-llm-block" class="onboarding-progress-block" hidden>
+            <div class="onboarding-progress-row">
+              <span id="onboarding-llm-status" class="onboarding-progress-label mono">Preparing local AI model…</span>
+              <span id="onboarding-llm-pct" class="onboarding-progress-pct mono"></span>
+            </div>
+            <div class="pwa-init-bar" aria-hidden="true"><span id="onboarding-llm-fill" class="pwa-init-fill"></span></div>
+          </div>
+          <div class="onboarding-foot-links">
+            <a class="text-link" href="./about.html">Learn more →</a>
+          </div>
+        </div>
+
+        <!-- Step 2: Confirm inferred Home Base (after final clustering) -->
+        <div id="onboarding-step-home" class="onboarding-step" hidden>
+          <h2 id="onboarding-home-title" class="onboarding-title">Confirm your home base</h2>
+          <p id="onboarding-home-sub" class="onboarding-sub"></p>
+          <div id="onboarding-home-adjust" class="onboarding-home-adjust" hidden>
+            <div class="onboarding-adjust-actions">
+              <button id="onboarding-use-location-btn" type="button" class="btn btn-small">Use current location</button>
+              <button id="onboarding-open-home-settings-btn" type="button" class="text-link">Enter coordinates</button>
+            </div>
+          </div>
+          <div id="onboarding-home-llm-note" class="onboarding-progress-block" hidden>
+            <div class="onboarding-progress-row">
+              <span id="onboarding-home-llm-status" class="onboarding-progress-label mono"></span>
+            </div>
+          </div>
+          <div class="onboarding-home-actions">
+            <button id="onboarding-home-confirm-btn" type="button" class="btn btn-primary onboarding-cta">Looks right</button>
+            <div class="onboarding-foot-links">
+              <button id="onboarding-home-adjust-btn" type="button" class="text-link">Adjust home</button>
+              <button id="onboarding-home-skip-btn" type="button" class="text-link" hidden>Continue without home</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <div id="empty-connect-bar" class="empty-connect-bar" hidden>
-        <button id="hero-open-btn" type="button" class="btn btn-primary btn-small">Connect photo folder</button>
+        <button id="empty-resume-onboarding-btn" type="button" class="btn btn-primary btn-small">Connect photo folder</button>
         <button id="empty-open-settings-btn" type="button" class="btn btn-small">Settings</button>
       </div>
 
@@ -308,6 +390,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="./app.js?v=70"></script>
+  <script type="module" src="./app.js?v=71"></script>
 </body>
 </html>

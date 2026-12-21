@@ -2,7 +2,7 @@ import {
   generateHeuristicQuestions,
   generateLocalAiQuestions,
   generateNarrativeDraft,
-} from './prompt-suggester.js?v=63';
+} from './prompt-suggester.js?v=71';
 import { deleteReflection, loadReflectionsForTrip, saveReflection } from './scan-cache.js?v=63';
 
 const aiPromptCache = new Map();
@@ -75,7 +75,7 @@ function buildGrainQuestions(grainInfo, trip, osmCache) {
   return [...new Set([...warmDefaults, ...filtered])].slice(0, 3);
 }
 
-export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCache = null } = {}) {
+export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCache = null, allowOnnxDownload = false } = {}) {
   let activeTrip = trip;
   let activeOsmCache = osmCache;
   const tripKey = stableTripKey(trip);
@@ -214,7 +214,10 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     aiRunning = true;
     if (triggerBtn) triggerBtn.disabled = true;
 
-    const result = await generateLocalAiQuestions(getContextTrip(), { osmCache: activeOsmCache });
+    const result = await generateLocalAiQuestions(getContextTrip(), {
+      osmCache: activeOsmCache,
+      allowOnnxDownload: typeof allowOnnxDownload === 'function' ? allowOnnxDownload() : Boolean(allowOnnxDownload),
+    });
     aiRunning = false;
     if (destroyed) return;
     if (triggerBtn) triggerBtn.disabled = false;

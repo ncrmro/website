@@ -1,11 +1,11 @@
 const CACHE_PREFIX = 'offline-trip-clustering-';
-const CACHE_NAME = CACHE_PREFIX + 'v70';
+const CACHE_NAME = CACHE_PREFIX + 'v71';
 
 const APP_SHELL_ASSETS = [
   './index.html',
   './about.html',
-  './styles.css?v=70',
-  './app.js?v=70',
+  './styles.css?v=71',
+  './app.js?v=71',
   './scan-cache.js?v=63',
   './atif-recorder.js?v=56',
   './compute-graph.js?v=63',
@@ -17,8 +17,8 @@ const APP_SHELL_ASSETS = [
   './photo-thumbs.js?v=63',
   './thumb-worker.js?v=63',
   './theme-engine.js?v=63',
-  './prompt-suggester.js?v=63',
-  './reflections.js?v=63',
+  './prompt-suggester.js?v=71',
+  './reflections.js?v=71',
   './exif.js',
   './cluster.js',
   './manifest.webmanifest',

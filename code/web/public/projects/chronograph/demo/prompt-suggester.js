@@ -549,12 +549,70 @@ async function getTransformersPipeline(spec, onProgress) {
 }
 
 /**
+ * Prefetch and warm the local AI model in parallel with onboarding/scanning.
+ * Must be triggered from a user gesture when Chrome Built-in AI needs download.
+ */
+export async function prefetchLocalModel({ onProgress, allowOnnxDownload = false } = {}) {
+  const LM = globalThis.LanguageModel;
+  if (LM && typeof LM.availability === 'function' && typeof LM.create === 'function') {
+    try {
+      const avail = await Promise.race([
+        LM.availability(),
+        new Promise((resolve) => setTimeout(() => resolve('unavailable'), 1500)),
+      ]);
+      if (avail && avail !== 'unavailable' && avail !== 'no') {
+        if (avail === 'available' || avail === 'readily') {
+          onProgress?.({ stage: 'ready', progress: 100, message: 'Chrome Built-in AI ready' });
+          return { ready: true, source: 'chrome-ai', model: 'Chrome Built-in AI' };
+        }
+        onProgress?.({ stage: 'load', progress: null, message: 'Preparing Chrome Built-in AI…' });
+        const session = await LM.create({
+          monitor(m) {
+            m?.addEventListener?.('downloadprogress', (e) => {
+              const pct = typeof e.loaded === 'number' ? Math.max(0, Math.min(100, Math.round(e.loaded * 100))) : null;
+              onProgress?.({
+                stage: 'download',
+                progress: pct,
+                message: pct != null ? `Downloading Chrome Built-in AI · ${pct}%` : 'Downloading Chrome Built-in AI…',
+              });
+            });
+          },
+        });
+        session?.destroy?.();
+        onProgress?.({ stage: 'ready', progress: 100, message: 'Chrome Built-in AI ready' });
+        return { ready: true, source: 'chrome-ai', model: 'Chrome Built-in AI' };
+      }
+    } catch {
+      // Fall through to Transformers.js if allowed
+    }
+  }
+
+  if (!allowOnnxDownload || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    const msg = typeof navigator !== 'undefined' && navigator.onLine === false
+      ? 'Offline — local AI download skipped'
+      : 'Local AI model disabled';
+    onProgress?.({ stage: 'skipped', progress: null, message: msg });
+    return { ready: false, source: 'skipped', model: null };
+  }
+
+  const spec = selectLocalModel();
+  try {
+    await getTransformersPipeline(spec, onProgress);
+    onProgress?.({ stage: 'ready', progress: 100, message: `${spec.shortName} ready offline` });
+    return { ready: true, source: 'transformers-js', model: spec.shortName };
+  } catch {
+    onProgress?.({ stage: 'error', progress: null, message: 'Local AI unavailable — using offline geography' });
+    return { ready: false, source: 'error', model: null };
+  }
+}
+
+/**
  * Opt-in local AI reflection question generator.
  *
  * Always falls back cleanly to `generateHeuristicQuestions(trip)` on offline,
  * unsupported devices, or generation errors.
  */
-export async function generateLocalAiQuestions(trip, { onProgress, osmCache = null } = {}) {
+export async function generateLocalAiQuestions(trip, { onProgress, osmCache = null, allowOnnxDownload = true } = {}) {
   const summary = buildTripSummary(trip, osmCache);
 
   // 1. Prefer zero-download Chrome Built-in AI when available
@@ -565,6 +623,14 @@ export async function generateLocalAiQuestions(trip, { onProgress, osmCache = nu
     }
   } catch {
     // Fall through to Transformers.js local model
+  }
+
+  if (!allowOnnxDownload || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return {
+      questions: generateHeuristicQuestions(trip, osmCache),
+      source: 'heuristic',
+      model: null,
+    };
   }
 
   // 2. Lazy-load Transformers.js + Qwen3 ONNX

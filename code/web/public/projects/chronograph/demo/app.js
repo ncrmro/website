@@ -18,7 +18,8 @@ import {
   generateHeuristicQuestions,
   generateSubSectionSynthesis,
   generateTripSynthesis,
-} from './prompt-suggester.js?v=63';
+  prefetchLocalModel,
+} from './prompt-suggester.js?v=71';
 import {
   clearPhotoThumbCache,
   createMosaicObserver,
@@ -26,7 +27,7 @@ import {
   onPhotoColorReady,
   requestPhotoThumb,
 } from './photo-thumbs.js?v=63';
-import { createReflectionSection, stableTripKey } from './reflections.js?v=63';
+import { createReflectionSection, stableTripKey } from './reflections.js?v=71';
 import {
   clearScanProgress,
   deleteScan,
@@ -62,6 +63,7 @@ import { parseUrlState, serializeUrlState } from './url-state.js?v=49';
 
 const HOME_STORAGE_KEY = 'browser-trip-clustering.home';
 const LOCAL_FIRST_STORAGE_KEY = 'browser-trip-clustering.localFirstMode';
+const ONBOARDING_CONFIRMED_KEY = 'chronograph.homeConfirmedArchive';
 const LOCAL_FIRST_DESCRIPTIONS = {
   strict: 'Zero external requests. Uses only the bundled offline 31,857-city gazetteer and local device storage.',
   places: 'Sends only rounded ~1 km stop coordinates to OpenStreetMap Nominatim (cached locally). No model downloads.',
@@ -97,7 +99,39 @@ const els = {
   pwaInitScreen: document.getElementById('pwa-init-screen'),
   pwaInitFill: document.getElementById('pwa-init-fill'),
   pwaInitStatus: document.getElementById('pwa-init-status'),
+  onboardingCard: document.getElementById('onboarding-card'),
+  onboardingDot1: document.getElementById('onboarding-dot-1'),
+  onboardingDot2: document.getElementById('onboarding-dot-2'),
+  onboardingDismissBtn: document.getElementById('onboarding-dismiss-btn'),
+  onboardingStepConnect: document.getElementById('onboarding-step-connect'),
+  onboardingPrivacyLine: document.getElementById('onboarding-privacy-line'),
+  onboardingPrivacyToggle: document.getElementById('onboarding-privacy-toggle'),
+  onboardingPrivacyTray: document.getElementById('onboarding-privacy-tray'),
+  onboardingLfDesc: document.getElementById('onboarding-lf-desc'),
+  onboardingErrorMsg: document.getElementById('onboarding-error-msg'),
+  onboardingOpenSettingsBtn: document.getElementById('onboarding-open-settings-btn'),
+  onboardingStepScan: document.getElementById('onboarding-step-scan'),
+  onboardingScanTitle: document.getElementById('onboarding-scan-title'),
+  onboardingScanStatus: document.getElementById('onboarding-scan-status'),
+  onboardingScanPct: document.getElementById('onboarding-scan-pct'),
+  onboardingScanFill: document.getElementById('onboarding-scan-fill'),
+  onboardingLlmBlock: document.getElementById('onboarding-llm-block'),
+  onboardingLlmStatus: document.getElementById('onboarding-llm-status'),
+  onboardingLlmPct: document.getElementById('onboarding-llm-pct'),
+  onboardingLlmFill: document.getElementById('onboarding-llm-fill'),
+  onboardingStepHome: document.getElementById('onboarding-step-home'),
+  onboardingHomeTitle: document.getElementById('onboarding-home-title'),
+  onboardingHomeSub: document.getElementById('onboarding-home-sub'),
+  onboardingHomeAdjust: document.getElementById('onboarding-home-adjust'),
+  onboardingUseLocationBtn: document.getElementById('onboarding-use-location-btn'),
+  onboardingOpenHomeSettingsBtn: document.getElementById('onboarding-open-home-settings-btn'),
+  onboardingHomeLlmNote: document.getElementById('onboarding-home-llm-note'),
+  onboardingHomeLlmStatus: document.getElementById('onboarding-home-llm-status'),
+  onboardingHomeConfirmBtn: document.getElementById('onboarding-home-confirm-btn'),
+  onboardingHomeAdjustBtn: document.getElementById('onboarding-home-adjust-btn'),
+  onboardingHomeSkipBtn: document.getElementById('onboarding-home-skip-btn'),
   emptyConnectBar: document.getElementById('empty-connect-bar'),
+  emptyResumeOnboardingBtn: document.getElementById('empty-resume-onboarding-btn'),
   emptyOpenSettingsBtn: document.getElementById('empty-open-settings-btn'),
   settingsLfDesc: document.getElementById('settings-lf-desc'),
   scanActivity: document.getElementById('scan-activity'),
@@ -216,6 +250,10 @@ const state = {
   pendingUrlState: null,
   restoringFromUrl: false,
   localFirstMode: 'places',
+  onboardingStage: 'hidden',
+  onboardingDismissed: false,
+  onboardingLlmStarted: false,
+  onboardingLlmState: null,
 };
 
 function readLocalFirstMode() {
@@ -236,7 +274,16 @@ function setLocalFirstMode(mode) {
     btn.setAttribute('aria-checked', String(active));
   }
   const desc = LOCAL_FIRST_DESCRIPTIONS[next];
+  if (els.onboardingLfDesc) els.onboardingLfDesc.textContent = desc;
   if (els.settingsLfDesc) els.settingsLfDesc.textContent = desc;
+  if (els.onboardingPrivacyLine) {
+    els.onboardingPrivacyLine.textContent =
+      next === 'strict'
+        ? 'Strict offline — zero external requests.'
+        : next === 'full'
+        ? 'Photos stay on this device. Optional OSM + local AI model.'
+        : 'Photos never leave this device.';
+  }
 }
 
 function syncConnectivityUI() {
@@ -781,8 +828,12 @@ function setManualHome(home, message) {
   els.useLocationBtn.disabled = false;
   els.clearHomeBtn.hidden = !home;
   els.homeStatus.textContent = message;
-  if (state.records.length > 0) renderClustering();
-  else renderHome([], readClusteringOptions());
+  if (state.records.length > 0) {
+    renderClustering();
+    if (state.onboardingStage === 'home') updateOnboardingHomeCopy();
+  } else {
+    renderHome([], readClusteringOptions());
+  }
 }
 
 function updateManualHome(event) {
@@ -839,10 +890,139 @@ function setBusy(isBusy) {
   }
 }
 
+function isHomeConfirmedForArchive(sourceLabel) {
+  if (!sourceLabel) return false;
+  try {
+    return localStorage.getItem(ONBOARDING_CONFIRMED_KEY) === sourceLabel;
+  } catch {
+    return false;
+  }
+}
+
+function markHomeConfirmedForArchive(sourceLabel) {
+  try {
+    if (sourceLabel) localStorage.setItem(ONBOARDING_CONFIRMED_KEY, sourceLabel);
+    else localStorage.removeItem(ONBOARDING_CONFIRMED_KEY);
+  } catch {}
+}
+
+function renderOnboardingLlmProgress() {
+  const showLlm = state.localFirstMode === 'full' || Boolean(state.onboardingLlmState);
+  if (els.onboardingLlmBlock) els.onboardingLlmBlock.hidden = !showLlm;
+  const info = state.onboardingLlmState;
+  if (info && els.onboardingLlmStatus) {
+    els.onboardingLlmStatus.textContent = info.message || 'Preparing local AI model…';
+    if (els.onboardingLlmPct) {
+      els.onboardingLlmPct.textContent = typeof info.progress === 'number' ? `${info.progress}%` : '';
+    }
+    if (els.onboardingLlmFill) {
+      const indeterminate = info.stage === 'load' || (info.stage === 'download' && typeof info.progress !== 'number');
+      els.onboardingLlmFill.classList.toggle('indeterminate', indeterminate);
+      if (!indeterminate) {
+        els.onboardingLlmFill.style.width = `${typeof info.progress === 'number' ? Math.max(6, info.progress) : 100}%`;
+      }
+    }
+  }
+  if (els.onboardingHomeLlmNote && els.onboardingHomeLlmStatus) {
+    const activeNote = info && info.stage !== 'skipped' ? info.message : '';
+    els.onboardingHomeLlmNote.hidden = !activeNote;
+    els.onboardingHomeLlmStatus.textContent = activeNote;
+  }
+}
+
+function startOnboardingModelPrefetch() {
+  if (state.onboardingLlmStarted || state.localFirstMode !== 'full') return;
+  state.onboardingLlmStarted = true;
+  state.onboardingLlmState = { stage: 'load', progress: null, message: 'Preparing local AI model…' };
+  renderOnboardingLlmProgress();
+  void prefetchLocalModel({
+    allowOnnxDownload: true,
+    onProgress: (info) => {
+      state.onboardingLlmState = info;
+      renderOnboardingLlmProgress();
+    },
+  }).then((res) => {
+    if (res?.ready && !state.onboardingLlmState?.message?.includes('ready')) {
+      state.onboardingLlmState = { stage: 'ready', progress: 100, message: `${res.model || 'Local AI'} ready offline` };
+      renderOnboardingLlmProgress();
+    }
+  });
+}
+
+function updateOnboardingHomeCopy() {
+  const homeBases = state.lastClusterResult?.homeBases || [];
+  const currentHome = homeBases.length > 0
+    ? [...homeBases].sort((a, b) => (b.endDay || '').localeCompare(a.endDay || ''))[0]
+    : null;
+  const tripCount = state.visibleTrips.length;
+  const tripWord = tripCount === 1 ? '1 journey' : `${tripCount} journeys`;
+
+  if (currentHome) {
+    if (els.onboardingHomeTitle) els.onboardingHomeTitle.textContent = `Home looks like ${currentHome.shortLabel}.`;
+    if (els.onboardingHomeSub) {
+      els.onboardingHomeSub.textContent = `Found ${tripWord} away from ${currentHome.label}. You can adjust this anytime in Settings.`;
+    }
+    if (els.onboardingHomeConfirmBtn) els.onboardingHomeConfirmBtn.textContent = 'Looks right';
+    if (els.onboardingHomeSkipBtn) els.onboardingHomeSkipBtn.hidden = true;
+  } else if (state.manualHome) {
+    if (els.onboardingHomeTitle) els.onboardingHomeTitle.textContent = 'Home base set.';
+    if (els.onboardingHomeSub) {
+      els.onboardingHomeSub.textContent = `Found ${tripWord} using your manual home coordinates.`;
+    }
+    if (els.onboardingHomeConfirmBtn) els.onboardingHomeConfirmBtn.textContent = 'Looks right';
+    if (els.onboardingHomeSkipBtn) els.onboardingHomeSkipBtn.hidden = true;
+  } else {
+    if (els.onboardingHomeTitle) els.onboardingHomeTitle.textContent = 'No home base detected.';
+    if (els.onboardingHomeSub) {
+      els.onboardingHomeSub.textContent = `This looks like a travel-only folder (${tripWord}). Set a home location or continue as-is.`;
+    }
+    if (els.onboardingHomeConfirmBtn) els.onboardingHomeConfirmBtn.textContent = 'Continue without home';
+    if (els.onboardingHomeSkipBtn) els.onboardingHomeSkipBtn.hidden = true;
+  }
+  renderOnboardingLlmProgress();
+}
+
+function setOnboardingStage(stage, { errorMsg = '' } = {}) {
+  state.onboardingStage = stage;
+  if (els.onboardingErrorMsg) {
+    els.onboardingErrorMsg.textContent = errorMsg;
+    els.onboardingErrorMsg.hidden = !errorMsg;
+  }
+  const visible = stage !== 'hidden' && !state.onboardingDismissed;
+  if (els.onboardingCard) els.onboardingCard.hidden = !visible;
+  if (els.onboardingStepConnect) els.onboardingStepConnect.hidden = stage !== 'connect';
+  if (els.onboardingStepScan) els.onboardingStepScan.hidden = stage !== 'scan';
+  if (els.onboardingStepHome) els.onboardingStepHome.hidden = stage !== 'home';
+
+  if (els.onboardingDot1 && els.onboardingDot2) {
+    els.onboardingDot1.classList.toggle('active', stage === 'connect' || stage === 'scan');
+    els.onboardingDot1.classList.toggle('done', stage === 'home');
+    els.onboardingDot2.classList.toggle('active', stage === 'home');
+    els.onboardingDot2.classList.remove('done');
+  }
+
+  if (stage === 'connect' && els.heroOpenBtn) {
+    if (state.savedFolderHandle && state.savedFolderPerm !== 'granted') {
+      els.heroOpenBtn.textContent = `Reconnect "${state.savedFolderHandle.name}"`;
+    } else {
+      els.heroOpenBtn.textContent = 'Connect photo folder';
+    }
+  }
+  if (stage === 'scan') {
+    renderOnboardingLlmProgress();
+  }
+  if (stage === 'home') {
+    updateOnboardingHomeCopy();
+  }
+  syncIntroOnboarding();
+}
+
 function syncIntroOnboarding() {
   if (els.pwaInitScreen) els.pwaInitScreen.hidden = true;
-  if (!els.emptyConnectBar) return;
-  els.emptyConnectBar.hidden = state.busy || state.records.length > 0 || Boolean(els.libraryDrawer?.open);
+  if (els.emptyConnectBar) {
+    const showFallback = !state.busy && state.records.length === 0 && els.onboardingCard?.hidden && !els.libraryDrawer?.open;
+    els.emptyConnectBar.hidden = !showFallback;
+  }
 }
 
 function updateNavHomeBase(currentHome, basis = '') {
@@ -1351,6 +1531,9 @@ function showScanProgress() {
   updateTask('llm', 'pending');
   if (els.emptyConnectBar) els.emptyConnectBar.hidden = true;
   if (els.pwaInitScreen) els.pwaInitScreen.hidden = true;
+  if (!state.onboardingDismissed && state.records.length === 0) {
+    setOnboardingStage('scan');
+  }
   els.tripHeroCaption.hidden = true;
   els.tripFocus.hidden = true;
   resetTripSkeletonSlots();
@@ -1525,6 +1708,21 @@ function updateScanTasks({ scanned, discovered, geotagged, foldersWalked, walkDo
   const rateText = rate ? ` · ${rate.toLocaleString()}/s` : '';
   updateTask('exif', final ? 'done' : discovered ? 'active' : 'pending',
     `${count} · ${geotagged.toLocaleString()} geotagged${rateText}`, percent);
+
+  if (state.onboardingStage === 'scan') {
+    if (els.onboardingScanStatus) {
+      els.onboardingScanStatus.textContent = discovered
+        ? `Reading ${scanned.toLocaleString()} / ${discovered.toLocaleString()} photos · ${geotagged.toLocaleString()} geotagged`
+        : 'Walking folders…';
+    }
+    if (els.onboardingScanPct) {
+      els.onboardingScanPct.textContent = percent != null ? `${percent}%` : '';
+    }
+    if (els.onboardingScanFill) {
+      els.onboardingScanFill.classList.toggle('indeterminate', percent == null);
+      if (percent != null) els.onboardingScanFill.style.width = `${Math.max(8, percent)}%`;
+    }
+  }
 }
 
 function renderLiveClusterPreview(records) {
@@ -1893,6 +2091,17 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
     updateTask('trips', 'done', `${result?.trips.length ?? 0} trips`);
   }
   finishScanProgress();
+  if (!preserveView) {
+    if (records.length === 0) {
+      setOnboardingStage('connect', {
+        errorMsg: 'No geotagged photos found in that folder. Try another folder.',
+      });
+    } else if (!state.onboardingDismissed && !isHomeConfirmedForArchive(sourceLabel)) {
+      setOnboardingStage('home');
+    } else {
+      setOnboardingStage('hidden');
+    }
+  }
 }
 
 async function processEntries(entries, sourceLabel) {
@@ -2029,13 +2238,15 @@ async function forgetSavedScan() {
     state.records = [];
     state.visibleTrips = [];
     state.lastClusterResult = null;
+    state.onboardingDismissed = false;
+    markHomeConfirmedForArchive(null);
     els.forgetScanBtn.hidden = true;
     els.cacheStatus.textContent = 'Saved scan removed.';
     renderHome([], readClusteringOptions());
     renderFocusedTrip();
   } finally {
     setBusy(false);
-    syncIntroOnboarding();
+    setOnboardingStage('connect');
   }
 }
 
@@ -2276,6 +2487,7 @@ function renderFocusedTrip(previewTrip = null) {
 
   const reflectionCtrl = previewTrip ? null : createReflectionSection(trip, {
     osmCache: state.osmCache,
+    allowOnnxDownload: () => state.localFirstMode === 'full',
     onLockNav: (locked) => {
       state.navLocked = locked;
       updatePagerUI();
@@ -3065,6 +3277,9 @@ async function init() {
   for (const btn of document.querySelectorAll('.lf-pill[data-local-first]')) {
     btn.addEventListener('click', () => {
       setLocalFirstMode(btn.dataset.localFirst);
+      if (btn.dataset.localFirst === 'full') {
+        startOnboardingModelPrefetch();
+      }
       const activeTrip = state.visibleTrips[state.focusedIndex];
       if (activeTrip && !state.busy) renderFocusedTrip();
     });
@@ -3086,7 +3301,51 @@ async function init() {
     }
   });
 
-  els.heroOpenBtn?.addEventListener('click', handleOpenFolder);
+  els.heroOpenBtn?.addEventListener('click', () => {
+    if (state.localFirstMode === 'full') startOnboardingModelPrefetch();
+    if (state.savedFolderHandle && state.savedFolderPerm !== 'granted') {
+      handleReconnectFolder();
+    } else {
+      handleOpenFolder();
+    }
+  });
+  els.onboardingPrivacyToggle?.addEventListener('click', () => {
+    if (!els.onboardingPrivacyTray) return;
+    const nextHidden = !els.onboardingPrivacyTray.hidden;
+    els.onboardingPrivacyTray.hidden = nextHidden;
+    els.onboardingPrivacyToggle.setAttribute('aria-expanded', String(!nextHidden));
+  });
+  els.onboardingDismissBtn?.addEventListener('click', () => {
+    state.onboardingDismissed = true;
+    setOnboardingStage('hidden');
+  });
+  els.onboardingOpenSettingsBtn?.addEventListener('click', () => {
+    els.libraryDrawer.showModal();
+    syncIntroOnboarding();
+    syncUrlState({ push: false });
+  });
+  els.onboardingHomeConfirmBtn?.addEventListener('click', () => {
+    markHomeConfirmedForArchive(state.sourceLabel || 'confirmed');
+    setOnboardingStage('hidden');
+  });
+  els.onboardingHomeSkipBtn?.addEventListener('click', () => {
+    markHomeConfirmedForArchive(state.sourceLabel || 'confirmed');
+    setOnboardingStage('hidden');
+  });
+  els.onboardingHomeAdjustBtn?.addEventListener('click', () => {
+    if (els.onboardingHomeAdjust) {
+      els.onboardingHomeAdjust.hidden = !els.onboardingHomeAdjust.hidden;
+    }
+  });
+  els.onboardingUseLocationBtn?.addEventListener('click', useCurrentLocation);
+  els.onboardingOpenHomeSettingsBtn?.addEventListener('click', () => {
+    els.libraryDrawer.showModal();
+    syncUrlState({ push: false });
+  });
+  els.emptyResumeOnboardingBtn?.addEventListener('click', () => {
+    state.onboardingDismissed = false;
+    setOnboardingStage('connect');
+  });
   els.pickDirBtn?.addEventListener('click', handleOpenFolder);
   els.heroReconnectBtn?.addEventListener('click', handleReconnectFolder);
   els.reconnectFolderBtn?.addEventListener('click', handleReconnectFolder);
@@ -3333,10 +3592,11 @@ async function init() {
     setPwaInitProgress(100, 'Offline archive ready');
     if (els.pipelineProgress) els.pipelineProgress.hidden = true;
     setBusy(false);
-    if (state.records.length === 0 && !els.libraryDrawer.open && !els.tripsDrawer.open) {
-      els.libraryDrawer.showModal();
+    if (state.records.length === 0) {
+      setOnboardingStage('connect');
+    } else {
+      setOnboardingStage('hidden');
     }
-    syncIntroOnboarding();
     updateMapFraming();
   }
   if (autoResumeHandle) {
