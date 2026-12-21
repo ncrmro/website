@@ -26,7 +26,7 @@ import {
   getCachedPhotoColor,
   onPhotoColorReady,
   requestPhotoThumb,
-} from './photo-thumbs.js?v=72';
+} from './photo-thumbs.js?v=73';
 import { createReflectionSection, stableTripKey } from './reflections.js?v=71';
 import {
   clearScanProgress,
@@ -885,8 +885,11 @@ function setBusy(isBusy) {
   ]) {
     if (btn) btn.disabled = isBusy;
   }
-  for (const btn of [els.reconnectFolderBtn, els.heroReconnectBtn]) {
+  for (const btn of [els.reconnectFolderBtn]) {
     if (btn) btn.disabled = isBusy || !state.savedFolderHandle;
+  }
+  if (els.heroReconnectBtn) {
+    els.heroReconnectBtn.disabled = isBusy;
   }
 }
 
@@ -2334,6 +2337,24 @@ function tripToMarkdownDraft(trip) {
   return lines.join('\n');
 }
 
+function showReconnectToastIfNeeded() {
+  if (!els.reconnectToast || state.reconnectToastDismissed || state.records.length === 0) return;
+  if (hasLivePhotoAccess()) {
+    els.reconnectToast.hidden = true;
+    return;
+  }
+  const folderName = state.savedFolderHandle?.name || state.sourceLabel || 'photo folder';
+  if (els.reconnectToastText) {
+    els.reconnectToastText.textContent = `Reconnect "${folderName}" to load photo thumbnails.`;
+  }
+  if (els.heroReconnectBtn) {
+    els.heroReconnectBtn.textContent = state.savedFolderHandle ? `Reconnect "${folderName}"` : 'Reconnect folder';
+    els.heroReconnectBtn.hidden = false;
+    els.heroReconnectBtn.disabled = state.busy;
+  }
+  els.reconnectToast.hidden = false;
+}
+
 function openLightbox(photoPath, caption) {
   const handle = getPhotoSource(photoPath);
   els.lightboxCaption.textContent = caption;
@@ -2380,6 +2401,11 @@ function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
   tile.appendChild(cap);
 
   tile.addEventListener('click', () => {
+    if (tile.dataset.thumbNeedsReconnect === '1' && !hasLivePhotoAccess()) {
+      if (state.savedFolderHandle) handleReconnectFolder();
+      else handleOpenFolder();
+      return;
+    }
     openLightbox(photo.path, captionText);
   });
   state.mosaicObserver?.observe(tile);
@@ -2572,7 +2598,13 @@ function renderFocusedTrip(previewTrip = null) {
       { cancelStaleTypes: ['sub-synthesis'] },
     );
     if (state.mosaicObserver) state.mosaicObserver.disconnect();
-    state.mosaicObserver = createMosaicObserver((p) => getPhotoSource(p));
+    state.mosaicObserver = createMosaicObserver((p) => getPhotoSource(p), {
+      onUnavailable: (_path, err) => {
+        if (!hasLivePhotoAccess() || err?.message === 'No file handle' || err?.name === 'NotAllowedError') {
+          showReconnectToastIfNeeded();
+        }
+      },
+    });
     sectionsWrap.replaceChildren();
 
     // Reconnect prompting lives in the floating #reconnect-toast (no inline mosaic banner).
@@ -3344,7 +3376,10 @@ async function init() {
     setOnboardingStage('connect');
   });
   els.pickDirBtn?.addEventListener('click', handleOpenFolder);
-  els.heroReconnectBtn?.addEventListener('click', handleReconnectFolder);
+  els.heroReconnectBtn?.addEventListener('click', () => {
+    if (state.savedFolderHandle) handleReconnectFolder();
+    else handleOpenFolder();
+  });
   els.reconnectFolderBtn?.addEventListener('click', handleReconnectFolder);
   els.navHomeBase?.addEventListener('click', () => {
     els.libraryDrawer.showModal();

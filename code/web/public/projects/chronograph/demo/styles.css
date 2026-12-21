@@ -1581,6 +1581,21 @@ main {
   animation: mosaic-shimmer 1.2s linear infinite;
 }
 
+.mosaic-tile-unavailable[data-thumb-needs-reconnect="1"]::after {
+  content: 'Reconnect folder';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-align: center;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+
 @keyframes mosaic-shimmer {
   to { background-position: -200% 0; }
 }

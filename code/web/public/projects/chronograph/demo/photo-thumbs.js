@@ -224,7 +224,7 @@ export function clearPhotoThumbCache() {
  * Cancels queued tiles if they leave the viewport before decoding starts,
  * and unobserves each tile only after it finishes loading.
  */
-export function createMosaicObserver(getFileOrHandle) {
+export function createMosaicObserver(getFileOrHandle, { onUnavailable } = {}) {
   if (typeof IntersectionObserver === 'undefined') return null;
   return new IntersectionObserver(
     (entries, observer) => {
@@ -252,16 +252,26 @@ export function createMosaicObserver(getFileOrHandle) {
           tile.classList.remove('mosaic-tile-loading');
           if (err || !url) {
             tile.classList.add('mosaic-tile-unavailable');
+            const msg = err?.message || 'Unavailable';
+            tile.dataset.thumbError = msg;
+            if (msg === 'No file handle' || err?.name === 'NotAllowedError') {
+              tile.dataset.thumbNeedsReconnect = '1';
+            }
+            onUnavailable?.(photoPath, err || new Error(msg));
             observer.unobserve(tile);
             return;
           }
           const markLoaded = () => {
             tile.classList.add('mosaic-tile-loaded');
+            delete tile.dataset.thumbError;
+            delete tile.dataset.thumbNeedsReconnect;
             observer.unobserve(tile);
           };
           img.onload = markLoaded;
           img.onerror = () => {
             tile.classList.add('mosaic-tile-unavailable');
+            tile.dataset.thumbError = 'Image decode failed';
+            onUnavailable?.(photoPath, new Error('Image decode failed'));
             observer.unobserve(tile);
           };
           img.src = url;
