@@ -8,18 +8,24 @@ import {
   lookupPlace,
 } from './cluster.js';
 import { classifyFileExtension, extractExifFromFile } from './exif.js';
-import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js?v=69';
+import {
+  collectFocusedTripTargets,
+  collectUnmatchedTargets,
+  enrichHotspotsWithPublicApis,
+  resolvePlacesWithOsm,
+} from './geocode.js?v=83';
 import {
   buildSubSectionOfflineDraft,
   buildTripPreview,
   buildTripSummary,
+  computeTripHotspots,
   formatCleanSubTripTitle,
   formatCleanTripTitle,
   generateHeuristicQuestions,
   generateSubSectionSynthesis,
   generateTripSynthesis,
   prefetchLocalModel,
-} from './prompt-suggester.js?v=82';
+} from './prompt-suggester.js?v=83';
 import {
   clearPhotoThumbCache,
   createMosaicObserver,
@@ -27,7 +33,7 @@ import {
   onPhotoColorReady,
   requestPhotoThumb,
 } from './photo-thumbs.js?v=73';
-import { createReflectionSection, stableTripKey } from './reflections.js?v=82';
+import { createReflectionSection, stableTripKey } from './reflections.js?v=83';
 import {
   clearScanProgress,
   deleteScan,
@@ -66,8 +72,8 @@ const HOME_STORAGE_KEY = 'browser-trip-clustering.home';
 const LOCAL_FIRST_STORAGE_KEY = 'browser-trip-clustering.localFirstMode';
 const ONBOARDING_CONFIRMED_KEY = 'chronograph.homeConfirmedArchive';
 const STORAGE_MIGRATION_KEY = 'chronograph.migrationVersion';
-const STORAGE_MIGRATION_VERSION = 82;
-const LLM_RECIPE_VERSION = 'v2-landmarks';
+const STORAGE_MIGRATION_VERSION = 83;
+const LLM_RECIPE_VERSION = 'v3-hotspots';
 const LOCAL_FIRST_DESCRIPTIONS = {
   strict: 'Zero external requests. Uses only the bundled offline 31,857-city gazetteer and local device storage.',
   places: 'Sends only rounded ~1 km stop coordinates to OpenStreetMap Nominatim (cached locally). No model downloads.',
@@ -3107,6 +3113,26 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
         ? 'Place context cached locally'
         : 'Offline · using bundled gazetteer';
     updateTask('osm', allowOsm ? 'done' : 'skipped', osmReason);
+  }
+
+  if (allowOsm) {
+    const { core } = computeTripHotspots(trip);
+    if (core.length > 0 && !signal.aborted) {
+      const apiDeadline = new AbortController();
+      const apiTimer = setTimeout(() => apiDeadline.abort(), 2500);
+      signal.addEventListener('abort', () => apiDeadline.abort(), { once: true });
+      await computeGraph.schedule({
+        id: `hotspot-api:${stableTripKey(trip)}`,
+        type: 'hotspot-enrichment',
+        recipeVersion: LLM_RECIPE_VERSION,
+        inputsHash: core.map((h) => h.key).join(','),
+        target: { tripKey: stableTripKey(trip), tripIndex: state.focusedIndex },
+        signal: apiDeadline.signal,
+        run: (s) => enrichHotspotsWithPublicApis(core, state.osmCache, { signal: s }),
+      }).catch(() => null);
+      clearTimeout(apiTimer);
+      if (signal.aborted) return;
+    }
   }
 
   const key = `${LLM_RECIPE_VERSION}\n${stableTripKey(trip)}\n${buildTripSummary(trip, state.osmCache)}`;

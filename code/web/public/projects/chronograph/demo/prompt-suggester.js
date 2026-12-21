@@ -280,13 +280,97 @@ export function generateHeuristicQuestions(trip, osmCache = null) {
 }
 
 /**
+ * Compute photo-density hotspot medoids, stop importance weights
+ * (0.55 * photoShare + 0.45 * dayShare), gateway/layover classification,
+ * and per-stop EXIF altitude bounds (0 ms offline).
+ */
+export function computeTripHotspots(trip) {
+  const segments = Array.isArray(trip?.segments) ? trip.segments : [];
+  if (segments.length === 0) return { core: [], gateways: [] };
+
+  const totalPhotos = Math.max(1, segments.reduce((s, x) => s + (x.photoCount || x.photos?.length || 0), 0));
+  const totalDays = Math.max(1, segments.reduce((s, x) => s + (x.observedDays || 1), 0));
+
+  const scored = segments.map((seg, idx) => {
+    const photos = Array.isArray(seg.photos) ? seg.photos : [];
+    const photoCount = seg.photoCount || photos.length || 0;
+    const observedDays = seg.observedDays || 1;
+    const photoShare = photoCount / totalPhotos;
+    const dayShare = observedDays / totalDays;
+    const weight = Number((0.55 * photoShare + 0.45 * dayShare).toFixed(3));
+    const isEdge = idx === 0 || idx >= segments.length - 2;
+    const isGateway =
+      segments.length >= 3 &&
+      (seg.role === 'transit_or_brief' || (isEdge && photoShare < 0.08 && observedDays <= 1));
+
+    // Density-weighted 1 km photo medoid (beats burst-skewed or camp-averaged mean)
+    const cells = new Map();
+    let minAlt = Infinity;
+    let maxAlt = -Infinity;
+    for (const p of photos) {
+      if (typeof p.altitudeM === 'number' && Number.isFinite(p.altitudeM)) {
+        if (p.altitudeM < minAlt) minAlt = p.altitudeM;
+        if (p.altitudeM > maxAlt) maxAlt = p.altitudeM;
+      }
+      if (typeof p.lat !== 'number' || typeof p.lon !== 'number') continue;
+      const cellKey = `${Math.round(p.lat * 100)}:${Math.round(p.lon * 100)}`;
+      let c = cells.get(cellKey);
+      if (!c) {
+        c = { count: 0, latSum: 0, lonSum: 0, hours: new Set() };
+        cells.set(cellKey, c);
+      }
+      c.count += 1;
+      c.latSum += p.lat;
+      c.lonSum += p.lon;
+      if (p.timestamp && p.timestamp.length >= 13) {
+        c.hours.add(p.timestamp.slice(11, 13));
+      }
+    }
+
+    let bestCell = null;
+    let bestScore = -1;
+    for (const c of cells.values()) {
+      const s = c.count * (1 + 0.5 * c.hours.size);
+      if (s > bestScore) {
+        bestScore = s;
+        bestCell = c;
+      }
+    }
+
+    const lat = bestCell ? Number((bestCell.latSum / bestCell.count).toFixed(4)) : seg.centroidLat;
+    const lon = bestCell ? Number((bestCell.lonSum / bestCell.count).toFixed(4)) : seg.centroidLon;
+    const key = typeof lat === 'number' && typeof lon === 'number' ? geocodeCellKey(lat, lon) : '';
+
+    return {
+      seg,
+      segIdx: idx,
+      name: placeName(seg) || 'Stop',
+      lat,
+      lon,
+      key,
+      photoCount,
+      observedDays,
+      photoSharePct: Math.round(photoShare * 100),
+      weight,
+      isGateway,
+      exifMinAltM: Number.isFinite(minAlt) ? minAlt : null,
+      exifMaxAltM: Number.isFinite(maxAlt) ? maxAlt : null,
+    };
+  });
+
+  const nonGateways = scored.filter((s) => !s.isGateway);
+  const core = (nonGateways.length > 0 ? nonGateways : scored).sort((a, b) => b.weight - a.weight);
+  const gateways = nonGateways.length > 0 ? scored.filter((s) => s.isGateway) : [];
+  return { core, gateways };
+}
+
+/**
  * Build a concise (~140-token) trip summary suitable for a small on-device LLM.
  */
 export function buildTripSummary(trip, osmCache = null) {
   if (!trip) return 'Trip with no details.';
-  const segments = Array.isArray(trip.segments) ? trip.segments : [];
-  const active = segments.filter((s) => s.role !== 'transit_or_brief');
-  const stops = (active.length > 0 ? active : segments).slice(0, 6);
+  const { core, gateways } = computeTripHotspots(trip);
+  const stops = core.slice(0, 5);
   const geo = extractTripGeoContext(trip, osmCache);
 
   const dateSpan =
@@ -300,11 +384,36 @@ export function buildTripSummary(trip, osmCache = null) {
   ];
 
   if (stops.length > 0) {
+    const primary = stops[0];
+    const pCache = osmCache?.get?.(primary.key) || resolveSegmentOsm(primary.seg, osmCache);
+    const pElev =
+      primary.exifMaxAltM != null
+        ? primary.exifMinAltM != null && primary.exifMaxAltM - primary.exifMinAltM >= 300
+          ? `, elevation ${primary.exifMinAltM}–${primary.exifMaxAltM}m`
+          : `, elevation ${primary.exifMaxAltM}m`
+        : typeof pCache?.elevationM === 'number' && pCache.elevationM >= 1500
+        ? `, elevation ~${pCache.elevationM}m`
+        : '';
+    const pLm = pCache?.landmark && !primary.name.toLowerCase().includes(pCache.landmark.toLowerCase())
+      ? ` (${pCache.landmark})`
+      : '';
+    lines.push(`Primary focus: ${primary.name}${pLm} — ${primary.photoSharePct}% of photos across ${primary.observedDays}d${pElev}`);
+
     const stopParts = stops.map((s) => {
-      const name = placeName(s) || 'Stop';
-      return `${name} (${s.observedDays || 1}d, ${s.photoCount || 0} photos)`;
+      const cached = osmCache?.get?.(s.key) || resolveSegmentOsm(s.seg, osmCache);
+      const elev =
+        s.exifMaxAltM != null
+          ? ` [${s.exifMinAltM != null && s.exifMaxAltM - s.exifMinAltM >= 300 ? `${s.exifMinAltM}–${s.exifMaxAltM}m` : `${s.exifMaxAltM}m`}]`
+          : typeof cached?.elevationM === 'number' && cached.elevationM >= 1500
+          ? ` [~${cached.elevationM}m]`
+          : '';
+      return `${s.name} (${s.observedDays}d, ${s.photoCount} photos)${elev}`;
     });
     lines.push(`Stops: ${stopParts.join(' -> ')}`);
+  }
+
+  if (gateways.length > 0) {
+    lines.push(`Transit/layovers (ignore in title): ${gateways.map((g) => g.name).join(', ')}`);
   }
 
   if (geo.landmarks.length > 0) {

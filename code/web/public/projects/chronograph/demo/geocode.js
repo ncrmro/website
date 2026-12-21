@@ -271,3 +271,110 @@ export async function resolvePlacesWithOsm(targets, osmCache, { onProgress, sign
 
   return { resolved, failed, rateLimited, total: targets.length };
 }
+
+const WIKI_BLOCK_RE =
+  /^(?:list of |battle of |siege of |history of |timeline of |anglican |diocese of |archdiocese |roman catholic |murder of |death of |19\d\d |20\d\d |[KW][A-Z]{2,3}(?:-(?:FM|AM|TV|LP|CD|LD))?$)|(?:\bstation\b|\bairport\b|\brtd\b|\bchampionships?\b|\bdiocese\b|\bchurch\b|\bcemetery\b|\bschool\b|\bhospital\b|\bregion\b|\bdistrict\b|\bmunicipality\b|\bcounty\b|\bprefecture\b|\bprovince\b|\btownship\b)/i;
+
+const WIKI_ALLOW_TYPES = new Set([
+  '', 'mountain', 'landmark', 'park', 'waterbody', 'isle', 'glacier', 'pass', 'forest', 'edu',
+]);
+
+/**
+ * Filter raw Wikipedia Geosearch hits to remove administrative regions,
+ * battles, dioceses, lists, and transit stations.
+ */
+export function selectCleanWikipediaLandmark(hits = []) {
+  if (!Array.isArray(hits) || hits.length === 0) return null;
+  for (const h of hits) {
+    const title = String(h?.title || '').trim();
+    if (!title || title.length > 56) continue;
+    if (WIKI_BLOCK_RE.test(title)) continue;
+    const type = String(h?.type || '').toLowerCase();
+    if (type && !WIKI_ALLOW_TYPES.has(type)) continue;
+    return {
+      title,
+      type: type || 'landmark',
+      distM: Math.round(Number(h.dist) || 0),
+    };
+  }
+  return null;
+}
+
+/**
+ * Enrich top photo-density core hotspots with:
+ *   1. Per-stop Open-Meteo Elevation (single fast batch request for stops lacking EXIF altitude)
+ *   2. Strictly filtered Wikipedia Geosearch fallback (only for stops without an offline landmark)
+ * Results are merged into `osmCache` and persisted to IndexedDB.
+ */
+export async function enrichHotspotsWithPublicApis(hotspots, osmCache, { signal } = {}) {
+  const list = Array.isArray(hotspots) ? hotspots.filter((h) => h && !h.isGateway && h.key) : [];
+  if (list.length === 0) return { elevations: 0, wikiHits: 0 };
+
+  let elevations = 0;
+  let wikiHits = 0;
+
+  const needElev = list.filter((h) => {
+    if (typeof h.exifMaxAltM === 'number') return false;
+    const cached = osmCache.get(h.key);
+    return typeof cached?.elevationM !== 'number';
+  });
+
+  if (needElev.length > 0 && !signal?.aborted) {
+    try {
+      const lats = needElev.map((h) => h.lat.toFixed(3)).join(',');
+      const lons = needElev.map((h) => h.lon.toFixed(3)).join(',');
+      const res = await fetch(
+        `https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`,
+        { signal },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const vals = Array.isArray(data?.elevation) ? data.elevation : [];
+        for (let i = 0; i < needElev.length; i++) {
+          const elev = vals[i];
+          if (typeof elev !== 'number' || !Number.isFinite(elev)) continue;
+          const h = needElev[i];
+          const prev = osmCache.get(h.key) || { key: h.key };
+          const updated = { ...prev, elevationM: Math.round(elev) };
+          osmCache.set(h.key, updated);
+          await saveGeocodeEntry(updated).catch(() => {});
+          elevations += 1;
+        }
+      }
+    } catch {}
+  }
+
+  const needWiki = list
+    .filter((h) => {
+      const cached = osmCache.get(h.key);
+      return !(cached?.landmark || cached?.wikiChecked);
+    })
+    .slice(0, 2);
+
+  await Promise.all(
+    needWiki.map(async (h) => {
+      if (signal?.aborted) return;
+      try {
+        const url =
+          `https://en.wikipedia.org/w/api.php?action=query&list=geosearch` +
+          `&gscoord=${h.lat.toFixed(3)}|${h.lon.toFixed(3)}&gsradius=8000&gslimit=8` +
+          `&gsprimary=primary&gsprop=type&format=json&origin=*`;
+        const res = await fetch(url, { signal });
+        if (!res.ok) return;
+        const data = await res.json();
+        const picked = selectCleanWikipediaLandmark(data?.query?.geosearch || []);
+        const prev = osmCache.get(h.key) || { key: h.key };
+        const updated = {
+          ...prev,
+          wikiChecked: true,
+          ...(picked ? { landmark: picked.title, placeKind: picked.type, wikiSource: 'wikipedia-geosearch' } : {}),
+        };
+        osmCache.set(h.key, updated);
+        await saveGeocodeEntry(updated).catch(() => {});
+        if (picked) wikiHits += 1;
+      } catch {}
+    }),
+  );
+
+  return { elevations, wikiHits };
+}

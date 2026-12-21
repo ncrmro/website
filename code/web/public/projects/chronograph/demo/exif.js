@@ -171,6 +171,8 @@ function parseTiffExif(view, tiffStart) {
   let lonRef = null;
   let latVal = null;
   let lonVal = null;
+  let altRef = 0;
+  let altVal = null;
 
   if (gpsIfdOffset !== null) {
     parseIfdEntries(view, tiffStart, gpsIfdOffset, littleEndian, (tag, type, count, entryOffset) => {
@@ -182,6 +184,14 @@ function parseTiffExif(view, tiffStart) {
         lonRef = readIfdString(view, tiffStart, entryOffset, count, littleEndian);
       } else if (tag === 0x0004 && type === 5) {
         lonVal = readGpsDms(view, tiffStart, entryOffset, count, littleEndian);
+      } else if (tag === 0x0005 && (type === 1 || type === 3)) {
+        altRef = view.getUint8(entryOffset + 8);
+      } else if (tag === 0x0006 && type === 5 && count >= 1) {
+        const valOff = view.getUint32(entryOffset + 8, littleEndian);
+        const abs = tiffStart + valOff;
+        if (abs >= tiffStart && abs + 8 <= view.byteLength) {
+          altVal = readRational(view, abs, littleEndian);
+        }
       }
     });
   }
@@ -211,12 +221,21 @@ function parseTiffExif(view, tiffStart) {
     return { ok: false, reason: 'invalid_gps' };
   }
 
+  let altitudeM = null;
+  if (typeof altVal === 'number' && Number.isFinite(altVal)) {
+    const signedAlt = altRef === 1 ? -altVal : altVal;
+    if (signedAlt >= -500 && signedAlt <= 9000) {
+      altitudeM = Math.round(signedAlt);
+    }
+  }
+
   return {
     ok: true,
     timestamp: parsedTime.timestamp,
     day: parsedTime.day,
     lat,
     lon,
+    ...(altitudeM !== null ? { altitudeM } : {}),
   };
 }
 
@@ -665,6 +684,7 @@ export function parseExifBuffer(buffer, meta = {}) {
       day: parsed.day,
       lat: parsed.lat,
       lon: parsed.lon,
+      ...(typeof parsed.altitudeM === 'number' ? { altitudeM: parsed.altitudeM } : {}),
     },
   };
 }
@@ -801,6 +821,7 @@ async function extractPngExifFromFile(file, headView, meta) {
       day: parsed.day,
       lat: parsed.lat,
       lon: parsed.lon,
+      ...(typeof parsed.altitudeM === 'number' ? { altitudeM: parsed.altitudeM } : {}),
     },
   };
 }
@@ -908,6 +929,7 @@ async function extractHeicExifFromFile(file, headView, meta, initialLocated) {
       day: parsed.day,
       lat: parsed.lat,
       lon: parsed.lon,
+      ...(typeof parsed.altitudeM === 'number' ? { altitudeM: parsed.altitudeM } : {}),
     },
   };
 }
