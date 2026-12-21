@@ -960,6 +960,19 @@ main {
   background: var(--border-strong);
 }
 
+.timeline-year-label {
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  opacity: 0.72;
+  padding: 10px 8px 2px;
+  user-select: none;
+}
+
+.timeline-year-label:first-child {
+  padding-top: 2px;
+}
+
 .timeline-item {
   position: relative;
   width: 100%;

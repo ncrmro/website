@@ -1340,13 +1340,45 @@ function updateSidebarDetailTitlesInPlace(trip, cleanTripTitle = null) {
   }
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatShortMonth(isoDay) {
+  if (!isoDay || isoDay.length < 7) return '';
+  const m = Number(isoDay.slice(5, 7)) - 1;
+  return SHORT_MONTHS[m] || '';
+}
+
+function formatHumanDateRange(startDay, endDay, { includeYear = true } = {}) {
+  if (!startDay) return '';
+  const sy = startDay.slice(0, 4);
+  const sm = formatShortMonth(startDay);
+  const sd = Number(startDay.slice(8, 10));
+  if (!sm || !sd) return startDay;
+  if (!endDay || endDay === startDay) {
+    return includeYear ? `${sm} ${sd}, ${sy}` : `${sm} ${sd}`;
+  }
+  const ey = endDay.slice(0, 4);
+  const em = formatShortMonth(endDay);
+  const ed = Number(endDay.slice(8, 10));
+  if (!em || !ed) return includeYear ? `${sm} ${sd}, ${sy}` : `${sm} ${sd}`;
+  if (sy === ey && sm === em) {
+    return includeYear ? `${sm} ${sd}–${ed}, ${sy}` : `${sm} ${sd}–${ed}`;
+  }
+  if (sy === ey) {
+    return includeYear ? `${sm} ${sd} – ${em} ${ed}, ${sy}` : `${sm} ${sd} – ${em} ${ed}`;
+  }
+  return `${sm} ${sd}, ${sy} – ${em} ${ed}, ${ey}`;
+}
+
 function renderSidebarTripDetail(trip, { animate = true } = {}) {
   if (!els.sidebarTimelineList || !trip) return;
   const segments = trip.segments || [];
   const multiStop = segments.length > 1;
-  const totalDays = trip.durationDays || 1;
-  if (els.navJourneysBtn) els.navJourneysBtn.hidden = false;
-  if (els.navJourneysLabel) els.navJourneysLabel.textContent = `← All trips (${state.visibleTrips.length})`;
+  if (els.navJourneysBtn) {
+    els.navJourneysBtn.hidden = false;
+    els.navJourneysBtn.title = `All trips (${state.visibleTrips.length})`;
+  }
+  if (els.navJourneysLabel) els.navJourneysLabel.textContent = '← Journeys';
   if (els.sidebarCount) {
     els.sidebarCount.textContent = '';
     els.sidebarCount.hidden = true;
@@ -1356,7 +1388,7 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
   const frag = document.createDocumentFragment();
   let staggerIdx = 0;
 
-  // Pinned focused trip header card (All trips + stop/day summary now live in the top navbar)
+  // Pinned focused trip header item
   const tripBtn = document.createElement('button');
   tripBtn.type = 'button';
   tripBtn.dataset.subKey = 'trip';
@@ -1367,8 +1399,8 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
   tripTitle.textContent = formatCleanTripTitle(trip);
   const tripMeta = document.createElement('div');
   tripMeta.className = 'timeline-item-meta';
-  const dateStr = trip.startDay === trip.endDay ? trip.startDay : `${trip.startDay} → ${trip.endDay}`;
-  tripMeta.textContent = `${trip.durationDays}d · ${trip.awayPhotoCount ?? trip.photoCount ?? 0}`;
+  const dateStr = formatHumanDateRange(trip.startDay, trip.endDay);
+  tripMeta.textContent = `${formatShortMonth(trip.startDay)} ${trip.startDay?.slice(0, 4) || ''}`.trim();
   tripBtn.title = `${formatCleanTripTitle(trip)} · ${dateStr} · ${trip.awayPhotoCount ?? trip.photoCount ?? 0} photos`;
   tripBtn.append(tripTitle, tripMeta);
   tripBtn.addEventListener('click', () => {
@@ -1409,12 +1441,9 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
       const t = document.createElement('div');
       t.className = 'timeline-item-title';
       t.textContent = stopName;
-      const m = document.createElement('div');
-      m.className = 'timeline-item-meta';
-      const sDates = seg.startDay === seg.endDay ? seg.startDay : `${seg.startDay} → ${seg.endDay}`;
-      m.textContent = `${seg.observedDays}d · ${seg.photoCount}`;
+      const sDates = formatHumanDateRange(seg.startDay, seg.endDay, { includeYear: false });
       segBtn.title = `${stopName} · ${sDates} · ${seg.photoCount} photos`;
-      segBtn.append(t, m);
+      segBtn.append(t);
 
       segBtn.addEventListener('click', () => {
         applySubSelection(trip, { stop: segIdx });
@@ -1457,10 +1486,8 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
       const t = document.createElement('div');
       t.className = 'timeline-item-title';
       t.textContent = dayFriendly;
-      const m = document.createElement('div');
-      m.className = 'timeline-item-meta';
-      m.textContent = `${bucket.day} · ${bucket.count} photo${bucket.count === 1 ? '' : 's'}`;
-      dayBtn.append(t, m);
+      dayBtn.title = `${dayFriendly} · ${bucket.count} photo${bucket.count === 1 ? '' : 's'}`;
+      dayBtn.append(t);
 
       dayBtn.addEventListener('click', () => {
         applySubSelection(trip, { stop: segIdx, day: bucket.day });
@@ -1480,16 +1507,26 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
     renderSidebarTripDetail(trips[activeIndex]);
     return;
   }
-  if (els.navJourneysBtn) els.navJourneysBtn.hidden = trips.length === 0 && !scanning;
+  if (els.navJourneysBtn) {
+    els.navJourneysBtn.hidden = trips.length === 0 && !scanning;
+    els.navJourneysBtn.title = `${trips.length} trip${trips.length === 1 ? '' : 's'}`;
+  }
   if (els.navJourneysLabel) els.navJourneysLabel.textContent = 'Journeys';
   if (els.sidebarCount) {
-    els.sidebarCount.hidden = false;
-    els.sidebarCount.textContent = scanning
-      ? `${trips.length} trip${trips.length === 1 ? '' : 's'}…`
-      : `${trips.length} trip${trips.length === 1 ? '' : 's'}`;
+    els.sidebarCount.hidden = true;
+    els.sidebarCount.textContent = '';
   }
   const frag = document.createDocumentFragment();
+  let lastYear = null;
   trips.forEach((trip, idx) => {
+    const year = trip.startDay?.slice(0, 4) || '';
+    if (year && year !== lastYear) {
+      lastYear = year;
+      const yearEl = document.createElement('div');
+      yearEl.className = 'timeline-year-label mono';
+      yearEl.textContent = year;
+      frag.append(yearEl);
+    }
     const el = document.createElement(interactive ? 'button' : 'div');
     if (interactive) el.type = 'button';
     el.className =
@@ -1510,8 +1547,8 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
         : '';
     const meta = document.createElement('div');
     meta.className = 'timeline-item-meta';
-    meta.textContent = `${trip.startDay.slice(0, 7)} · ${trip.durationDays}d`;
-    el.title = `${formatCleanTripTitle(trip)} · ${trip.startDay} · ${trip.durationDays}d · ${photoCount} photos${geoNote}${dist}`;
+    meta.textContent = formatShortMonth(trip.startDay);
+    el.title = `${formatCleanTripTitle(trip)} · ${formatHumanDateRange(trip.startDay, trip.endDay)} · ${trip.durationDays}d · ${photoCount} photos${geoNote}${dist}`;
 
     el.append(title, meta);
     if (interactive) {
@@ -2477,8 +2514,9 @@ function renderFocusedTrip(previewTrip = null) {
 
   const eyebrow = document.createElement('p');
   eyebrow.className = 'trip-eyebrow';
-  const dateStr = trip.startDay === trip.endDay ? trip.startDay : `${trip.startDay} → ${trip.endDay}`;
-  eyebrow.textContent = `${dateStr} · ${trip.durationDays} day${trip.durationDays === 1 ? '' : 's'} · ${trip.awayPhotoCount.toLocaleString()} photo${trip.awayPhotoCount === 1 ? '' : 's'}`;
+  const dateStr = formatHumanDateRange(trip.startDay, trip.endDay);
+  eyebrow.textContent = dateStr;
+  eyebrow.title = `${dateStr} · ${trip.durationDays} day${trip.durationDays === 1 ? '' : 's'} · ${trip.awayPhotoCount.toLocaleString()} photo${trip.awayPhotoCount === 1 ? '' : 's'}`;
 
   const title = document.createElement('h1');
   title.className = 'trip-focus-title';
@@ -2653,13 +2691,10 @@ function renderFocusedTrip(previewTrip = null) {
 
       const segDates =
         filter?.kind === 'day'
-          ? filter.day
-          : seg.startDay === seg.endDay
-          ? seg.startDay
-          : `${seg.startDay} → ${seg.endDay}`;
-      const countLabel = `${rawPhotos.length} photo${rawPhotos.length === 1 ? '' : 's'}`;
-      segMeta.textContent =
-        filter?.kind === 'day' ? `${segDates} · ${countLabel}` : `${segDates} · ${seg.observedDays}d · ${countLabel}`;
+          ? ''
+          : formatHumanDateRange(seg.startDay, seg.endDay, { includeYear: false });
+      segMeta.textContent = segDates;
+      segMeta.title = `${formatHumanDateRange(seg.startDay, seg.endDay)} · ${rawPhotos.length} photo${rawPhotos.length === 1 ? '' : 's'}`;
 
       if (filter) {
         const resetBtn = document.createElement('button');
@@ -2759,7 +2794,8 @@ function renderFocusedTrip(previewTrip = null) {
               moreRow.remove();
               return;
             }
-            moreBtn.textContent = `Show ${Math.min(BATCH_SIZE, left)} more (${left} remaining)`;
+            moreBtn.textContent = 'Show more';
+            moreBtn.title = `Show ${Math.min(BATCH_SIZE, left)} more (${left} remaining)`;
           };
           updateLabel();
           moreBtn.addEventListener('click', () => {
