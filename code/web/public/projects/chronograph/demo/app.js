@@ -1928,12 +1928,8 @@ function renderFocusedTrip(previewTrip = null) {
   if (reflectionCtrl) reflectionsCard.appendChild(reflectionCtrl.element);
   els.tripFocus.appendChild(reflectionsCard);
 
-  if (previewTrip) {
-    updateTask('osm', 'pending', 'Waiting for the archive scan');
-    updateTask('llm', 'pending', 'Showing a preview from photo metadata');
-    return;
-  }
   void synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, narrative });
+  if (previewTrip) return;
 
   // Adaptive color sampling once thumbnails load for this trip
   const loadedImgs = [];
@@ -2231,11 +2227,11 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
             `${segment.place?.shortLabel || 'Stop'} (${segment.observedDays || 1}d)`).join(' → ');
           title.title = title.textContent = formatCleanTripTitle(trip);
           itinerary.title = itinerary.textContent = trip.itinerary;
-          renderTripsIndex();
+          if (reflectionCtrl) renderTripsIndex();
         }
         narrative.textContent = buildTripPreview(trip, state.osmCache);
         narrative.hidden = !narrative.textContent;
-        reflectionCtrl.refreshGeoContext(trip, state.osmCache);
+        reflectionCtrl?.refreshGeoContext(trip, state.osmCache);
       },
     }).catch(() => null);
     if (signal.aborted) return;
@@ -2266,7 +2262,7 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
   title.title = title.textContent = synthesis.title;
   narrative.textContent = synthesis.draft;
   narrative.hidden = !synthesis.draft;
-  reflectionCtrl.setTripQuestions(synthesis.questions);
+  reflectionCtrl?.setTripQuestions(synthesis.questions);
   if (synthesis.source === 'offline-geo') updateTask('llm', 'skipped', 'Using a draft from local geography');
   else updateTask('llm', 'done', 'Generated on device');
 }

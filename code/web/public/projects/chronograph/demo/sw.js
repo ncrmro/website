@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'offline-trip-clustering-';
-const CACHE_NAME = CACHE_PREFIX + 'v51';
+const CACHE_NAME = CACHE_PREFIX + 'v51-synthesis';
 
 const APP_SHELL_ASSETS = [
   './index.html',
