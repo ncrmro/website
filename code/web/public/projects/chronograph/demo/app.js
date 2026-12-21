@@ -77,6 +77,7 @@ const els = {
   scanHomeSub: document.getElementById('scan-home-sub'),
   scanMetrics: document.getElementById('scan-metrics'),
   scanMap: document.getElementById('scan-map'),
+  scanMapViewport: document.getElementById('scan-map-viewport'),
   scanMapLocations: document.getElementById('scan-map-locations'),
   scanMapMarkers: document.getElementById('scan-map-markers'),
   sidebarCount: document.getElementById('sidebar-count'),
@@ -142,6 +143,7 @@ const state = {
   locationRequest: null,
   mapCells: new Set(),
   pendingMapPoints: [],
+  mapBounds: { minLat: Infinity, maxLat: -Infinity, minLon: Infinity, maxLon: -Infinity, count: 0 },
   tripFilter: 'distinct_trip',
   visibleTrips: [],
   focusedIndex: 0,
@@ -158,17 +160,65 @@ const state = {
   reflectionCounts: new Map(),
 };
 
+function updateMapFraming() {
+  if (!els.scanMap || !els.scanMapViewport) return;
+  const W = els.scanMap.clientWidth || 960;
+  const VH = W / 2;
+  const b = state.mapBounds;
+
+  let H;
+  let s;
+  let midLat;
+  let midLon;
+
+  if (!b || b.count === 0) {
+    // Default inhabited-world band (crops Antarctica & high Arctic)
+    H = Math.round(Math.min(VH, Math.min(260, Math.max(200, VH * 0.54))));
+    s = 1;
+    midLat = 22;
+    midLon = 0;
+  } else {
+    const rawLatSpan = Math.max(0, b.maxLat - b.minLat);
+    const rawLonSpan = Math.max(0, b.maxLon - b.minLon);
+    const latSpan = Math.min(148, Math.max(28, rawLatSpan + 20));
+    const ratio = Math.min(1, Math.max(0, (latSpan - 28) / 110));
+    H = Math.round(Math.min(VH, 188 + ratio * 132));
+
+    const vScale = H / (VH * (latSpan / 180));
+    const hScale = rawLonSpan < 180 ? 360 / Math.max(60, rawLonSpan + 36) : 1;
+    s = Math.max(1, Math.min(2.1, Math.min(vScale, hScale)));
+    midLat = (b.minLat + b.maxLat) / 2;
+    midLon = rawLonSpan < 180 ? (b.minLon + b.maxLon) / 2 : 0;
+  }
+
+  const cx = ((midLon + 180) / 360) * W;
+  const cy = ((90 - midLat) / 180) * VH;
+  const tx = Math.min(0, Math.max(W - W * s, W / 2 - cx * s));
+  const ty = Math.min(0, Math.max(H - VH * s, H / 2 - cy * s));
+
+  els.scanMap.style.setProperty('--scan-map-h', `${H}px`);
+  els.scanMapViewport.style.setProperty('--map-scale', s.toFixed(3));
+  els.scanMapViewport.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${s.toFixed(3)})`;
+}
+
 function resetMapLocations() {
   state.mapCells.clear();
   state.pendingMapPoints.length = 0;
+  state.mapBounds = { minLat: Infinity, maxLat: -Infinity, minLon: Infinity, maxLon: -Infinity, count: 0 };
   els.homeMapLocations?.replaceChildren();
   els.scanMapLocations?.replaceChildren();
   els.scanMapMarkers?.replaceChildren();
   els.scanMap?.toggleAttribute('data-empty', true);
+  updateMapFraming();
 }
 
 function queueMapLocation(lat, lon) {
   if (!isValidCoord(lat, lon)) return false;
+  if (lat < state.mapBounds.minLat) state.mapBounds.minLat = lat;
+  if (lat > state.mapBounds.maxLat) state.mapBounds.maxLat = lat;
+  if (lon < state.mapBounds.minLon) state.mapBounds.minLon = lon;
+  if (lon > state.mapBounds.maxLon) state.mapBounds.maxLon = lon;
+  state.mapBounds.count += 1;
   const key = `${Math.round(lat * 2)}:${Math.round(lon * 2)}`;
   if (state.mapCells.has(key)) return false;
   state.mapCells.add(key);
@@ -214,6 +264,7 @@ function flushMapLocations() {
   if (scanFrag) {
     els.scanMapLocations.append(scanFrag);
     els.scanMap?.toggleAttribute('data-empty', false);
+    updateMapFraming();
   }
 }
 
@@ -427,7 +478,7 @@ function showScanProgress(phase, message) {
   els.scanStatus.textContent = message;
   if (els.liveScanStage) {
     els.liveScanStrip.hidden = true;
-    els.emptyHero.hidden = true;
+    if (els.emptyHero) els.emptyHero.hidden = true;
     if (els.scanStepperShell) els.scanStepperShell.hidden = false;
     els.tripFocus.hidden = true;
     els.scanStageProgress?.removeAttribute('value');
@@ -1797,6 +1848,8 @@ async function init() {
   }
 
   registerServiceWorker();
+  updateMapFraming();
+  window.addEventListener('resize', () => updateMapFraming());
   probeLocalAiRuntime().then((status) => {
     if (els.heroInitText && status?.label) {
       els.heroInitText.textContent = status.label;
