@@ -158,6 +158,7 @@ const state = {
   fileLookup: new Map(),
   mosaicObserver: null,
   activeReflectionCleanup: null,
+  activeReflectionCtrl: null,
   focusedOsmAbort: null,
   navLocked: false,
   reflectionCounts: new Map(),
@@ -588,6 +589,17 @@ function renderSidebarTripDetail(trip) {
   tripBtn.addEventListener('click', () => {
     state.sidebarActiveSubKey = null;
     updateMapFraming(trip);
+    state.activeReflectionCtrl?.setGrain({
+      grain: 'trip',
+      key: 'trip',
+      label: trip.destinationLabel || trip.title || 'Trip',
+      breadcrumb: [trip.destinationLabel || trip.title || 'Trip'],
+      segment: null,
+      day: null,
+      dayLabel: null,
+      stopLabel: null,
+      photoCount: trip.awayPhotoCount ?? trip.photoCount ?? 0,
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
     renderSidebarTripDetail(trip);
   });
@@ -596,6 +608,7 @@ function renderSidebarTripDetail(trip) {
   // Subtrips / Stops and Days
   segments.forEach((seg, segIdx) => {
     const segKey = `seg:${segIdx}`;
+    const stopName = seg.place?.shortLabel || seg.place?.label || `Stop ${segIdx + 1}`;
     if (multiStop) {
       const segBtn = document.createElement('button');
       segBtn.type = 'button';
@@ -606,7 +619,7 @@ function renderSidebarTripDetail(trip) {
 
       const t = document.createElement('div');
       t.className = 'timeline-item-title';
-      t.textContent = seg.place?.shortLabel || seg.place?.label || `Stop ${segIdx + 1}`;
+      t.textContent = stopName;
       const m = document.createElement('div');
       m.className = 'timeline-item-meta';
       const sDates = seg.startDay === seg.endDay ? seg.startDay : `${seg.startDay} → ${seg.endDay}`;
@@ -615,7 +628,18 @@ function renderSidebarTripDetail(trip) {
 
       segBtn.addEventListener('click', () => {
         state.sidebarActiveSubKey = segKey;
-        updateMapFraming({ destinationLabel: seg.place?.shortLabel, segments: [seg], photos: seg.photos });
+        updateMapFraming({ destinationLabel: stopName, segments: [seg], photos: seg.photos });
+        state.activeReflectionCtrl?.setGrain({
+          grain: 'stop',
+          key: segKey,
+          label: stopName,
+          breadcrumb: [trip.destinationLabel || 'Trip', stopName],
+          segment: seg,
+          day: null,
+          dayLabel: null,
+          stopLabel: stopName,
+          photoCount: seg.photoCount || 0,
+        });
         const targetSec = els.tripFocus.querySelector(`section[data-segment-idx="${segIdx}"]`);
         targetSec?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         renderSidebarTripDetail(trip);
@@ -645,6 +669,7 @@ function renderSidebarTripDetail(trip) {
     const days = [...dayMap.values()].sort((a, b) => a.day.localeCompare(b.day));
     for (const bucket of days) {
       const dayKey = `day:${segIdx}:${bucket.day}`;
+      const dayFriendly = formatDayLabel(bucket.day);
       const dayBtn = document.createElement('button');
       dayBtn.type = 'button';
       dayBtn.className =
@@ -654,7 +679,7 @@ function renderSidebarTripDetail(trip) {
 
       const t = document.createElement('div');
       t.className = 'timeline-item-title';
-      t.textContent = formatDayLabel(bucket.day);
+      t.textContent = dayFriendly;
       const m = document.createElement('div');
       m.className = 'timeline-item-meta';
       m.textContent = `${bucket.day} · ${bucket.count} photo${bucket.count === 1 ? '' : 's'}`;
@@ -665,9 +690,22 @@ function renderSidebarTripDetail(trip) {
         const dayLat = bucket.geoCount > 0 ? bucket.latSum / bucket.geoCount : seg.centroidLat;
         const dayLon = bucket.geoCount > 0 ? bucket.lonSum / bucket.geoCount : seg.centroidLon;
         updateMapFraming({
-          destinationLabel: `${seg.place?.shortLabel || trip.destinationLabel} · ${bucket.day}`,
+          destinationLabel: `${stopName} · ${bucket.day}`,
           segments: [{ centroidLat: dayLat, centroidLon: dayLon, place: seg.place }],
           photos: bucket.photos,
+        });
+        state.activeReflectionCtrl?.setGrain({
+          grain: 'day',
+          key: dayKey,
+          label: `${dayFriendly} · ${stopName}`,
+          breadcrumb: multiStop
+            ? [trip.destinationLabel || 'Trip', stopName, dayFriendly]
+            : [trip.destinationLabel || 'Trip', dayFriendly],
+          segment: seg,
+          day: bucket.day,
+          dayLabel: dayFriendly,
+          stopLabel: stopName,
+          photoCount: bucket.count,
         });
         const targetSec = els.tripFocus.querySelector(`section[data-segment-idx="${segIdx}"]`);
         targetSec?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1639,6 +1677,7 @@ function renderFocusedTrip() {
     },
   });
   state.activeReflectionCleanup = reflectionCtrl.destroy;
+  state.activeReflectionCtrl = reflectionCtrl;
   addRefBtn.addEventListener('click', () => reflectionCtrl.openComposer());
 
   const row = document.createElement('div');

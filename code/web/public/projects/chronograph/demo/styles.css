@@ -493,8 +493,8 @@ main {
 }
 
 .timeline-day-item {
-  min-height: 44px;
-  padding: 7px 12px;
+  min-height: 52px;
+  padding: 8px 12px;
   margin-left: 10px;
   width: calc(100% - 10px);
 }
@@ -1806,6 +1806,195 @@ footer {
   line-height: 1.55;
   color: var(--text);
   white-space: pre-wrap;
+}
+
+/* ==========================================================================
+   Grain-Aware Chat-Dialogue Narrative Card
+   ========================================================================== */
+
+.narrative-dialogue {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.narrative-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.narrative-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.narrative-grain-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent, #2dd4bf) 14%, transparent);
+  color: var(--accent, var(--text));
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.narrative-crumb-path {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.narrative-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.narrative-ai-status {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.narrative-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.narrative-saved-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.narrative-bubble {
+  max-width: min(760px, 92%);
+  padding: 12px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.narrative-bubble.is-ai {
+  align-self: flex-start;
+  background: color-mix(in srgb, var(--surface) 64%, transparent);
+  border-top-left-radius: 4px;
+}
+
+.narrative-bubble.is-user {
+  align-self: flex-end;
+  background: color-mix(in srgb, var(--accent, #2dd4bf) 12%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent, #2dd4bf) 26%, var(--hairline));
+  border-top-right-radius: 4px;
+}
+
+.narrative-bubble.is-active-grain {
+  border-color: var(--accent, var(--border-strong));
+}
+
+.narrative-bubble-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.narrative-ai-question {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.narrative-prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.narrative-prompt-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
+}
+
+.narrative-prompt-chip:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.narrative-prompt-chip.is-selected {
+  color: var(--text);
+  border-color: var(--accent, var(--text));
+  background: color-mix(in srgb, var(--accent, #2dd4bf) 14%, transparent);
+}
+
+.narrative-prompt-ref {
+  font-size: 0.76rem;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.narrative-chat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 74%, transparent);
+}
+
+.narrative-chat-input {
+  flex: 1 1 260px;
+  min-height: 32px;
+  max-height: 140px;
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  resize: none;
+}
+
+.narrative-chat-input:focus {
+  outline: none;
+}
+
+.narrative-chat-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .scan-stage-map {
