@@ -7,7 +7,7 @@
   <title>Chronograph</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=77" />
+  <link rel="stylesheet" href="./styles.css?v=78" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -51,8 +51,11 @@
     <aside id="timeline-sidebar" class="timeline-sidebar" aria-label="Trip timeline">
       <div id="sidebar-timeline-list" class="sidebar-timeline-list" aria-live="polite"></div>
 
-      <section id="pipeline-tasks" class="pipeline-tasks" aria-label="Archive tasks" hidden>
-        <progress id="pipeline-sidebar-progress" class="pipeline-sidebar-progress" max="100" aria-label="Archive task progress"></progress>
+      <section id="pipeline-tasks" class="pipeline-tasks" aria-label="Active background work" hidden>
+        <div class="pipeline-dot-trigger" tabindex="0" aria-label="Active background work">
+          <span class="pipeline-active-dot" aria-hidden="true"></span>
+          <span id="pipeline-dot-label" class="pipeline-dot-label"></span>
+        </div>
         <ul id="pipeline-task-list"></ul>
       </section>
     </aside>
@@ -380,6 +383,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="./app.js?v=76"></script>
+  <script type="module" src="./app.js?v=78"></script>
 </body>
 </html>

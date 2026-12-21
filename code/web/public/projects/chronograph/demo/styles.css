@@ -679,100 +679,62 @@ html, body {
   width: auto;
   flex-shrink: 0;
   margin: 0 0 0 5px;
-  padding: 6px 4px 2px 14px;
+  padding: 6px 4px 4px 14px;
   color: var(--muted);
   background: transparent;
   border: none;
   border-left: 1px solid var(--hairline);
   border-radius: 0;
   box-shadow: none;
-  animation: pipeline-rise 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 4px;
 }
 
 .pipeline-tasks[hidden] {
   display: none;
 }
 
-@keyframes pipeline-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.pipeline-tasks-head {
-  display: flex;
+.pipeline-dot-trigger {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
+  min-height: 22px;
+  padding: 2px 6px;
+  cursor: default;
+  outline: none;
 }
 
-.pipeline-tasks-title-group {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
+.pipeline-active-dot {
+  position: absolute;
+  left: -18px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: translateY(-50%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  animation: llm-dot-pulse 1.6s ease-in-out infinite;
 }
 
-.pipeline-tasks-title-group .eyebrow {
-  font-size: 0.64rem;
-  letter-spacing: 0.09em;
-  opacity: 0.72;
-}
-
-.pipeline-summary {
+.pipeline-dot-label {
+  font-family: var(--font-mono);
   font-size: 0.66rem;
   color: var(--muted);
   white-space: nowrap;
-}
-
-.pipeline-tasks-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.pipeline-hide-btn {
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-family: var(--font-sans);
-  font-size: 0.68rem;
-  padding: 2px 4px;
-  cursor: pointer;
-  opacity: 0.78;
-}
-
-.pipeline-hide-btn:hover {
-  color: var(--text);
-  opacity: 1;
-}
-
-.pipeline-sidebar-progress {
-  display: block;
-  width: 100%;
-  height: 2px;
-  margin: 0 0 8px;
-  appearance: none;
-  border: 0;
-  border-radius: 999px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--hairline) 70%, transparent);
-  color: color-mix(in srgb, var(--accent) 68%, var(--muted));
+  text-overflow: ellipsis;
+  opacity: 0;
+  max-width: 0;
+  transition: opacity 180ms ease, max-width 220ms ease;
 }
 
-.pipeline-sidebar-progress::-webkit-progress-bar { background: color-mix(in srgb, var(--hairline) 70%, transparent); border-radius: 999px; }
-.pipeline-sidebar-progress::-webkit-progress-value { background: currentColor; border-radius: 999px; }
-.pipeline-sidebar-progress::-moz-progress-bar { background: currentColor; border-radius: 999px; }
-
-.pipeline-sidebar-progress:indeterminate {
-  background: linear-gradient(90deg, transparent, currentColor, transparent) left / 35% 100% no-repeat, color-mix(in srgb, var(--hairline) 70%, transparent);
-  animation: pipeline-progress 1.8s ease-in-out infinite alternate;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pipeline-tasks { animation: none; }
-  .pipeline-sidebar-progress { animation: none; }
+.pipeline-tasks:hover .pipeline-dot-label,
+.pipeline-tasks:focus-within .pipeline-dot-label {
+  opacity: 0.82;
+  max-width: 280px;
 }
 
 .pipeline-tasks ul {
@@ -781,60 +743,89 @@ html, body {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: max-height 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+
+.pipeline-tasks:hover ul,
+.pipeline-tasks:focus-within ul {
+  max-height: 180px;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
 }
 
 .pipeline-tasks li {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 2px 10px;
   min-height: 26px;
   padding: 4px 8px;
   border: none;
   border-radius: var(--radius);
   background: transparent;
   font-size: 0.74rem;
-  color: var(--muted);
-  transition: background-color 160ms ease, color 160ms ease, opacity 180ms ease;
+  color: var(--text);
+  outline: none;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.pipeline-tasks li[data-state="done"],
+.pipeline-tasks li[data-state="skipped"],
+.pipeline-tasks li[data-state="pending"] {
+  display: none;
 }
 
 .pipeline-tasks li::before {
   content: "";
   position: absolute;
   left: -18px;
-  top: 50%;
+  top: 13px;
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: var(--border);
-  transform: translateY(-50%);
-}
-
-.pipeline-tasks li[data-state="active"] {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  color: var(--text);
-}
-
-.pipeline-tasks li[data-state="active"]::before {
   background: var(--accent);
 }
 
-.pipeline-tasks li[data-state="done"],
-.pipeline-tasks li[data-state="skipped"] {
-  opacity: 0.58;
+.pipeline-tasks li:hover,
+.pipeline-tasks li:focus-visible {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .pipeline-task-state {
-  color: var(--muted);
+  color: var(--accent);
   font-size: 0.66rem;
+  font-weight: 500;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-.pipeline-task-detail { display: none; }
-.pipeline-tasks li[data-state="active"] .pipeline-task-state { color: var(--accent); font-weight: 500; }
+.pipeline-task-detail {
+  display: none;
+  flex: 1 0 100%;
+  font-size: 0.68rem;
+  color: var(--muted);
+  line-height: 1.35;
+  padding-top: 2px;
+}
+
+.pipeline-tasks li:hover .pipeline-task-detail,
+.pipeline-tasks li:focus-visible .pipeline-task-detail {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-active-dot { animation: none; }
+  .pipeline-tasks ul,
+  .pipeline-dot-label { transition: none; }
+}
 
 .theme-select {
   appearance: none;

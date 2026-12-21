@@ -141,6 +141,7 @@ const els = {
   pipelineExportAtifBtn: document.getElementById('pipeline-export-atif-btn'),
   pipelineHideBtn: document.getElementById('pipeline-hide-btn'),
   pipelineTasks: document.getElementById('pipeline-tasks'),
+  pipelineDotLabel: document.getElementById('pipeline-dot-label'),
   pipelineTaskList: document.getElementById('pipeline-task-list'),
   pipelineAnnouncement: document.getElementById('pipeline-announcement'),
   exportAtifBtn: document.getElementById('export-atif-btn'),
@@ -1160,11 +1161,13 @@ function renderPipelineActivity() {
   const hadActivity = ordered.some((task) => task.state !== 'pending');
   els.pipelineProgress.hidden = !active;
 
-  // Show prominently above the left sidebar Journeys nav whenever tasks are active,
-  // unless the user explicitly clicked Hide; auto-collapse when idle unless manually opened.
-  const showPanel = (Boolean(active) && pipelinePanelState.userToggled !== false) ||
-    (hadActivity && pipelinePanelState.userToggled === true);
+  const showPanel = Boolean(active);
   if (els.pipelineTasks) els.pipelineTasks.hidden = !showPanel;
+  if (els.pipelineDotLabel) {
+    els.pipelineDotLabel.textContent = active
+      ? (active.detail?.textContent || active.doing || active.name)
+      : '';
+  }
 
   // Avoid duplicate activity indicators: only show the top-nav pill when tasks are active and the sidebar card is hidden.
   els.scanActivity.hidden = !active || showPanel;
@@ -1225,7 +1228,10 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   if (task.status.textContent !== statusText) task.status.textContent = statusText;
   if (task.detail.textContent !== detail) task.detail.textContent = detail;
   task.detail.hidden = !detail;
-  if (task.row) task.row.title = detail ? `${task.name}: ${detail}` : task.name;
+  if (task.row) {
+    task.row.tabIndex = 0;
+    task.row.title = detail ? `${task.name}: ${detail}` : task.name;
+  }
   task.progress = progress;
   renderPipelineActivity();
 }
