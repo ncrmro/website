@@ -790,16 +790,14 @@ html, body {
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  min-height: 28px;
-  padding: 5px 10px;
-  border: 1px solid var(--hairline);
+  min-height: 26px;
+  padding: 4px 8px;
+  border: none;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--glass) 65%, transparent);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
+  background: transparent;
   font-size: 0.74rem;
   color: var(--muted);
-  transition: border-color 160ms ease, background-color 160ms ease, opacity 180ms ease;
+  transition: background-color 160ms ease, color 160ms ease, opacity 180ms ease;
 }
 
 .pipeline-tasks li::before {
@@ -815,8 +813,7 @@ html, body {
 }
 
 .pipeline-tasks li[data-state="active"] {
-  border-color: color-mix(in srgb, var(--accent) 65%, var(--hairline));
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   color: var(--text);
 }
 
@@ -975,14 +972,12 @@ main {
 .timeline-item {
   position: relative;
   width: 100%;
-  min-height: 32px;
+  min-height: 30px;
   box-sizing: border-box;
-  padding: 6px 10px;
-  border: 1px solid var(--hairline);
+  padding: 5px 8px;
+  border: none;
   border-radius: var(--radius);
-  background: var(--glass);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
+  background: transparent;
   color: var(--text);
   text-align: left;
   font: inherit;
@@ -992,7 +987,7 @@ main {
   justify-content: space-between;
   gap: 10px;
   cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease, opacity 180ms ease;
+  transition: background-color 160ms ease, color 160ms ease, opacity 180ms ease;
 }
 
 .timeline-item::before {
@@ -1000,20 +995,19 @@ main {
   position: absolute;
   left: -18px;
   top: 50%;
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
   background: var(--border);
   transform: translateY(-50%);
 }
 
 .timeline-item:hover:not(.is-skeleton) {
-  border-color: var(--accent, var(--text));
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
 .timeline-item.is-active {
-  border-color: var(--accent, var(--text));
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .timeline-item.is-active::before {
