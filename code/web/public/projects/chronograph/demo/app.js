@@ -109,6 +109,9 @@ const els = {
   introOnboarding: document.getElementById('intro-onboarding'),
   heroOpenBtn: document.getElementById('hero-open-btn'),
   heroReconnectBtn: document.getElementById('hero-reconnect-btn'),
+  reconnectToast: document.getElementById('reconnect-toast'),
+  reconnectToastText: document.getElementById('reconnect-toast-text'),
+  reconnectToastDismiss: document.getElementById('reconnect-toast-dismiss'),
   tripFocus: document.getElementById('trip-focus'),
   fallbackInput: document.getElementById('folder-fallback-input'),
   tripsDrawer: document.getElementById('trips-drawer'),
@@ -167,6 +170,8 @@ const state = {
   mapCells: new Set(),
   pendingMapPoints: [],
   mapBounds: { minLat: Infinity, maxLat: -Infinity, minLon: Infinity, maxLon: -Infinity, count: 0 },
+  mapFocusBounds: null,
+  reconnectToastDismissed: false,
   tripFilter: 'distinct_trip',
   visibleTrips: [],
   focusedIndex: 0,
@@ -423,6 +428,37 @@ function computeTripBounds(trip) {
   };
 }
 
+function computePointsBounds(photos, fallbackCoord = null) {
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let count = 0;
+  for (const p of photos || []) {
+    if (!isValidCoord(p.lat, p.lon)) continue;
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lon < minLon) minLon = p.lon;
+    if (p.lon > maxLon) maxLon = p.lon;
+    count += 1;
+  }
+  if (count === 0 && fallbackCoord && isValidCoord(fallbackCoord.lat, fallbackCoord.lon)) {
+    minLat = maxLat = fallbackCoord.lat;
+    minLon = maxLon = fallbackCoord.lon;
+    count = 1;
+  }
+  if (count === 0) return null;
+  return {
+    minLat,
+    maxLat,
+    minLon,
+    maxLon,
+    midLat: (minLat + maxLat) / 2,
+    midLon: (minLon + maxLon) / 2,
+    isSubFocus: true,
+  };
+}
+
 function applyMapDotFilter(photos, fallbackCoord = null) {
   if (!els.scanMapMarkers || !els.scanMapLocations) return;
   for (const old of els.scanMapMarkers.querySelectorAll('.scan-map-focus-dot')) {
@@ -433,6 +469,8 @@ function applyMapDotFilter(photos, fallbackCoord = null) {
     for (const pin of els.scanMapMarkers.querySelectorAll('.scan-map-trip-pin')) {
       pin.style.opacity = '';
     }
+    state.mapFocusBounds = null;
+    updateMapFraming();
     return;
   }
 
@@ -462,6 +500,8 @@ function applyMapDotFilter(photos, fallbackCoord = null) {
     frag.append(dot);
   }
   els.scanMapMarkers.append(frag);
+  state.mapFocusBounds = computePointsBounds(photos, fallbackCoord);
+  updateMapFraming();
 }
 
 function renderFocusedTripPins(tripBounds) {
@@ -498,21 +538,27 @@ function updateMapFraming(focusedTrip = undefined) {
   let midLat;
   let midLon;
 
-  if (tripBounds) {
-    const rawLatSpan = Math.max(0, tripBounds.maxLat - tripBounds.minLat);
-    const rawLonSpan = Math.max(0, tripBounds.maxLon - tripBounds.minLon);
-    // Zoom in tight enough to frame a single state/region (e.g. Colorado or Japan)
-    // while scaling back smoothly for multi-country trips.
-    const latSpan = Math.min(120, Math.max(9, rawLatSpan * 1.45 + 6));
-    const lonSpan = Math.max(18, rawLonSpan * 1.45 + 12);
-    const ratio = Math.min(1, Math.max(0, (latSpan - 9) / 80));
-    H = Math.round(Math.min(VH, 290 + ratio * 110));
+  const focusBounds = state.mapFocusBounds || tripBounds;
+  if (focusBounds) {
+    const isSub = Boolean(focusBounds.isSubFocus);
+    const rawLatSpan = Math.max(0, focusBounds.maxLat - focusBounds.minLat);
+    const rawLonSpan = Math.max(0, focusBounds.maxLon - focusBounds.minLon);
+    // Top and bottom dots set the vertical zoom limits cleanly; sub-trips zoom tighter.
+    const latSpan = isSub
+      ? Math.min(90, Math.max(1.6, rawLatSpan * 1.4 + 0.7))
+      : Math.min(115, Math.max(4.0, rawLatSpan * 1.35 + 1.8));
+    const lonSpan = isSub
+      ? Math.max(3.2, rawLonSpan * 1.4 + 1.4)
+      : Math.max(8.0, rawLonSpan * 1.35 + 3.2);
+    const ratio = Math.min(1, Math.max(0, (latSpan - 4) / 80));
+    H = Math.round(Math.min(VH, 360 + ratio * 110));
 
     const vScale = H / (VH * (latSpan / 180));
     const hScale = rawLonSpan < 160 ? 360 / lonSpan : 1;
-    s = Math.max(1.6, Math.min(11.0, Math.min(vScale, hScale)));
-    midLat = tripBounds.midLat;
-    midLon = tripBounds.midLon;
+    const maxScale = isSub ? 28.0 : 24.0;
+    s = Math.max(1.8, Math.min(maxScale, Math.min(vScale, hScale)));
+    midLat = focusBounds.midLat;
+    midLon = focusBounds.midLon;
   } else if (!b || b.count === 0) {
     // Default inhabited-world band (crops Antarctica & high Arctic)
     H = Math.round(Math.min(VH, Math.min(340, Math.max(260, VH * 0.66))));
@@ -786,7 +832,7 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
-let atifRecorder = createAtifRecorder({ appVersion: 'v64', runKind: 'warm-restore' });
+let atifRecorder = createAtifRecorder({ appVersion: 'v65', runKind: 'warm-restore' });
 const computeGraph = createComputeGraph({
   concurrency: 2,
   onAttempt(attempt) {
@@ -913,7 +959,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
-    atifRecorder = createAtifRecorder({ appVersion: 'v64', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
+    atifRecorder = createAtifRecorder({ appVersion: 'v65', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
   }
   const stateChanged = task.state !== nextState;
   if (stateChanged) {
@@ -1283,6 +1329,7 @@ async function updateReconnectButton(dirHandle, progress = null) {
   if (!dirHandle || typeof dirHandle.entries !== 'function') {
     els.reconnectFolderBtn.hidden = true;
     els.heroReconnectBtn.hidden = true;
+    if (els.reconnectToast) els.reconnectToast.hidden = true;
     return;
   }
 
@@ -1310,11 +1357,20 @@ async function updateReconnectButton(dirHandle, progress = null) {
     els.reconnectFolderBtn.hidden = false;
     els.reconnectFolderBtn.disabled = state.busy;
   }
-  // Only prompt in the top nav when browser permission requires a click.
+  // Prompt via floating toast (not top navbar) when browser permission requires a click.
+  const needsPrompt = perm !== 'granted';
   if (els.heroReconnectBtn) {
     els.heroReconnectBtn.textContent = isResume ? `Resume "${dirHandle.name}"` : `Reconnect "${dirHandle.name}"`;
-    els.heroReconnectBtn.hidden = perm === 'granted';
+    els.heroReconnectBtn.hidden = !needsPrompt;
     els.heroReconnectBtn.disabled = state.busy;
+  }
+  if (els.reconnectToast) {
+    if (els.reconnectToastText) {
+      els.reconnectToastText.textContent = isResume
+        ? `Resume scanning "${dirHandle.name}" to finish your archive.`
+        : `Reconnect "${dirHandle.name}" to load full photo thumbnails.`;
+    }
+    els.reconnectToast.hidden = !needsPrompt || state.reconnectToastDismissed;
   }
 }
 
@@ -2249,24 +2305,7 @@ function renderFocusedTrip(previewTrip = null) {
     state.mosaicObserver = createMosaicObserver((p) => getPhotoSource(p));
     sectionsWrap.replaceChildren();
 
-    if (!hasLivePhotoAccess() && state.sourceLabel !== 'Sample Archive') {
-      const note = document.createElement('div');
-      note.className = 'mosaic-reconnect-note';
-      const text = document.createElement('span');
-      text.textContent = state.savedFolderHandle
-        ? `Reconnect "${state.savedFolderHandle.name}" to load full photo thumbnails.`
-        : 'Open your photo folder in Library to display photo thumbnails.';
-      note.appendChild(text);
-      if (state.savedFolderHandle) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'text-link';
-        btn.textContent = `Reconnect "${state.savedFolderHandle.name}"`;
-        btn.addEventListener('click', handleReconnectFolder);
-        note.appendChild(btn);
-      }
-      sectionsWrap.appendChild(note);
-    }
+    // Reconnect prompting lives in the floating #reconnect-toast (no inline mosaic banner).
 
     for (let segIdx = 0; segIdx < trip.segments.length; segIdx++) {
       if (filter && filter.segIdx !== segIdx) continue;
@@ -2539,6 +2578,22 @@ function renderHome(homeBases, opts) {
   }
 }
 
+function setLlmPendingDot(el, pending) {
+  if (!el) return;
+  const existing = el.querySelector('.llm-pending-dot');
+  if (pending) {
+    if (!existing) {
+      const dot = document.createElement('span');
+      dot.className = 'llm-pending-dot';
+      dot.title = 'Waiting on local LLM title/narration';
+      dot.setAttribute('aria-hidden', 'true');
+      el.appendChild(dot);
+    }
+  } else if (existing) {
+    existing.remove();
+  }
+}
+
 async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, narrative }) {
   const controller = new AbortController();
   state.focusedTripWork = controller;
@@ -2603,6 +2658,7 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
   const key = `${stableTripKey(trip)}\n${buildTripSummary(trip, state.osmCache)}`;
   let synthesis = state.synthesisCache.get(key);
   if (!synthesis) {
+    setLlmPendingDot(title, true);
     updateTask('llm', 'active', 'Preparing local synthesis…');
     synthesis = await generateTripSynthesis(trip, {
       osmCache: state.osmCache,
@@ -2613,6 +2669,7 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
         if (!signal.aborted) updateTask('llm', 'active', message, progress);
       },
     });
+    setLlmPendingDot(title, false);
     if (signal.aborted) return;
     if (synthesis.source !== 'offline-geo') {
       if (state.synthesisCache.size >= 30) state.synthesisCache.delete(state.synthesisCache.keys().next().value);
@@ -2648,6 +2705,12 @@ async function synthesizeFocusedSubSection(trip, segment, segIdx, filter, photos
     const online = navigator.onLine;
     const allowOnnxDownload = state.localFirstMode === 'full' && online;
     const label = filter.kind === 'day' ? (filter.dayLabel || filter.day) : (segment.place?.shortLabel || 'stop');
+    const sidebarSelector = filter.kind === 'day'
+      ? `[data-sub-key="day:${segIdx}:${filter.day}"] .sidebar-trip-title`
+      : `[data-sub-key="stop:${segIdx}"] .sidebar-trip-title`;
+    const sidebarTitleEl = els.sidebarTimeline?.querySelector(sidebarSelector);
+    setLlmPendingDot(segTitle, true);
+    setLlmPendingDot(sidebarTitleEl, true);
     updateTask('llm', 'active', `Writing ${label}…`);
     const artifact = await computeGraph.schedule({
       type: 'sub-synthesis',
@@ -2660,7 +2723,7 @@ async function synthesizeFocusedSubSection(trip, segment, segIdx, filter, photos
       },
       inputsHash: `${photos.length}:${state.localFirstMode}:${online ? 1 : 0}`,
       modelId: allowOnnxDownload ? 'local-llm' : 'offline-geo',
-      version: 'v62',
+      version: 'v65',
       run: async ({ signal: dagSignal }) => {
         const combined = AbortSignal.any([signal, dagSignal]);
         const out = await generateSubSectionSynthesis(trip, segment, {
@@ -2687,6 +2750,8 @@ async function synthesizeFocusedSubSection(trip, segment, segIdx, filter, photos
       updateTask('llm', 'failed', err?.message || 'Sub-section synthesis failed');
       return null;
     });
+    setLlmPendingDot(segTitle, false);
+    setLlmPendingDot(sidebarTitleEl, false);
     result = artifact?.value || null;
     if (signal.aborted) {
       if (state.subSectionWork === controller || !state.subSectionWork) {
@@ -2969,6 +3034,10 @@ async function init() {
   });
   els.resolveOsmBtn.addEventListener('click', handleResolveOsm);
   els.resetOptsBtn.addEventListener('click', resetOptions);
+  els.reconnectToastDismiss?.addEventListener('click', () => {
+    state.reconnectToastDismissed = true;
+    if (els.reconnectToast) els.reconnectToast.hidden = true;
+  });
 
   // Opt-in RustFS / static JSON lineage manifest watcher (ETag / If-None-Match)
   const MANIFEST_URL_KEY = 'chronograph.manifestUrl';

@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=64" />
+  <link rel="stylesheet" href="./styles.css?v=65" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -23,26 +23,25 @@
           <span id="nav-home-label" class="nav-home-label"></span>
           <span id="nav-home-since" class="nav-home-since mono"></span>
         </button>
-
-        <button id="hero-reconnect-btn" type="button" class="btn btn-nav" hidden>Reconnect folder</button>
       </div>
+
+      <div id="trip-hero-caption" class="nav-trip-caption" hidden aria-live="polite"></div>
 
       <div class="header-right">
         <span id="offline-notice" class="offline-notice" role="status" hidden>Offline — saved archive ready</span>
         <button id="scan-activity" type="button" class="scan-pill" aria-controls="pipeline-tasks" aria-expanded="false" hidden></button>
-        <label class="sr-only" for="theme-select">Appearance theme</label>
-        <select id="theme-select" class="theme-select" aria-label="Appearance theme">
-          <option value="japanese-glass">Japanese Glass</option>
-          <option value="adaptive">Adaptive Color</option>
-          <option value="swiss-mono">Swiss Mono</option>
-          <option value="sumi-dark">Sumi Dark</option>
-        </select>
         <button id="open-library-btn" type="button" class="nav-btn" aria-haspopup="dialog">Settings<span class="settings-about-label"> &amp; About</span></button>
       </div>
     </div>
     <progress id="pipeline-progress" class="pipeline-progress" max="100" aria-label="Current task progress" hidden></progress>
     <span id="pipeline-announcement" class="sr-only" role="status"></span>
   </header>
+
+  <div id="reconnect-toast" class="reconnect-toast" role="status" aria-live="polite" hidden>
+    <span id="reconnect-toast-text" class="reconnect-toast-text">Reconnect folder to load full photo thumbnails.</span>
+    <button id="hero-reconnect-btn" type="button" class="btn btn-primary btn-small">Reconnect</button>
+    <button id="reconnect-toast-dismiss" type="button" class="reconnect-toast-close" aria-label="Dismiss">&times;</button>
+  </div>
 
   <main id="app-main" class="workspace-shell">
     <aside id="timeline-sidebar" class="timeline-sidebar" aria-label="Trip timeline">
@@ -81,7 +80,6 @@
               <div id="scan-map-markers" aria-hidden="true"></div>
             </div>
           </figure>
-          <div id="trip-hero-caption" class="trip-hero-caption" hidden aria-live="polite"></div>
         </div>
       </section>
 
@@ -161,6 +159,19 @@
         </div>
         <button id="close-library-btn" type="button" class="text-link">Close</button>
       </div>
+
+      <section class="sheet-section">
+        <h3>Appearance</h3>
+        <div class="sheet-actions">
+          <label class="sheet-sub" for="theme-select">Theme</label>
+          <select id="theme-select" class="theme-select" aria-label="Appearance theme">
+            <option value="japanese-glass">Japanese Glass</option>
+            <option value="adaptive">Adaptive Color</option>
+            <option value="swiss-mono">Swiss Mono</option>
+            <option value="sumi-dark">Sumi Dark</option>
+          </select>
+        </div>
+      </section>
 
       <section class="sheet-section">
         <h3>Photo Folder</h3>
@@ -311,6 +322,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=64"></script>
+  <script type="module" src="./app.js?v=65"></script>
 </body>
 </html>
