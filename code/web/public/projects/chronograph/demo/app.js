@@ -19,7 +19,7 @@ import {
   generateSubSectionSynthesis,
   generateTripSynthesis,
   prefetchLocalModel,
-} from './prompt-suggester.js?v=71';
+} from './prompt-suggester.js?v=82';
 import {
   clearPhotoThumbCache,
   createMosaicObserver,
@@ -27,7 +27,7 @@ import {
   onPhotoColorReady,
   requestPhotoThumb,
 } from './photo-thumbs.js?v=73';
-import { createReflectionSection, stableTripKey } from './reflections.js?v=71';
+import { createReflectionSection, stableTripKey } from './reflections.js?v=82';
 import {
   clearScanProgress,
   deleteScan,
@@ -65,6 +65,9 @@ import { parseUrlState, serializeUrlState } from './url-state.js?v=49';
 const HOME_STORAGE_KEY = 'browser-trip-clustering.home';
 const LOCAL_FIRST_STORAGE_KEY = 'browser-trip-clustering.localFirstMode';
 const ONBOARDING_CONFIRMED_KEY = 'chronograph.homeConfirmedArchive';
+const STORAGE_MIGRATION_KEY = 'chronograph.migrationVersion';
+const STORAGE_MIGRATION_VERSION = 82;
+const LLM_RECIPE_VERSION = 'v2-landmarks';
 const LOCAL_FIRST_DESCRIPTIONS = {
   strict: 'Zero external requests. Uses only the bundled offline 31,857-city gazetteer and local device storage.',
   places: 'Sends only rounded ~1 km stop coordinates to OpenStreetMap Nominatim (cached locally). No model downloads.',
@@ -3106,7 +3109,7 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
     updateTask('osm', allowOsm ? 'done' : 'skipped', osmReason);
   }
 
-  const key = `${stableTripKey(trip)}\n${buildTripSummary(trip, state.osmCache)}`;
+  const key = `${LLM_RECIPE_VERSION}\n${stableTripKey(trip)}\n${buildTripSummary(trip, state.osmCache)}`;
   let synthesis = state.synthesisCache.get(key);
   if (!synthesis) {
     setLlmPendingDot(title, true);
@@ -3375,28 +3378,34 @@ function applyFilteredTrips(result, focusedKey = null) {
 function applyOfflineLandmarksToTrips(trips) {
   if (!Array.isArray(trips) || !state.landmarks.length) return;
   for (const trip of trips) {
+    let promoted = false;
     for (const seg of trip.segments || []) {
       if (!isValidCoord(seg.centroidLat, seg.centroidLon)) continue;
       const lm = lookupOfflineLandmark(seg.centroidLat, seg.centroidLon, state.landmarks);
       if (!lm) continue;
       const key = geocodeCellKey(seg.centroidLat, seg.centroidLon);
-      if (!state.osmCache.get(key)?.enriched) {
-        state.osmCache.set(key, {
-          key,
-          name: seg.place?.shortLabel || lm.name,
-          region: lm.region || seg.place?.region || null,
-          country: seg.place?.country || null,
-          landmark: lm.name,
-          placeKind: lm.kind,
-          source: 'offline-landmark',
-          enriched: true,
-        });
-      }
+      const existing = state.osmCache.get(key);
+      // Merge bundled landmark even if an older Nominatim entry already cached the trailhead village
+      state.osmCache.set(key, {
+        ...(existing || {}),
+        key,
+        name: existing?.name || seg.place?.shortLabel || lm.name,
+        region: existing?.region || lm.region || seg.place?.region || null,
+        country: existing?.country || seg.place?.country || null,
+        landmark: lm.name,
+        placeKind: lm.kind,
+        source: existing?.source || 'offline-landmark',
+        enriched: true,
+      });
       // Promote iconic mountain & national park landmarks over trailhead villages (e.g. Tarakea -> Mount Kilimanjaro)
       if ((lm.kind === 'mountain' || lm.kind === 'national_park') && seg.place) {
         seg.place.landmark = lm.name;
         seg.place.shortLabel = lm.name;
+        promoted = true;
       }
+    }
+    if (promoted) {
+      trip.destinationLabel = formatCleanTripTitle(trip);
     }
   }
 }
@@ -3431,6 +3440,17 @@ function resetOptions() {
 
 async function init() {
   setBusy(true);
+
+  // Client migration: invalidate stale LLM synthesis caches when landmark/prompt recipes roll
+  try {
+    const prevMigration = Number(localStorage.getItem(STORAGE_MIGRATION_KEY) || 0);
+    if (prevMigration < STORAGE_MIGRATION_VERSION) {
+      computeGraph.clearCache();
+      state.synthesisCache.clear();
+      state.subSynthesisCache.clear();
+      localStorage.setItem(STORAGE_MIGRATION_KEY, String(STORAGE_MIGRATION_VERSION));
+    }
+  } catch {}
 
   const initialUrlState = parseUrlState(window.location.search);
   state.pendingUrlState = initialUrlState;

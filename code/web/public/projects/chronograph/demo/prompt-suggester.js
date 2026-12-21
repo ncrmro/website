@@ -295,7 +295,7 @@ export function buildTripSummary(trip, osmCache = null) {
       : trip.startDay || 'unknown dates';
 
   const lines = [
-    `Destination: ${trip.destinationLabel || 'Unknown'}`,
+    `Destination: ${trip.destinationLabel || formatCleanTripTitle(trip) || 'Unknown'}`,
     `Dates: ${dateSpan} (${trip.durationDays || 1} days, ${trip.awayPhotoCount || 0} photos)`,
   ];
 
