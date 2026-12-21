@@ -1386,6 +1386,34 @@ main {
   padding-left: 10px;
 }
 
+/* Progressive top-navbar journeys / back-to-all-trips pill */
+.nav-journeys-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.nav-journeys-pill:hover {
+  border-color: var(--accent);
+}
+
+.nav-journeys-pill .sidebar-count {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
 /* Progressive top-navbar trip identity */
 .nav-trip-caption {
   flex: 1 1 auto;

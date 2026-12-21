@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=65" />
+  <link rel="stylesheet" href="./styles.css?v=66" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -22,6 +22,11 @@
           <span class="nav-home-dot" aria-hidden="true"></span>
           <span id="nav-home-label" class="nav-home-label"></span>
           <span id="nav-home-since" class="nav-home-since mono"></span>
+        </button>
+
+        <button id="nav-journeys-btn" type="button" class="nav-journeys-pill" title="All trips & journeys" hidden>
+          <span id="nav-journeys-label">Journeys</span>
+          <span id="sidebar-count" class="sidebar-count mono">0 trips</span>
         </button>
       </div>
 
@@ -59,13 +64,6 @@
         <progress id="pipeline-sidebar-progress" class="pipeline-sidebar-progress" max="100" aria-label="Archive task progress"></progress>
         <ul id="pipeline-task-list"></ul>
       </section>
-
-      <div class="sidebar-head">
-        <div class="sidebar-title-row">
-          <span class="eyebrow">Journeys</span>
-          <span id="sidebar-count" class="sidebar-count mono">0 trips</span>
-        </div>
-      </div>
 
       <div id="sidebar-timeline-list" class="sidebar-timeline-list" aria-live="polite"></div>
     </aside>
@@ -322,6 +320,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=65"></script>
+  <script type="module" src="./app.js?v=66"></script>
 </body>
 </html>

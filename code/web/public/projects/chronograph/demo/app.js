@@ -105,6 +105,8 @@ const els = {
   scanMapLocations: document.getElementById('scan-map-locations'),
   scanMapMarkers: document.getElementById('scan-map-markers'),
   sidebarCount: document.getElementById('sidebar-count'),
+  navJourneysBtn: document.getElementById('nav-journeys-btn'),
+  navJourneysLabel: document.getElementById('nav-journeys-label'),
   sidebarTimelineList: document.getElementById('sidebar-timeline-list'),
   introOnboarding: document.getElementById('intro-onboarding'),
   heroOpenBtn: document.getElementById('hero-open-btn'),
@@ -832,7 +834,7 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
-let atifRecorder = createAtifRecorder({ appVersion: 'v65', runKind: 'warm-restore' });
+let atifRecorder = createAtifRecorder({ appVersion: 'v66', runKind: 'warm-restore' });
 const computeGraph = createComputeGraph({
   concurrency: 2,
   onAttempt(attempt) {
@@ -959,7 +961,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
-    atifRecorder = createAtifRecorder({ appVersion: 'v65', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
+    atifRecorder = createAtifRecorder({ appVersion: 'v66', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
   }
   const stateChanged = task.state !== nextState;
   if (stateChanged) {
@@ -1094,6 +1096,8 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
   const segments = trip.segments || [];
   const multiStop = segments.length > 1;
   const totalDays = trip.durationDays || 1;
+  if (els.navJourneysBtn) els.navJourneysBtn.hidden = false;
+  if (els.navJourneysLabel) els.navJourneysLabel.textContent = `← All trips (${state.visibleTrips.length})`;
   if (els.sidebarCount) {
     els.sidebarCount.textContent = multiStop
       ? `${segments.length} stops · ${totalDays}d`
@@ -1104,15 +1108,7 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
   const frag = document.createDocumentFragment();
   let staggerIdx = 0;
 
-  const backBtn = document.createElement('button');
-  backBtn.type = 'button';
-  backBtn.className = 'timeline-back-btn' + animClass;
-  if (animate) backBtn.style.setProperty('--stagger', '0ms');
-  backBtn.textContent = `← All trips (${state.visibleTrips.length})`;
-  backBtn.addEventListener('click', exitTripDrilldown);
-  frag.appendChild(backBtn);
-
-  // Pinned focused trip header card
+  // Pinned focused trip header card (All trips + stop/day summary now live in the top navbar)
   const tripBtn = document.createElement('button');
   tripBtn.type = 'button';
   tripBtn.dataset.subKey = 'trip';
@@ -1234,6 +1230,8 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
     renderSidebarTripDetail(trips[activeIndex]);
     return;
   }
+  if (els.navJourneysBtn) els.navJourneysBtn.hidden = trips.length === 0 && !scanning;
+  if (els.navJourneysLabel) els.navJourneysLabel.textContent = 'Journeys';
   if (els.sidebarCount) {
     els.sidebarCount.textContent = scanning
       ? `${trips.length} trip${trips.length === 1 ? '' : 's'}…`
@@ -3037,6 +3035,13 @@ async function init() {
   els.reconnectToastDismiss?.addEventListener('click', () => {
     state.reconnectToastDismissed = true;
     if (els.reconnectToast) els.reconnectToast.hidden = true;
+  });
+  els.navJourneysBtn?.addEventListener('click', () => {
+    if (state.sidebarMode === 'trip-detail') {
+      exitTripDrilldown();
+    } else if (state.visibleTrips.length > 0) {
+      els.tripsDrawer.showModal();
+    }
   });
 
   // Opt-in RustFS / static JSON lineage manifest watcher (ETag / If-None-Match)
