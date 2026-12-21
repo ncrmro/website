@@ -61,6 +61,17 @@ const els = {
   scanProgress: document.getElementById('scan-progress'),
   scanHint: document.getElementById('scan-hint'),
   liveScanStage: document.getElementById('live-scan-stage'),
+  stepDiscover: document.getElementById('step-discover'),
+  stepDiscoverMeta: document.getElementById('step-discover-meta'),
+  stepExif: document.getElementById('step-exif'),
+  stepExifMeta: document.getElementById('step-exif-meta'),
+  stepHomes: document.getElementById('step-homes'),
+  stepHomesMeta: document.getElementById('step-homes-meta'),
+  stepTrips: document.getElementById('step-trips'),
+  stepTripsMeta: document.getElementById('step-trips-meta'),
+  scanStageProgress: document.getElementById('scan-stage-progress'),
+  scanHomeBar: document.getElementById('scan-home-bar'),
+  scanHomeBadge: document.getElementById('scan-home-badge'),
   scanHomeHeadline: document.getElementById('scan-home-headline'),
   scanHomeSub: document.getElementById('scan-home-sub'),
   scanMetrics: document.getElementById('scan-metrics'),
@@ -331,23 +342,62 @@ function setBusy(isBusy) {
   }
 }
 
+function setStepperState(stepEl, metaEl, stateName, metaText) {
+  if (!stepEl) return;
+  stepEl.dataset.state = stateName;
+  const dot = stepEl.querySelector('.scan-step-dot');
+  if (dot) {
+    if (!dot.dataset.num) dot.dataset.num = dot.textContent.trim();
+    dot.textContent = stateName === 'done' ? '✓' : dot.dataset.num;
+  }
+  if (metaEl && typeof metaText === 'string') {
+    metaEl.textContent = metaText;
+  }
+}
+
+function resetTripSkeletonSlots() {
+  if (!els.scanTripsPreview) return;
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < 6; i++) {
+    const card = document.createElement('div');
+    card.className = 'scan-trip-card is-skeleton';
+    card.setAttribute('aria-hidden', 'true');
+    const l1 = document.createElement('div');
+    l1.className = 'skel-line skel-title';
+    const l2 = document.createElement('div');
+    l2.className = 'skel-line skel-meta';
+    card.append(l1, l2);
+    frag.append(card);
+  }
+  els.scanTripsPreview.replaceChildren(frag);
+}
+
 function showScanProgress(phase, message) {
   els.scanActivity.textContent = phase;
   els.scanActivity.hidden = false;
-  els.liveScanStrip.hidden = false;
-  els.scanProgress.hidden = false;
-  els.scanProgress.removeAttribute('value');
   els.scanStatus.textContent = message;
-  els.scanHint.textContent = 'Keep this tab open — progress checkpoints automatically.';
   if (els.liveScanStage) {
+    els.liveScanStrip.hidden = true;
     els.liveScanStage.hidden = false;
     els.emptyHero.hidden = true;
     els.tripFocus.hidden = true;
+    els.scanStageProgress?.removeAttribute('value');
+    setStepperState(els.stepDiscover, els.stepDiscoverMeta, 'active', 'Walking folders…');
+    setStepperState(els.stepExif, els.stepExifMeta, 'pending', 'Waiting for files');
+    setStepperState(els.stepHomes, els.stepHomesMeta, 'pending', 'Inferring home base');
+    setStepperState(els.stepTrips, els.stepTripsMeta, 'pending', 'Building journeys');
+    els.scanMetrics.textContent = message;
+    els.scanHomeBar?.classList.add('is-pending');
+    if (els.scanHomeBadge) els.scanHomeBadge.textContent = 'Analyzing density…';
     els.scanHomeHeadline.textContent = 'Locating home base…';
-    els.scanHomeSub.textContent = 'Streaming folders and EXIF coordinates locally — separating home stays from journeys as photos arrive.';
-    els.scanMetrics.textContent = '';
-    els.scanTripsSection.hidden = true;
-    els.scanTripsPreview.replaceChildren();
+    els.scanHomeSub.textContent = 'Separating residential stays from away journeys locally on-device.';
+    els.scanTripsCount.textContent = 'Waiting for away clusters…';
+    resetTripSkeletonSlots();
+  } else {
+    els.liveScanStrip.hidden = false;
+    els.scanProgress.hidden = false;
+    els.scanProgress.removeAttribute('value');
+    els.scanHint.textContent = 'Keep this tab open — progress checkpoints automatically.';
   }
 }
 
@@ -497,16 +547,51 @@ function dirPriorityScore(relPath) {
   return 100;
 }
 
-function renderLiveClusterPreview(records, { scanned, discovered, foldersWalked, walkDone, elapsedMs }) {
+function updateStepperProgress({ scanned, discovered, geotagged, foldersWalked, walkDone, elapsedMs, final = false }) {
   if (!els.liveScanStage) return;
   const rate = elapsedMs > 250 ? Math.round((scanned * 1000) / elapsedMs) : 0;
-  const metricParts = [
-    `${scanned.toLocaleString()} / ${discovered.toLocaleString()} files`,
-    `${records.length.toLocaleString()} geotagged`,
+
+  // Step 1: Discover
+  const folderText = foldersWalked > 0 ? ` · ${foldersWalked.toLocaleString()} folders` : '';
+  setStepperState(
+    els.stepDiscover,
+    els.stepDiscoverMeta,
+    walkDone ? 'done' : 'active',
+    `${discovered.toLocaleString()} files${folderText}`,
+  );
+
+  // Step 2: Read EXIF
+  const exifState = final ? 'done' : scanned > 0 ? 'active' : 'pending';
+  const rateText = rate > 0 && !final ? ` · ${rate.toLocaleString()}/s` : '';
+  setStepperState(
+    els.stepExif,
+    els.stepExifMeta,
+    exifState,
+    scanned > 0 ? `${geotagged.toLocaleString()} geotagged${rateText}` : 'Waiting for files',
+  );
+
+  // Overall progress bar & foot metrics
+  if (els.scanStageProgress) {
+    if (walkDone && discovered > 0) {
+      els.scanStageProgress.max = discovered;
+      els.scanStageProgress.value = Math.min(discovered, scanned);
+    } else {
+      els.scanStageProgress.removeAttribute('value');
+    }
+  }
+
+  const pct = walkDone && discovered > 0 ? ` (${Math.min(100, Math.floor((100 * scanned) / discovered))}%)` : '';
+  const parts = [
+    `${scanned.toLocaleString()} / ${discovered.toLocaleString()} files${pct}`,
+    `${geotagged.toLocaleString()} geotagged`,
   ];
-  if (foldersWalked > 0) metricParts.push(`${foldersWalked.toLocaleString()} folders${walkDone ? '' : '…'}`);
-  if (rate > 0) metricParts.push(`${rate.toLocaleString()}/s`);
-  els.scanMetrics.textContent = metricParts.join(' · ');
+  if (rate > 0 && !final) parts.push(`${rate.toLocaleString()}/s`);
+  els.scanMetrics.textContent = parts.join(' · ');
+}
+
+function renderLiveClusterPreview(records, stats) {
+  if (!els.liveScanStage) return;
+  updateStepperProgress({ ...stats, geotagged: records.length });
 
   if (records.length < 8) return;
 
@@ -514,11 +599,16 @@ function renderLiveClusterPreview(records, { scanned, discovered, foldersWalked,
   const result = clusterPhotos(records, opts);
   const { homeBases, trips } = result;
 
-  // Update live home base markers on the scan map
+  // Step 3: Separate Homes (in-place update, fixed height)
   els.scanMapMarkers?.replaceChildren();
   if (homeBases.length > 0) {
     const names = homeBases.map(({ shortLabel }) => shortLabel).join(' → ');
-    els.scanHomeHeadline.textContent = `Home: ${names}`;
+    setStepperState(els.stepHomes, els.stepHomesMeta, stats.final ? 'done' : 'active', names);
+    els.scanHomeBar?.classList.remove('is-pending');
+    if (els.scanHomeBadge) {
+      els.scanHomeBadge.textContent = `${homeBases.length} home base${homeBases.length === 1 ? '' : 's'} detected`;
+    }
+    els.scanHomeHeadline.textContent = names;
     els.scanHomeSub.textContent =
       homeBases.length > 1
         ? homeBases
@@ -535,33 +625,48 @@ function renderLiveClusterPreview(records, { scanned, discovered, foldersWalked,
     }
     els.scanMap?.toggleAttribute('data-empty', false);
   } else {
-    els.scanHomeHeadline.textContent = `Mapping ${records.length.toLocaleString()} geotagged photos…`;
+    setStepperState(els.stepHomes, els.stepHomesMeta, 'active', `Sampling ${records.length.toLocaleString()} points…`);
   }
 
-  // Show first high-confidence trips as they emerge
+  // Step 4: Cluster Trips (in-place update into 6 pre-allocated slots — zero layout shift)
   const distinctTrips = trips.filter((t) => t.category === 'distinct_trip');
   const displayTrips = (distinctTrips.length > 0 ? distinctTrips : trips).slice(0, 6);
+  const tripSummary = `${distinctTrips.length} distinct trip${distinctTrips.length === 1 ? '' : 's'}`;
+  setStepperState(
+    els.stepTrips,
+    els.stepTripsMeta,
+    stats.final ? 'done' : displayTrips.length > 0 ? 'active' : 'pending',
+    displayTrips.length > 0 ? tripSummary : 'Waiting for away clusters',
+  );
+
   if (displayTrips.length > 0) {
-    els.scanTripsSection.hidden = false;
-    els.scanTripsCount.textContent = `${distinctTrips.length} distinct trip${distinctTrips.length === 1 ? '' : 's'} (${trips.length} total)`;
-    const frag = document.createDocumentFragment();
-    for (const trip of displayTrips) {
-      const card = document.createElement('div');
-      card.className = 'scan-trip-card';
-
-      const title = document.createElement('div');
-      title.className = 'scan-trip-title';
-      title.textContent = trip.title || 'Journey';
-
-      const meta = document.createElement('div');
-      meta.className = 'scan-trip-meta';
-      const dist = typeof trip.medianDistanceKm === 'number' ? ` · ${Math.round(trip.medianDistanceKm).toLocaleString()} km` : '';
-      meta.textContent = `${trip.startDay} → ${trip.endDay} · ${trip.durationDays}d · ${trip.photoCount} photos${dist}`;
-
-      card.append(title, meta);
-      frag.append(card);
+    els.scanTripsCount.textContent = `${tripSummary} (${trips.length} total)`;
+    const slots = [...els.scanTripsPreview.children];
+    for (let i = 0; i < 6; i++) {
+      const card = slots[i];
+      if (!card) break;
+      const trip = displayTrips[i];
+      if (trip) {
+        card.className = 'scan-trip-card';
+        card.removeAttribute('aria-hidden');
+        const dist = typeof trip.medianDistanceKm === 'number' ? ` · ${Math.round(trip.medianDistanceKm).toLocaleString()} km` : '';
+        const title = document.createElement('div');
+        title.className = 'scan-trip-title';
+        title.textContent = trip.title || 'Journey';
+        const meta = document.createElement('div');
+        meta.className = 'scan-trip-meta';
+        meta.textContent = `${trip.startDay} → ${trip.endDay} · ${trip.durationDays}d · ${trip.photoCount} photos${dist}`;
+        card.replaceChildren(title, meta);
+      } else if (!card.classList.contains('is-skeleton')) {
+        card.className = 'scan-trip-card is-skeleton';
+        card.setAttribute('aria-hidden', 'true');
+        const l1 = document.createElement('div');
+        l1.className = 'skel-line skel-title';
+        const l2 = document.createElement('div');
+        l2.className = 'skel-line skel-meta';
+        card.replaceChildren(l1, l2);
+      }
     }
-    els.scanTripsPreview.replaceChildren(frag);
   }
 }
 
@@ -813,6 +918,15 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
           ? `Scanning "${sourceLabel}" — ${scanned.toLocaleString()} of ${discovered.toLocaleString()} (${pct}%) · ${records.length.toLocaleString()} geotagged${resumedNote}`
           : `Streaming "${sourceLabel}" — ${scanned.toLocaleString()} scanned of ${discovered.toLocaleString()} found${folderNote} · ${records.length.toLocaleString()} geotagged${resumedNote}`;
 
+        updateStepperProgress({
+          scanned,
+          discovered,
+          geotagged: records.length,
+          foldersWalked,
+          walkDone,
+          elapsedMs: now - startedAt,
+        });
+
         if (
           now - lastClusterUpdate >= LIVE_CLUSTER_INTERVAL_MS &&
           records.length !== lastClusteredCount
@@ -840,6 +954,7 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
     foldersWalked,
     walkDone: true,
     elapsedMs: performance.now() - startedAt,
+    final: true,
   });
   flushCheckpoint(true);
   await checkpointChain;

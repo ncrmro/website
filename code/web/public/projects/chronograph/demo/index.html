@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=27" />
+  <link rel="stylesheet" href="./styles.css?v=28" />
 </head>
 <body>
   <header class="top-bar">
@@ -50,13 +50,44 @@
     </div>
 
     <section id="live-scan-stage" class="live-scan-stage" aria-label="Live archive reconstruction" hidden>
-      <div class="scan-stage-header">
-        <div>
-          <p class="eyebrow">Live Reconstruction · On-Device</p>
-          <h2 id="scan-home-headline" class="scan-home-headline">Locating home base…</h2>
-          <p id="scan-home-sub" class="scan-home-sub">Streaming folders and EXIF coordinates locally — separating home stays from journeys as photos arrive.</p>
+      <div class="scan-stepper-shell">
+        <ol id="scan-stepper" class="scan-stepper" aria-label="Scan progress steps">
+          <li id="step-discover" class="scan-step" data-state="active">
+            <span class="scan-step-dot" aria-hidden="true">1</span>
+            <div class="scan-step-body">
+              <span class="scan-step-label">Discover</span>
+              <span id="step-discover-meta" class="scan-step-meta mono">Walking folders…</span>
+            </div>
+          </li>
+          <li id="step-exif" class="scan-step" data-state="pending">
+            <span class="scan-step-dot" aria-hidden="true">2</span>
+            <div class="scan-step-body">
+              <span class="scan-step-label">Read EXIF</span>
+              <span id="step-exif-meta" class="scan-step-meta mono">Waiting for files</span>
+            </div>
+          </li>
+          <li id="step-homes" class="scan-step" data-state="pending">
+            <span class="scan-step-dot" aria-hidden="true">3</span>
+            <div class="scan-step-body">
+              <span class="scan-step-label">Separate Homes</span>
+              <span id="step-homes-meta" class="scan-step-meta mono">Inferring home base</span>
+            </div>
+          </li>
+          <li id="step-trips" class="scan-step" data-state="pending">
+            <span class="scan-step-dot" aria-hidden="true">4</span>
+            <div class="scan-step-body">
+              <span class="scan-step-label">Cluster Trips</span>
+              <span id="step-trips-meta" class="scan-step-meta mono">Building journeys</span>
+            </div>
+          </li>
+        </ol>
+        <div class="scan-stepper-track">
+          <progress id="scan-stage-progress" class="scan-progress" aria-label="Overall scan progress"></progress>
+          <div class="scan-stepper-foot">
+            <span id="scan-metrics" class="scan-metrics mono" aria-live="polite">Starting local scan…</span>
+            <span class="scan-checkpoint-note">Keep this tab open — checkpoints automatically</span>
+          </div>
         </div>
-        <div id="scan-metrics" class="scan-metrics mono" aria-live="polite"></div>
       </div>
 
       <figure id="scan-map" class="home-map scan-stage-map" aria-label="Live world photo map" data-empty>
@@ -66,12 +97,28 @@
         <div class="home-map-skeleton" aria-hidden="true"></div>
       </figure>
 
-      <div id="scan-trips-section" class="scan-trips-section" hidden>
+      <div id="scan-home-bar" class="scan-home-bar is-pending" aria-live="polite">
+        <div class="scan-home-bar-top">
+          <span class="eyebrow">Home Base Separation</span>
+          <span id="scan-home-badge" class="scan-home-badge mono">Analyzing density…</span>
+        </div>
+        <div id="scan-home-headline" class="scan-home-headline">Locating home base…</div>
+        <div id="scan-home-sub" class="scan-home-sub">Separating residential stays from away journeys locally on-device.</div>
+      </div>
+
+      <div id="scan-trips-section" class="scan-trips-section">
         <div class="scan-trips-head">
           <p class="eyebrow">First High-Confidence Journeys</p>
-          <span id="scan-trips-count" class="scan-trips-count mono"></span>
+          <span id="scan-trips-count" class="scan-trips-count mono">Waiting for away clusters…</span>
         </div>
-        <div id="scan-trips-preview" class="scan-trips-preview"></div>
+        <div id="scan-trips-preview" class="scan-trips-preview">
+          <div class="scan-trip-card is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
+          <div class="scan-trip-card is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
+          <div class="scan-trip-card is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
+          <div class="scan-trip-card is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
+          <div class="scan-trip-card is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
+          <div class="scan-trip-card is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
+        </div>
       </div>
     </section>
 
@@ -253,6 +300,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=27"></script>
+  <script type="module" src="./app.js?v=28"></script>
 </body>
 </html>
