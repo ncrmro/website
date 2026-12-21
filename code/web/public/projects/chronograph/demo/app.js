@@ -694,30 +694,23 @@ function renderLiveClusterPreview(records, stats) {
   const result = clusterPhotos(records, opts);
   const { homeBases, trips } = result;
 
-  // Step 3: Separate Homes (in-place update, fixed height)
+  // Step 3: Separate Homes (show only the most recent home base)
   els.scanMapMarkers?.replaceChildren();
   if (homeBases.length > 0) {
-    const names = homeBases.map(({ shortLabel }) => shortLabel).join(' → ');
-    setStepperState(els.stepHomes, els.stepHomesMeta, stats.final ? 'done' : 'active', names);
+    const currentHome = [...homeBases].sort((a, b) => (b.endDay || '').localeCompare(a.endDay || ''))[0];
+    setStepperState(els.stepHomes, els.stepHomesMeta, stats.final ? 'done' : 'active', currentHome.shortLabel);
     els.scanHomeBar?.classList.remove('is-pending');
     if (els.scanHomeBadge) {
-      els.scanHomeBadge.textContent = `${homeBases.length} home base${homeBases.length === 1 ? '' : 's'} detected`;
+      els.scanHomeBadge.textContent = currentHome.startDay ? `Since ${currentHome.startDay.slice(0, 7)}` : 'Current home';
     }
-    els.scanHomeHeadline.textContent = names;
-    els.scanHomeSub.textContent =
-      homeBases.length > 1
-        ? homeBases
-            .map((hb) => `${hb.shortLabel} (${hb.startDay.slice(0, 7)}–${hb.endDay.slice(0, 7)})`)
-            .join(' · ')
-        : `${homeBases[0].label} · separated from away journeys`;
-    for (const { lat, lon, label } of homeBases) {
-      const marker = document.createElement('span');
-      marker.className = 'home-map-marker';
-      marker.title = `Home: ${label}`;
-      marker.style.left = `${((lon + 180) / 360) * 100}%`;
-      marker.style.top = `${((90 - lat) / 180) * 100}%`;
-      els.scanMapMarkers?.append(marker);
-    }
+    els.scanHomeHeadline.textContent = currentHome.shortLabel;
+    els.scanHomeSub.textContent = `${currentHome.label} · separated from away journeys`;
+    const marker = document.createElement('span');
+    marker.className = 'home-map-marker';
+    marker.title = `Home: ${currentHome.label}`;
+    marker.style.left = `${((currentHome.lon + 180) / 360) * 100}%`;
+    marker.style.top = `${((90 - currentHome.lat) / 180) * 100}%`;
+    els.scanMapMarkers?.append(marker);
     els.scanMap?.toggleAttribute('data-empty', false);
   } else {
     setStepperState(els.stepHomes, els.stepHomesMeta, 'active', `Sampling ${records.length.toLocaleString()} points…`);
@@ -1565,44 +1558,40 @@ function renderHome(homeBases, opts) {
     return;
   }
 
-  const names = homeBases.map(({ shortLabel }) => shortLabel).join(' → ');
-  const basis = HOME_BASIS_LABELS[homeBases[0].basis] || homeBases[0].basis;
-  const subText =
-    homeBases.length > 1
-      ? homeBases
-          .map((hb) => `${hb.shortLabel} (${hb.startDay.slice(0, 7)}–${hb.endDay.slice(0, 7)})`)
-          .join(' · ')
-      : `${homeBases[0].label} · ${basis}`;
-  els.statHome.textContent = names;
+  const currentHome = [...homeBases].sort((a, b) => (b.endDay || '').localeCompare(a.endDay || ''))[0];
+  const basis = HOME_BASIS_LABELS[currentHome.basis] || currentHome.basis;
+  const sinceNote = currentHome.startDay ? ` · since ${currentHome.startDay.slice(0, 7)}` : '';
+  const subText = `${currentHome.label} · ${basis}${sinceNote}`;
+  els.statHome.textContent = currentHome.shortLabel;
   els.statHomeSub.textContent = subText;
 
   if (els.scanHomeBar) {
     els.scanHomeBar.classList.remove('is-pending');
     if (els.scanHomeBadge) {
-      els.scanHomeBadge.textContent = `${homeBases.length} home base${homeBases.length === 1 ? '' : 's'} · ${state.records.length.toLocaleString()} geotagged`;
+      els.scanHomeBadge.textContent = currentHome.startDay
+        ? `Since ${currentHome.startDay.slice(0, 7)}`
+        : `${state.records.length.toLocaleString()} geotagged`;
     }
-    els.scanHomeHeadline.textContent = names;
-    els.scanHomeSub.textContent = subText;
+    els.scanHomeHeadline.textContent = currentHome.shortLabel;
+    els.scanHomeSub.textContent = `${currentHome.label} · ${basis}`;
   }
 
-  for (const { lat, lon, label } of homeBases) {
-    const left = `${((lon + 180) / 360) * 100}%`;
-    const top = `${((90 - lat) / 180) * 100}%`;
-    const marker = document.createElement('span');
-    marker.className = 'home-map-marker';
-    marker.title = label;
-    marker.style.left = left;
-    marker.style.top = top;
-    els.homeMapMarkers.append(marker);
+  const left = `${((currentHome.lon + 180) / 360) * 100}%`;
+  const top = `${((90 - currentHome.lat) / 180) * 100}%`;
+  const marker = document.createElement('span');
+  marker.className = 'home-map-marker';
+  marker.title = currentHome.label;
+  marker.style.left = left;
+  marker.style.top = top;
+  els.homeMapMarkers.append(marker);
 
-    if (els.scanMapMarkers) {
-      const scanMarker = document.createElement('span');
-      scanMarker.className = 'home-map-marker';
-      scanMarker.title = `Home: ${label}`;
-      scanMarker.style.left = left;
-      scanMarker.style.top = top;
-      els.scanMapMarkers.append(scanMarker);
-    }
+  if (els.scanMapMarkers) {
+    const scanMarker = document.createElement('span');
+    scanMarker.className = 'home-map-marker';
+    scanMarker.title = `Home: ${currentHome.label}`;
+    scanMarker.style.left = left;
+    scanMarker.style.top = top;
+    els.scanMapMarkers.append(scanMarker);
   }
 }
 
