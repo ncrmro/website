@@ -7,10 +7,10 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=50" />
+  <link rel="stylesheet" href="./styles.css?v=51" />
 </head>
 <body>
-  <header class="top-bar">
+  <header class="top-bar topbar">
     <div class="header-inner">
       <div class="header-left">
         <a class="brand" href="./" aria-label="Trip Timeline home">
@@ -28,7 +28,7 @@
       </div>
 
       <div class="header-right">
-        <span id="scan-activity" class="scan-pill" aria-live="polite" hidden></span>
+        <button id="scan-activity" type="button" class="scan-pill" popovertarget="pipeline-tasks" hidden></button>
         <label class="sr-only" for="theme-select">Appearance theme</label>
         <select id="theme-select" class="theme-select" aria-label="Appearance theme">
           <option value="japanese-glass">Japanese Glass</option>
@@ -36,9 +36,15 @@
           <option value="swiss-mono">Swiss Mono</option>
           <option value="sumi-dark">Sumi Dark</option>
         </select>
-        <button id="open-library-btn" type="button" class="nav-btn" aria-haspopup="dialog">Settings &amp; About</button>
+        <button id="open-library-btn" type="button" class="nav-btn" aria-haspopup="dialog">Settings<span class="settings-about-label"> &amp; About</span></button>
       </div>
     </div>
+    <progress id="pipeline-progress" class="pipeline-progress" max="100" aria-label="Current task progress" hidden></progress>
+    <span id="pipeline-announcement" class="sr-only" role="status"></span>
+    <section id="pipeline-tasks" class="pipeline-tasks" popover aria-label="Archive tasks">
+      <h2>Archive tasks</h2>
+      <ul id="pipeline-task-list"></ul>
+    </section>
   </header>
 
   <main id="app-main" class="workspace-shell">
@@ -61,54 +67,7 @@
     </aside>
 
     <div class="workspace-canvas">
-      <div id="live-scan-strip" class="live-scan-strip" hidden>
-        <div id="scan-status" class="scan-status-line" role="status"></div>
-        <progress id="scan-progress" class="scan-progress" aria-label="Photo scan progress" hidden></progress>
-        <p id="scan-hint" class="scan-hint-line"></p>
-      </div>
-      <p id="hero-cache-note" class="hero-cache-note" hidden></p>
-
       <section id="live-scan-stage" class="live-scan-stage" aria-label="Archive workspace and world map">
-        <div id="scan-stepper-shell" class="scan-stepper-shell" hidden>
-          <ol id="scan-stepper" class="scan-stepper" aria-label="Scan progress steps">
-            <li id="step-discover" class="scan-step" data-state="active">
-              <span class="scan-step-dot" aria-hidden="true">1</span>
-              <div class="scan-step-body">
-                <span class="scan-step-label">Discover</span>
-                <span id="step-discover-meta" class="scan-step-meta mono">Walking folders…</span>
-              </div>
-            </li>
-            <li id="step-exif" class="scan-step" data-state="pending">
-              <span class="scan-step-dot" aria-hidden="true">2</span>
-              <div class="scan-step-body">
-                <span class="scan-step-label">Read EXIF</span>
-                <span id="step-exif-meta" class="scan-step-meta mono">Waiting for files</span>
-              </div>
-            </li>
-            <li id="step-homes" class="scan-step" data-state="pending">
-              <span class="scan-step-dot" aria-hidden="true">3</span>
-              <div class="scan-step-body">
-                <span class="scan-step-label">Separate Homes</span>
-                <span id="step-homes-meta" class="scan-step-meta mono">Inferring home base</span>
-              </div>
-            </li>
-            <li id="step-trips" class="scan-step" data-state="pending">
-              <span class="scan-step-dot" aria-hidden="true">4</span>
-              <div class="scan-step-body">
-                <span class="scan-step-label">Cluster Trips</span>
-                <span id="step-trips-meta" class="scan-step-meta mono">Building journeys</span>
-              </div>
-            </li>
-          </ol>
-          <div class="scan-stepper-track">
-            <progress id="scan-stage-progress" class="scan-progress" aria-label="Overall scan progress"></progress>
-            <div class="scan-stepper-foot">
-              <span id="scan-metrics" class="scan-metrics mono" aria-live="polite">Starting local scan…</span>
-              <span class="scan-checkpoint-note">Keep this tab open — checkpoints automatically</span>
-            </div>
-          </div>
-        </div>
-
         <div id="map-hero-glass" class="map-hero-glass">
           <figure id="scan-map" class="home-map scan-stage-map" aria-label="Live world photo map">
             <div id="scan-map-viewport" class="scan-map-viewport">
@@ -304,6 +263,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=50"></script>
+  <script type="module" src="./app.js?v=51"></script>
 </body>
 </html>

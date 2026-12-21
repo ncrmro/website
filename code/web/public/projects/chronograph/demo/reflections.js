@@ -2,7 +2,7 @@ import {
   generateHeuristicQuestions,
   generateLocalAiQuestions,
   generateNarrativeDraft,
-} from './prompt-suggester.js?v=44';
+} from './prompt-suggester.js?v=51';
 import { deleteReflection, loadReflectionsForTrip, saveReflection } from './scan-cache.js';
 
 const aiPromptCache = new Map();
@@ -124,6 +124,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
   let activeSaveBtn = null;
   let selectedQuestion = '';
   let cachedSavedItems = [];
+  let tripQuestions = null;
   const objectUrls = [];
 
   const getCacheKey = () => `${tripKey}::${activeGrain.key}`;
@@ -195,6 +196,10 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
       return;
     }
     questionsTrayEl.hidden = false;
+    if (activeGrain.grain === 'trip' && tripQuestions?.length) {
+      renderQuestionsTray(tripQuestions);
+      return;
+    }
     const cached = aiPromptCache.get(getCacheKey());
     if (cached) {
       renderQuestionsTray(cached.questions, cached.note);
@@ -222,7 +227,8 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
         : `Questions for ${activeGrain.label}`;
     aiPromptCache.set(getCacheKey(), { questions: finalQuestions, note });
     if (!questionsTrayEl.hidden) {
-      renderQuestionsTray(finalQuestions, note);
+      if (activeGrain.grain === 'trip' && tripQuestions?.length) renderQuestionsTray(tripQuestions);
+      else renderQuestionsTray(finalQuestions, note);
     }
   };
 
@@ -642,6 +648,12 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     element: wrap,
     openComposer,
     refreshGeoContext,
+    setTripQuestions(questions) {
+      tripQuestions = questions;
+      if (activeGrain.grain === 'trip' && !questionsTrayEl.hidden && questions?.length) {
+        renderQuestionsTray(questions);
+      }
+    },
     setGrain,
     destroy: () => {
       destroyed = true;

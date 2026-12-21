@@ -500,46 +500,52 @@ async function tryChromeBuiltInAi(summary, onProgress) {
 
 async function getTransformersPipeline(spec, onProgress) {
   const cacheKey = `${spec.modelId}:${spec.device}:${spec.dtype}`;
-  if (pipelineCache.has(cacheKey)) {
-    return pipelineCache.get(cacheKey);
+  let load = pipelineCache.get(cacheKey);
+  if (!load) {
+    load = { listeners: new Set(), latest: {
+      stage: 'import',
+      progress: 0,
+      message: `Loading local AI runtime (${spec.shortName}, ${spec.approxSizeLabel})…`,
+    } };
+    const current = load;
+    const report = (progress) => {
+      current.latest = progress;
+      for (const listener of current.listeners) listener(progress);
+    };
+    load.promise = import(/* @vite-ignore */ TRANSFORMERS_CDN_URL)
+      .then(({ pipeline }) => pipeline('text-generation', spec.modelId, {
+        dtype: spec.dtype,
+        device: spec.device,
+        progress_callback: (info) => {
+          if (info?.status === 'progress' && typeof info.progress === 'number') {
+            const pct = Math.max(0, Math.min(100, Math.round(info.progress)));
+            const file = info.file?.split('/').at(-1) || spec.shortName;
+            report({ stage: 'download', progress: pct, message: `Downloading ${file} · ${pct}%` });
+          } else if (info?.status === 'initiate' || info?.status === 'loading') {
+            report({ stage: 'load', progress: null, message: `Initializing ${spec.shortName} (${spec.device})…` });
+          }
+        },
+      }))
+      .then((generator) => {
+        current.latest = null;
+        return generator;
+      })
+      .catch((err) => {
+        pipelineCache.delete(cacheKey);
+        throw err;
+      });
+    pipelineCache.set(cacheKey, load);
   }
 
-  onProgress?.({
-    stage: 'import',
-    progress: 0,
-    message: `Loading local AI runtime (${spec.shortName}, ${spec.approxSizeLabel})…`,
-  });
-
-  const transformers = await import(/* @vite-ignore */ TRANSFORMERS_CDN_URL);
-  const { pipeline } = transformers;
-
-  const loadPromise = pipeline('text-generation', spec.modelId, {
-    dtype: spec.dtype,
-    device: spec.device,
-    progress_callback: (info) => {
-      if (!info) return;
-      if (info.status === 'progress' && typeof info.progress === 'number') {
-        const pct = Math.max(0, Math.min(100, Math.round(info.progress)));
-        onProgress?.({
-          stage: 'download',
-          progress: pct,
-          message: `Downloading ${spec.shortName} (${pct}%)…`,
-        });
-      } else if (info.status === 'initiate' || info.status === 'loading') {
-        onProgress?.({
-          stage: 'load',
-          progress: null,
-          message: `Initializing ${spec.shortName} (${spec.device})…`,
-        });
-      }
-    },
-  }).catch((err) => {
-    pipelineCache.delete(cacheKey);
-    throw err;
-  });
-
-  pipelineCache.set(cacheKey, loadPromise);
-  return loadPromise;
+  if (onProgress && load.latest) {
+    load.listeners.add(onProgress);
+    onProgress(load.latest);
+  }
+  try {
+    return await load.promise;
+  } finally {
+    load.listeners.delete(onProgress);
+  }
 }
 
 /**
@@ -807,4 +813,85 @@ export async function generateNarrativeDraft(trip, { osmCache = null, savedNotes
     source: 'offline-geo',
     model: null,
   };
+}
+
+const TRIP_SYNTHESIS_PROMPT = `Write a grounded title, two to three short sentences of narrative, and two reflection questions from the trip summary. Use only supplied details. Omit photo counts, distances, imagined events, and placeholder text.
+Return the title as "Title: <title>" on its own line, followed by narrative prose, followed by two questions on separate lines ending in question marks. Include a named stop in the title. No headings or numbering otherwise.`;
+
+export function buildTripPreview(trip, osmCache = null) {
+  const geo = extractTripGeoContext(trip, osmCache);
+  const stops = [...new Set((trip.segments || []).map(placeName))]
+    .filter((name) => name && !name.includes('°'));
+  const landmarks = [...new Set(geo.landmarks.map((place) => place.name))].slice(0, 2);
+  const dates = [trip.startDay, trip.endDay].filter(Boolean).map(formatShortDate);
+  const when = dates.length > 1 && dates[0] !== dates[1] ? `${dates[0]} to ${dates[1]}` : dates[0];
+  const route = stops.slice(0, 4).join(' → ') || formatCleanTripTitle(trip);
+  return [when && `${when} · ${route}.`, landmarks.length && `Mapped landmarks include ${landmarks.join(' and ')}.`]
+    .filter(Boolean).join(' ');
+}
+
+export async function generateTripSynthesis(trip, { osmCache, online = true, signal, onProgress } = {}) {
+  const opts = { osmCache };
+  const fallback = {
+    title: formatCleanTripTitle(trip),
+    draft: buildTripPreview(trip, osmCache),
+    questions: generateHeuristicQuestions(trip, osmCache),
+    source: 'offline-geo',
+  };
+  const summary = buildTripSummary(trip, osmCache);
+  const parse = (raw) => {
+    const lines = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim().split(/\r?\n/);
+    const title = (lines[0]?.match(/^Title:\s*(.+)$/i)?.[1] || '').trim();
+    if (title) lines.shift();
+    const prose = lines.filter((line) => !line.trim().endsWith('?')).join('\n').trim();
+    const draft = screenNarrativeDraft(prose, trip, opts);
+    if (draft === buildOfflineNarrativeDraft(trip, opts) || /[\[\]]/.test(draft)) return null;
+
+    const places = (trip.segments || []).map(placeName).filter((name) => name && !name.includes('°'));
+    const validTitle = title.length >= 3 && title.length <= 70 && !/[°\[\]]/.test(title) &&
+      !STATS_SPEAK_RE.test(title) && !AI_SLOP_RE.test(title) &&
+      places.some((place) => title.toLowerCase().includes(place.toLowerCase()));
+    const questions = parseQuestionLines(lines.join('\n'));
+    return { title: validTitle ? title : fallback.title, draft, questions: questions.length ? questions : fallback.questions };
+  };
+
+  const api = globalThis.LanguageModel;
+  try {
+    if (!signal?.aborted && typeof api?.create === 'function' && typeof api.availability === 'function') {
+      const availability = await api.availability();
+      if (availability === 'available' || availability === 'readily') {
+        const session = await api.create({
+          initialPrompts: [{ role: 'system', content: TRIP_SYNTHESIS_PROMPT }],
+          signal,
+        });
+        try {
+          onProgress?.({ message: 'Writing with Chrome Built-in AI…' });
+          const result = parse(await session.prompt(summary, { signal }));
+          if (result) return { ...result, source: 'chrome-ai' };
+        } finally {
+          session.destroy?.();
+        }
+      }
+    }
+  } catch {
+    // Try the browser's local ONNX runtime when model assets are reachable.
+  }
+
+  if (!online || signal?.aborted) return fallback;
+  const spec = selectLocalModel();
+  try {
+    const generator = await getTransformersPipeline(spec, onProgress);
+    if (signal?.aborted) return fallback;
+    onProgress?.({ message: `Writing with ${spec.shortName}…` });
+    const output = await generator([
+      { role: 'system', content: TRIP_SYNTHESIS_PROMPT },
+      { role: 'user', content: `${summary}\n\n/no_think` },
+    ], { max_new_tokens: 240, do_sample: false, return_full_text: false });
+    const generated = output?.[0]?.generated_text;
+    const result = parse(Array.isArray(generated) ? generated.at(-1)?.content : generated);
+    if (result) return { ...result, source: 'transformers-js' };
+  } catch {
+    // The map and draft remain available when local inference is unavailable.
+  }
+  return fallback;
 }

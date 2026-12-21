@@ -1,9 +1,15 @@
 import { DEFAULT_OPTIONS, clusterPhotos, formatCoords, isValidCoord, lookupPlace } from './cluster.js';
 import { classifyFileExtension, extractExifFromFile } from './exif.js';
 import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js';
-import { formatCleanTripTitle, generateHeuristicQuestions } from './prompt-suggester.js?v=44';
+import {
+  buildTripPreview,
+  buildTripSummary,
+  formatCleanTripTitle,
+  generateHeuristicQuestions,
+  generateTripSynthesis,
+} from './prompt-suggester.js?v=51';
 import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
-import { createReflectionSection, stableTripKey } from './reflections.js?v=44';
+import { createReflectionSection, stableTripKey } from './reflections.js?v=51';
 import {
   clearScanProgress,
   deleteScan,
@@ -54,24 +60,12 @@ const els = {
   navHomeLabel: document.getElementById('nav-home-label'),
   navHomeSince: document.getElementById('nav-home-since'),
   scanActivity: document.getElementById('scan-activity'),
+  pipelineProgress: document.getElementById('pipeline-progress'),
+  pipelineTasks: document.getElementById('pipeline-tasks'),
+  pipelineTaskList: document.getElementById('pipeline-task-list'),
+  pipelineAnnouncement: document.getElementById('pipeline-announcement'),
   themeSelect: document.getElementById('theme-select'),
   openLibraryBtn: document.getElementById('open-library-btn'),
-  liveScanStrip: document.getElementById('live-scan-strip'),
-  scanStatus: document.getElementById('scan-status'),
-  scanProgress: document.getElementById('scan-progress'),
-  scanHint: document.getElementById('scan-hint'),
-  liveScanStage: document.getElementById('live-scan-stage'),
-  scanStepperShell: document.getElementById('scan-stepper-shell'),
-  stepDiscover: document.getElementById('step-discover'),
-  stepDiscoverMeta: document.getElementById('step-discover-meta'),
-  stepExif: document.getElementById('step-exif'),
-  stepExifMeta: document.getElementById('step-exif-meta'),
-  stepHomes: document.getElementById('step-homes'),
-  stepHomesMeta: document.getElementById('step-homes-meta'),
-  stepTrips: document.getElementById('step-trips'),
-  stepTripsMeta: document.getElementById('step-trips-meta'),
-  scanStageProgress: document.getElementById('scan-stage-progress'),
-  scanMetrics: document.getElementById('scan-metrics'),
   scanMap: document.getElementById('scan-map'),
   scanMapViewport: document.getElementById('scan-map-viewport'),
   tripHeroCaption: document.getElementById('trip-hero-caption'),
@@ -80,10 +74,8 @@ const els = {
   sidebarCount: document.getElementById('sidebar-count'),
   sidebarTimelineList: document.getElementById('sidebar-timeline-list'),
   introOnboarding: document.getElementById('intro-onboarding'),
-  emptyHero: document.getElementById('empty-hero'),
   heroOpenBtn: document.getElementById('hero-open-btn'),
   heroReconnectBtn: document.getElementById('hero-reconnect-btn'),
-  heroCacheNote: document.getElementById('hero-cache-note'),
   tripFocus: document.getElementById('trip-focus'),
   fallbackInput: document.getElementById('folder-fallback-input'),
   tripsDrawer: document.getElementById('trips-drawer'),
@@ -154,7 +146,9 @@ const state = {
   activeReflectionCtrl: null,
   activeMosaicFilter: null,
   rerenderMosaic: null,
-  focusedOsmAbort: null,
+  focusedTripWork: null,
+  previewTrip: null,
+  synthesisCache: new Map(),
   navLocked: false,
   reflectionCounts: new Map(),
   pendingUrlState: null,
@@ -689,18 +683,72 @@ function updateNavHomeBase(currentHome, basis = '') {
   els.navHomeBase.title = `Home Base · ${currentHome.label}${basisNote} — click to adjust in Settings`;
 }
 
-function setStepperState(stepEl, metaEl, stateName, metaText) {
-  if (!stepEl) return;
-  stepEl.dataset.state = stateName;
-  const dot = stepEl.querySelector('.scan-step-dot');
-  if (dot) {
-    if (!dot.dataset.num) dot.dataset.num = dot.textContent.trim();
-    dot.textContent = stateName === 'done' ? '✓' : dot.dataset.num;
-  }
-  if (metaEl && typeof metaText === 'string') {
-    metaEl.textContent = metaText;
-  }
+const pipeline = {
+  connect: { name: 'Folder connection', doing: 'Connecting folder', short: 'Connecting' },
+  walk: { name: 'Folder walk', doing: 'Walking folders', short: 'Folder walk' },
+  exif: { name: 'EXIF scan', doing: 'Scanning EXIF', short: 'EXIF' },
+  home: { name: 'Home Base', doing: 'Inferring Home Base', short: 'Home Base' },
+  trips: { name: 'Trip clustering', doing: 'Clustering trips', short: 'Clustering' },
+  osm: { name: 'OSM enrichment', doing: 'Enriching places', short: 'OSM' },
+  llm: { name: 'Local LLM synthesis', doing: 'Local LLM narrative', short: 'Local LLM' },
+};
+
+const pipelineStateLabels = {
+  pending: 'Pending', active: 'Running', done: 'Done', skipped: 'Skipped', failed: 'Failed',
+};
+
+for (const task of Object.values(pipeline)) {
+  const row = document.createElement('li');
+  const name = document.createElement('span');
+  const status = document.createElement('span');
+  const detail = document.createElement('span');
+  name.textContent = task.name;
+  status.className = 'pipeline-task-state';
+  detail.className = 'pipeline-task-detail';
+  row.append(name, status, detail);
+  els.pipelineTaskList.append(row);
+  Object.assign(task, { row, status, detail, state: 'pending' });
+  row.dataset.state = task.state;
+  status.textContent = pipelineStateLabels[task.state];
+  detail.hidden = true;
 }
+
+function renderPipelineActivity() {
+  const active = [pipeline.connect, pipeline.exif, pipeline.walk, pipeline.home,
+    pipeline.trips, pipeline.osm, pipeline.llm].find((task) => task.state === 'active');
+  els.pipelineProgress.hidden = !active;
+  const open = els.pipelineTasks.matches(':popover-open');
+  els.scanActivity.hidden = !active && !open;
+
+  const announcement = active ? `Doing: ${active.doing}` : '';
+  if (els.pipelineAnnouncement.textContent !== announcement) {
+    els.pipelineAnnouncement.textContent = announcement || 'Background tasks finished';
+  }
+
+  const progress = active?.progress;
+  const label = active ? announcement + (progress == null ? '…' : ` · ${progress}%`) : 'Tasks';
+  const compact = active ? active.short + (progress == null ? '…' : ` ${progress}%`) : 'Tasks';
+  if (els.scanActivity.dataset.compact !== compact) els.scanActivity.dataset.compact = compact;
+  if (els.scanActivity.textContent !== label) els.scanActivity.textContent = label;
+  els.scanActivity.title = label;
+  if (progress == null) els.pipelineProgress.removeAttribute('value');
+  else els.pipelineProgress.value = progress;
+}
+
+function updateTask(key, nextState, detail = '', progress = null) {
+  const task = pipeline[key];
+  if (task.state !== nextState) {
+    task.state = nextState;
+    task.row.dataset.state = nextState;
+    task.status.textContent = pipelineStateLabels[nextState];
+  }
+  if (task.detail.textContent !== detail) task.detail.textContent = detail;
+  task.detail.hidden = !detail;
+  task.progress = progress;
+  renderPipelineActivity();
+}
+
+els.pipelineTasks.addEventListener('toggle', renderPipelineActivity);
 
 function resetTripSkeletonSlots() {
   if (!els.sidebarTimelineList) return;
@@ -960,41 +1008,22 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
   els.sidebarTimelineList.replaceChildren(frag);
 }
 
-function showScanProgress(phase, message) {
-  els.scanActivity.textContent = phase;
-  els.scanActivity.hidden = false;
-  els.scanStatus.textContent = message;
-  if (els.introOnboarding) els.introOnboarding.hidden = true;
-  if (els.liveScanStage) {
-    els.liveScanStrip.hidden = true;
-    if (els.emptyHero) els.emptyHero.hidden = true;
-    if (els.scanStepperShell) els.scanStepperShell.hidden = false;
-    if (els.tripHeroCaption) {
-      els.tripHeroCaption.hidden = true;
-      els.tripHeroCaption.replaceChildren();
-    }
-    els.tripFocus.hidden = true;
-    els.scanStageProgress?.removeAttribute('value');
-    setStepperState(els.stepDiscover, els.stepDiscoverMeta, 'active', 'Walking folders…');
-    setStepperState(els.stepExif, els.stepExifMeta, 'pending', 'Waiting for files');
-    setStepperState(els.stepHomes, els.stepHomesMeta, 'pending', 'Inferring home base');
-    setStepperState(els.stepTrips, els.stepTripsMeta, 'pending', 'Building journeys');
-    els.scanMetrics.textContent = message;
-    resetTripSkeletonSlots();
-  } else {
-    els.liveScanStrip.hidden = false;
-    els.scanProgress.hidden = false;
-    els.scanProgress.removeAttribute('value');
-    els.scanHint.textContent = 'Keep this tab open — progress checkpoints automatically.';
-  }
+function showScanProgress() {
+  state.focusedTripWork?.abort();
+  state.activeReflectionCleanup?.();
+  state.activeReflectionCleanup = null;
+  updateTask('osm', 'pending');
+  updateTask('llm', 'pending');
+  els.introOnboarding.hidden = true;
+  els.tripHeroCaption.hidden = true;
+  els.tripFocus.hidden = true;
+  resetTripSkeletonSlots();
 }
 
 function finishScanProgress() {
-  els.scanActivity.hidden = true;
-  els.liveScanStrip.hidden = true;
-  els.scanProgress.hidden = true;
-  if (els.scanStepperShell) els.scanStepperShell.hidden = true;
-  if (els.emptyHero) els.emptyHero.hidden = false;
+  for (const key of ['connect', 'walk', 'exif', 'home', 'trips']) {
+    if (pipeline[key].state === 'active') updateTask(key, 'failed', 'Interrupted');
+  }
   syncIntroOnboarding();
 }
 
@@ -1138,52 +1167,21 @@ function dirPriorityScore(relPath) {
   return 100;
 }
 
-function updateStepperProgress({ scanned, discovered, geotagged, foldersWalked, walkDone, elapsedMs, final = false }) {
-  if (!els.liveScanStage) return;
-  const rate = elapsedMs > 250 ? Math.round((scanned * 1000) / elapsedMs) : 0;
+function updateScanTasks({ scanned, discovered, geotagged, foldersWalked, walkDone, elapsedMs, final = false, syncing = false }) {
+  const rate = elapsedMs > 250 && !final ? Math.round((scanned * 1000) / elapsedMs) : 0;
+  const percent = walkDone && discovered > 0 ? Math.min(100, Math.floor(100 * scanned / discovered)) : null;
+  const folderText = foldersWalked ? ` · ${foldersWalked.toLocaleString()} folders` : '';
+  updateTask('walk', walkDone ? 'done' : 'active', `${discovered.toLocaleString()} files${folderText}`);
 
-  // Step 1: Discover
-  const folderText = foldersWalked > 0 ? ` · ${foldersWalked.toLocaleString()} folders` : '';
-  setStepperState(
-    els.stepDiscover,
-    els.stepDiscoverMeta,
-    walkDone ? 'done' : 'active',
-    `${discovered.toLocaleString()} files${folderText}`,
-  );
-
-  // Step 2: Read EXIF
-  const exifState = final ? 'done' : scanned > 0 ? 'active' : 'pending';
-  const rateText = rate > 0 && !final ? ` · ${rate.toLocaleString()}/s` : '';
-  setStepperState(
-    els.stepExif,
-    els.stepExifMeta,
-    exifState,
-    scanned > 0 ? `${geotagged.toLocaleString()} geotagged${rateText}` : 'Waiting for files',
-  );
-
-  // Overall progress bar & foot metrics
-  if (els.scanStageProgress) {
-    if (walkDone && discovered > 0) {
-      els.scanStageProgress.max = discovered;
-      els.scanStageProgress.value = Math.min(discovered, scanned);
-    } else {
-      els.scanStageProgress.removeAttribute('value');
-    }
-  }
-
-  const pct = walkDone && discovered > 0 ? ` (${Math.min(100, Math.floor((100 * scanned) / discovered))}%)` : '';
-  const parts = [
-    `${scanned.toLocaleString()} / ${discovered.toLocaleString()} files${pct}`,
-    `${geotagged.toLocaleString()} geotagged`,
-  ];
-  if (rate > 0 && !final) parts.push(`${rate.toLocaleString()}/s`);
-  els.scanMetrics.textContent = parts.join(' · ');
+  pipeline.exif.doing = syncing ? 'Syncing EXIF' : 'Scanning EXIF';
+  pipeline.exif.short = syncing ? 'Sync' : 'EXIF';
+  const count = `${scanned.toLocaleString()} / ${discovered.toLocaleString()} files`;
+  const rateText = rate ? ` · ${rate.toLocaleString()}/s` : '';
+  updateTask('exif', final ? 'done' : discovered ? 'active' : 'pending',
+    `${count} · ${geotagged.toLocaleString()} geotagged${rateText}`, percent);
 }
 
-function renderLiveClusterPreview(records, stats) {
-  if (!els.liveScanStage) return;
-  updateStepperProgress({ ...stats, geotagged: records.length });
-
+function renderLiveClusterPreview(records) {
   if (records.length < 8) return;
 
   const opts = readClusteringOptions();
@@ -1194,7 +1192,7 @@ function renderLiveClusterPreview(records, stats) {
   els.scanMapMarkers?.replaceChildren();
   if (homeBases.length > 0) {
     const currentHome = [...homeBases].sort((a, b) => (b.endDay || '').localeCompare(a.endDay || ''))[0];
-    setStepperState(els.stepHomes, els.stepHomesMeta, stats.final ? 'done' : 'active', currentHome.shortLabel);
+    updateTask('home', 'active', currentHome.shortLabel);
     updateNavHomeBase(currentHome, HOME_BASIS_LABELS[currentHome.basis] || currentHome.basis);
     const marker = document.createElement('span');
     marker.className = 'home-map-marker';
@@ -1204,25 +1202,21 @@ function renderLiveClusterPreview(records, stats) {
     els.scanMapMarkers?.append(marker);
     els.scanMap?.toggleAttribute('data-empty', false);
   } else {
-    setStepperState(els.stepHomes, els.stepHomesMeta, 'active', `Sampling ${records.length.toLocaleString()} points…`);
+    updateTask('home', 'active', `Sampling ${records.length.toLocaleString()} points…`);
   }
 
   // Step 4: Cluster Trips (streams into the left timeline sidebar with zero map shift)
   const distinctTrips = trips.filter((t) => t.category === 'distinct_trip');
   const displayTrips = distinctTrips.length > 0 ? distinctTrips : trips;
   const tripSummary = `${distinctTrips.length} distinct trip${distinctTrips.length === 1 ? '' : 's'}`;
-  setStepperState(
-    els.stepTrips,
-    els.stepTripsMeta,
-    stats.final ? 'done' : displayTrips.length > 0 ? 'active' : 'pending',
-    displayTrips.length > 0 ? tripSummary : 'Waiting for away clusters',
-  );
+  updateTask('trips', 'active', tripSummary);
 
   if (displayTrips.length > 0) {
-    renderSidebarTimeline(displayTrips, {
-      interactive: false,
-      scanning: !stats.final,
-    });
+    if (!state.previewTrip) {
+      state.previewTrip = displayTrips[0];
+      renderFocusedTrip(state.previewTrip);
+    }
+    renderSidebarTimeline(displayTrips, { interactive: false, scanning: true });
   }
 }
 
@@ -1230,6 +1224,7 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
   setBusy(true);
   if (els.libraryDrawer?.open) els.libraryDrawer.close();
 
+  updateTask('connect', 'active', sourceLabel);
   const cachedFiles = await loadCachedFiles(sourceLabel).catch(() => new Map());
 
   // Fast-load from IndexedDB before walking the folder so trips & map appear immediately.
@@ -1264,7 +1259,6 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
   const skipReasons = {};
   let scanned = 0;
   let skipped = 0;
-  let resumed = 0;
   let newRecordsFound = 0;
   let discovered = staticEntries ? staticEntries.length : 0;
   let foldersWalked = 0;
@@ -1299,21 +1293,12 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
     skipReasons[reason] = (skipReasons[reason] || 0) + 1;
   };
 
-  if (preserveView) {
-    els.scanActivity.textContent = `Syncing "${sourceLabel}"…`;
-    els.scanActivity.hidden = false;
-  } else {
-    showScanProgress(
-      dirHandle ? 'Streaming…' : 'Scanning · 0%',
-      dirHandle
-        ? `Streaming "${sourceLabel}" — walking folders & reading EXIF in parallel…`
-        : `Scanning "${sourceLabel}" — 0 of ${discovered.toLocaleString()} files`,
-    );
-    if (staticEntries) {
-      els.scanProgress.max = Math.max(1, discovered);
-      els.scanProgress.value = 0;
-    }
-  }
+  state.previewTrip = null;
+  if (!preserveView) showScanProgress();
+  updateTask('connect', 'done', sourceLabel);
+  updateTask('home', 'pending', preserveView ? 'Showing saved Home Base' : '');
+  updateTask('trips', 'pending', preserveView ? 'Showing saved trips' : '');
+  updateScanTasks({ scanned, discovered, geotagged: records.length, foldersWalked, walkDone, syncing: preserveView });
 
   let pendingBatch = [];
   let checkpointChain = Promise.resolve();
@@ -1428,7 +1413,6 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
       try {
         const cached = cachedFiles.get(item.path);
         if (cached && isCachedEntryMatch(cached, item.file || null)) {
-          resumed += 1;
           if (cached.ok && cached.record) {
             records.push(cached.record);
             queueMapLocation(cached.record.lat, cached.record.lon);
@@ -1449,7 +1433,6 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
           } else {
             const file = item.file ? item.file : await item.handle.getFile();
             if (cached && isCachedEntryMatch(cached, file)) {
-              resumed += 1;
               if (cached.ok && cached.record) {
                 records.push(cached.record);
                 queueMapLocation(cached.record.lat, cached.record.lon);
@@ -1499,48 +1482,12 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
       }
       if (now - lastUpdate >= 450) {
         lastUpdate = now;
-        const denom = Math.max(1, discovered);
-        const pct = Math.min(99, Math.floor((100 * scanned) / denom));
-        if (preserveView) {
-          const newNote = newRecordsFound > 0 ? ` · +${newRecordsFound.toLocaleString()} new` : '';
-          els.scanActivity.textContent = walkDone
-            ? `Syncing · ${pct}%${newNote}`
-            : `Syncing · ${scanned.toLocaleString()}${newNote}`;
-        } else {
-          els.scanActivity.textContent = walkDone ? `Scanning · ${pct}%` : `Streaming · ${scanned.toLocaleString()}`;
-          if (walkDone) {
-            els.scanProgress.max = denom;
-            els.scanProgress.value = scanned;
-          }
-          const resumedNote = resumed > 0 ? ` · ${resumed.toLocaleString()} cached` : '';
-          const folderNote = foldersWalked > 0 ? ` · ${foldersWalked.toLocaleString()} folders` : '';
-          els.scanStatus.textContent = walkDone
-            ? `Scanning "${sourceLabel}" — ${scanned.toLocaleString()} of ${discovered.toLocaleString()} (${pct}%) · ${records.length.toLocaleString()} geotagged${resumedNote}`
-            : `Streaming "${sourceLabel}" — ${scanned.toLocaleString()} scanned of ${discovered.toLocaleString()} found${folderNote} · ${records.length.toLocaleString()} geotagged${resumedNote}`;
-
-          updateStepperProgress({
-            scanned,
-            discovered,
-            geotagged: records.length,
-            foldersWalked,
-            walkDone,
-            elapsedMs: now - startedAt,
-          });
-
-          if (
-            now - lastClusterUpdate >= LIVE_CLUSTER_INTERVAL_MS &&
-            records.length !== lastClusteredCount
-          ) {
-            lastClusterUpdate = now;
-            lastClusteredCount = records.length;
-            renderLiveClusterPreview(records, {
-              scanned,
-              discovered,
-              foldersWalked,
-              walkDone,
-              elapsedMs: now - startedAt,
-            });
-          }
+        const stats = { scanned, discovered, foldersWalked, walkDone, elapsedMs: now - startedAt };
+        updateScanTasks({ ...stats, geotagged: records.length, syncing: preserveView });
+        if (!preserveView && now - lastClusterUpdate >= LIVE_CLUSTER_INTERVAL_MS && records.length !== lastClusteredCount) {
+          lastClusterUpdate = now;
+          lastClusteredCount = records.length;
+          renderLiveClusterPreview(records);
         }
         await new Promise((r) => setTimeout(r, 0));
       }
@@ -1548,17 +1495,12 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
   };
 
   await Promise.all([walkPromise, ...Array.from({ length: workerCount }, () => scanWorker())]);
-  if (!preserveView) {
-    flushMapLocations();
-    renderLiveClusterPreview(records, {
-      scanned,
-      discovered,
-      foldersWalked,
-      walkDone: true,
-      elapsedMs: performance.now() - startedAt,
-      final: true,
-    });
-  }
+  const finalStats = {
+    scanned, discovered, foldersWalked, walkDone: true, elapsedMs: performance.now() - startedAt, final: true,
+  };
+  updateScanTasks({ ...finalStats, geotagged: records.length, syncing: preserveView });
+  if (!preserveView) flushMapLocations();
+  updateTask('trips', 'active', 'Finalizing journeys');
   flushCheckpoint(true);
   await checkpointChain;
 
@@ -1571,13 +1513,19 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
     } else {
       await clearScanProgress().catch(() => {});
     }
-  } catch {} finally {
-    finishScanProgress();
-    setBusy(false);
-  }
+  } catch {}
+  const focusedKey = preserveView ? stableTripKey(state.visibleTrips[state.focusedIndex]) : null;
+  setBusy(false);
   if (!preserveView || newRecordsFound > 0 || records.length !== state.records.length) {
-    showFolderScan(scan);
+    state.previewTrip = null;
+    showFolderScan(scan, focusedKey);
   }
+  if (preserveView) {
+    const result = state.lastClusterResult;
+    updateTask('home', 'done', els.navHomeLabel.textContent || 'No Home Base inferred');
+    updateTask('trips', 'done', `${result?.trips.length ?? 0} trips`);
+  }
+  finishScanProgress();
 }
 
 async function processEntries(entries, sourceLabel) {
@@ -1595,6 +1543,7 @@ async function handleOpenFolder() {
     return;
   }
   setBusy(true);
+  updateTask('connect', 'active', 'Choose a photo folder');
   try {
     const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
     await saveFolderHandle(dirHandle).catch(() => {});
@@ -1617,8 +1566,9 @@ async function handleOpenFolder() {
     await scanDirectoryHandle(dirHandle, { background: useBackground });
   } catch (err) {
     setBusy(false);
+    if (err?.name === 'AbortError') updateTask('connect', 'skipped', 'Folder selection cancelled');
     finishScanProgress();
-    if (err && err.name === 'AbortError') return;
+    if (err?.name === 'AbortError') return;
     els.cacheStatus.textContent = `Could not open folder: ${err?.message || err}`;
   }
 }
@@ -1627,6 +1577,7 @@ async function handleReconnectFolder() {
   const dirHandle = state.savedFolderHandle;
   if (!dirHandle) return;
   setBusy(true);
+  updateTask('connect', 'active', dirHandle.name);
   try {
     let perm = 'granted';
     if (typeof dirHandle.queryPermission === 'function') {
@@ -1636,6 +1587,7 @@ async function handleReconnectFolder() {
       perm = await dirHandle.requestPermission({ mode: 'read' });
     }
     if (perm !== 'granted') {
+      updateTask('connect', 'skipped', 'Folder access was not granted');
       setBusy(false);
       return;
     }
@@ -1655,6 +1607,7 @@ async function handleReconnectFolder() {
     } else {
       setBusy(false);
       await updateReconnectButton(dirHandle, null);
+      updateTask('connect', 'done', dirHandle.name);
       renderFocusedTrip();
     }
   } catch {
@@ -1672,8 +1625,15 @@ async function handleFallbackFiles(event) {
     file,
     path: file.webkitRelativePath || file.name,
   }));
-  await processEntries(entries, folderName);
-  event.target.value = '';
+  try {
+    await processEntries(entries, folderName);
+  } catch (err) {
+    setBusy(false);
+    finishScanProgress();
+    els.cacheStatus.textContent = `Could not scan folder: ${err?.message || err}`;
+  } finally {
+    event.target.value = '';
+  }
 }
 
 async function handleRunDemo() {
@@ -1712,12 +1672,12 @@ async function forgetSavedScan() {
   }
 }
 
-function showFolderScan({ records, sourceLabel, scanMeta }) {
+function showFolderScan({ records, sourceLabel, scanMeta }, focusedKey = null) {
   Object.assign(state, { records, sourceLabel, scanMeta, sidebarMode: 'trips', sidebarActiveSubKey: null });
   state.focusedIndex = 0;
   syncIntroOnboarding();
   renderMapLocations(records);
-  renderClustering();
+  renderClustering(focusedKey);
 }
 
 function tripToMarkdownDraft(trip) {
@@ -1839,15 +1799,13 @@ function focusTripAt(index, { push = true } = {}) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function renderFocusedTrip() {
+function renderFocusedTrip(previewTrip = null) {
   if (state.activeReflectionCleanup) {
     state.activeReflectionCleanup();
     state.activeReflectionCleanup = null;
   }
-  if (state.focusedOsmAbort) {
-    state.focusedOsmAbort.abort();
-    state.focusedOsmAbort = null;
-  }
+  state.focusedTripWork?.abort();
+  state.focusedTripWork = null;
   if (state.mosaicObserver) {
     state.mosaicObserver.disconnect();
   }
@@ -1855,7 +1813,9 @@ function renderFocusedTrip() {
   const trips = state.visibleTrips;
   updatePagerUI();
 
-  if (trips.length === 0) {
+  if (!previewTrip && trips.length === 0) {
+    if (!state.osmResolving) updateTask('osm', 'skipped', 'No focused trip');
+    updateTask('llm', 'skipped', 'No focused trip');
     els.tripFocus.hidden = true;
     if (els.tripHeroCaption) {
       els.tripHeroCaption.hidden = true;
@@ -1868,7 +1828,7 @@ function renderFocusedTrip() {
   els.tripFocus.hidden = false;
   els.tripFocus.replaceChildren();
 
-  const trip = trips[state.focusedIndex] || trips[0];
+  const trip = previewTrip || trips[state.focusedIndex] || trips[0];
   const tripKey = stableTripKey(trip);
   setTheme(els.themeSelect.value, tripKey);
   updateMapFraming(trip);
@@ -1922,7 +1882,7 @@ function renderFocusedTrip() {
 
   actions.append(addRefBtn, copyBtn, allTripsLink);
 
-  const reflectionCtrl = createReflectionSection(trip, {
+  const reflectionCtrl = previewTrip ? null : createReflectionSection(trip, {
     osmCache: state.osmCache,
     onLockNav: (locked) => {
       state.navLocked = locked;
@@ -1933,9 +1893,9 @@ function renderFocusedTrip() {
       renderTripsIndex();
     },
   });
-  state.activeReflectionCleanup = reflectionCtrl.destroy;
+  state.activeReflectionCleanup = reflectionCtrl?.destroy;
   state.activeReflectionCtrl = reflectionCtrl;
-  addRefBtn.addEventListener('click', () => reflectionCtrl.openComposer());
+  addRefBtn.addEventListener('click', () => reflectionCtrl?.openComposer());
 
   const row = document.createElement('div');
   row.className = 'trip-hero-row';
@@ -1947,7 +1907,8 @@ function renderFocusedTrip() {
     identity.append(itinerary);
   }
 
-  row.append(identity, actions);
+  row.append(identity);
+  if (!previewTrip) row.append(actions);
   header.append(row);
   if (els.tripHeroCaption) {
     els.tripHeroCaption.replaceChildren(header);
@@ -1956,15 +1917,23 @@ function renderFocusedTrip() {
     els.tripFocus.appendChild(header);
   }
 
-  // Dedicated glass card section for reflection prompts & voice/video notes
   const reflectionsCard = document.createElement('section');
   reflectionsCard.className = 'trip-reflections-card';
-  reflectionsCard.setAttribute('aria-label', 'Trip reflections and story prompts');
-  reflectionsCard.appendChild(reflectionCtrl.element);
+  reflectionsCard.setAttribute('aria-label', 'Trip narrative and reflections');
+  const narrative = document.createElement('p');
+  narrative.className = 'trip-narrative';
+  narrative.textContent = buildTripPreview(trip, state.osmCache);
+  narrative.hidden = !narrative.textContent;
+  reflectionsCard.appendChild(narrative);
+  if (reflectionCtrl) reflectionsCard.appendChild(reflectionCtrl.element);
   els.tripFocus.appendChild(reflectionsCard);
 
-  // Automatically enrich the focused trip with polite OpenStreetMap place/landmark context
-  autoEnrichFocusedTrip(trip, reflectionCtrl, { titleEl: title, itineraryEl: itinerary });
+  if (previewTrip) {
+    updateTask('osm', 'pending', 'Waiting for the archive scan');
+    updateTask('llm', 'pending', 'Showing a preview from photo metadata');
+    return;
+  }
+  void synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, narrative });
 
   // Adaptive color sampling once thumbnails load for this trip
   const loadedImgs = [];
@@ -2224,52 +2193,82 @@ function renderHome(homeBases, opts) {
   }
 }
 
-function autoEnrichFocusedTrip(trip, reflectionCtrl, domRefs = {}) {
-  if (!navigator.onLine || state.osmResolving || !trip) return;
-  const targets = collectFocusedTripTargets(trip, state.osmCache, 3);
-  if (targets.length === 0) return;
-
+async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, narrative }) {
   const controller = new AbortController();
-  state.focusedOsmAbort = controller;
+  state.focusedTripWork = controller;
+  const { signal } = controller;
+  if (state.osmResolving) return;
+  const online = navigator.onLine;
+  const targets = online ? collectFocusedTripTargets(trip, state.osmCache, 3) : [];
 
-  resolvePlacesWithOsm(targets, state.osmCache, {
-    signal: controller.signal,
-    onProgress: ({ entry }) => {
-      if (controller.signal.aborted || !entry) return;
-      let labelChanged = false;
-      for (const seg of trip.segments || []) {
-        if (typeof seg.centroidLat !== 'number' || typeof seg.centroidLon !== 'number') continue;
-        const place = lookupPlace(
-          seg.centroidLat,
-          seg.centroidLon,
-          state.gazetteer,
-          Number(els.gazRadius?.value || 55),
-          state.osmCache
-        );
-        if (place) {
-          if (!seg.place?.matched && place.matched) {
-            labelChanged = true;
-          }
-          seg.place = place;
+  if (targets.length > 0) {
+    updateTask('llm', 'pending', 'Waiting for place context');
+    updateTask('osm', 'active', `0 / ${targets.length} places`, 0);
+    const deadline = AbortSignal.timeout(8000);
+    const result = await resolvePlacesWithOsm(targets, state.osmCache, {
+      signal: AbortSignal.any([signal, deadline]),
+      onProgress: ({ done, total, resolved, entry }) => {
+        if (signal.aborted) return;
+        updateTask('osm', 'active', `${done} / ${total} places · ${resolved} resolved`, Math.floor(100 * done / total));
+        if (!entry) return;
+
+        let labelChanged = false;
+        for (const segment of trip.segments || []) {
+          const place = lookupPlace(
+            segment.centroidLat, segment.centroidLon, state.gazetteer,
+            Number(els.gazRadius?.value || 55), state.osmCache,
+          );
+          if (!place) continue;
+          labelChanged ||= !segment.place?.matched && place.matched;
+          segment.place = place;
         }
-      }
-      if (labelChanged) {
-        const active = (trip.segments || []).filter((s) => s.role !== 'transit_or_brief');
-        const list = active.length > 0 ? active : trip.segments || [];
-        const primary = list.find((s) => s.role === 'primary_destination') || list[0];
-        if (primary?.place?.label) {
-          trip.destinationLabel = primary.place.label;
-          if (domRefs.titleEl) domRefs.titleEl.textContent = trip.destinationLabel;
+        if (labelChanged) {
+          const stops = trip.segments.filter((segment) => segment.role !== 'transit_or_brief');
+          const route = stops.length ? stops : trip.segments;
+          const primary = route.find((segment) => segment.role === 'primary_destination') || route[0];
+          if (primary?.place?.label) trip.destinationLabel = primary.place.label;
+          trip.itinerary = route.map((segment) =>
+            `${segment.place?.shortLabel || 'Stop'} (${segment.observedDays || 1}d)`).join(' → ');
+          title.title = title.textContent = formatCleanTripTitle(trip);
+          itinerary.title = itinerary.textContent = trip.itinerary;
+          renderTripsIndex();
         }
-        trip.itinerary = list
-          .map((s) => `${s.place?.shortLabel || 'Stop'} (${s.observedDays || 1}d)`)
-          .join(' → ');
-        if (domRefs.itineraryEl) domRefs.itineraryEl.textContent = trip.itinerary;
-        renderTripsIndex();
-      }
-      reflectionCtrl.refreshGeoContext(trip, state.osmCache);
-    },
-  }).catch(() => {});
+        narrative.textContent = buildTripPreview(trip, state.osmCache);
+        narrative.hidden = !narrative.textContent;
+        reflectionCtrl.refreshGeoContext(trip, state.osmCache);
+      },
+    }).catch(() => null);
+    if (signal.aborted) return;
+    const outcome = deadline.aborted ? ' · Timed out' : result?.rateLimited ? ' · Rate limited' : '';
+    updateTask('osm', result ? 'done' : 'failed', `${result?.resolved ?? 0} / ${targets.length} places resolved${outcome}`);
+  } else {
+    updateTask('osm', online ? 'done' : 'skipped', online ? 'Place context available' : 'Offline · using local geography');
+  }
+
+  const key = `${stableTripKey(trip)}\n${buildTripSummary(trip, state.osmCache)}`;
+  let synthesis = state.synthesisCache.get(key);
+  if (!synthesis) {
+    updateTask('llm', 'active', 'Preparing local synthesis…');
+    synthesis = await generateTripSynthesis(trip, {
+      osmCache: state.osmCache,
+      online,
+      signal,
+      onProgress: ({ message, progress }) => {
+        if (!signal.aborted) updateTask('llm', 'active', message, progress);
+      },
+    });
+    if (signal.aborted) return;
+    if (synthesis.source !== 'offline-geo') {
+      if (state.synthesisCache.size >= 30) state.synthesisCache.delete(state.synthesisCache.keys().next().value);
+      state.synthesisCache.set(key, synthesis);
+    }
+  }
+  title.title = title.textContent = synthesis.title;
+  narrative.textContent = synthesis.draft;
+  narrative.hidden = !synthesis.draft;
+  reflectionCtrl.setTripQuestions(synthesis.questions);
+  if (synthesis.source === 'offline-geo') updateTask('llm', 'skipped', 'Using a draft from local geography');
+  else updateTask('llm', 'done', 'Generated on device');
 }
 
 function updateOsmControls(trips, homeBases) {
@@ -2299,7 +2298,10 @@ async function handleResolveOsm() {
   const targets = collectUnmatchedTargets(trips, homeBases, state.osmCache);
   if (targets.length === 0) return;
 
+  state.focusedTripWork?.abort();
   state.osmResolving = true;
+  updateTask('llm', 'pending', 'Waiting for place context');
+  updateTask('osm', 'active', `0 / ${targets.length} places`, 0);
   els.resolveOsmBtn.disabled = true;
   els.osmStatus.textContent = `Resolving trip titles (0/${targets.length})…`;
 
@@ -2308,12 +2310,16 @@ async function handleResolveOsm() {
       onProgress: ({ done, total, resolved, phase }) => {
         const label = phase === 'trip_title' ? 'trip titles' : phase === 'sub_stop' ? 'sub-stops' : 'home bases';
         els.osmStatus.textContent = `Resolving ${label} (${done}/${total} · ${resolved} cached)…`;
-        renderClustering();
+        updateTask('osm', 'active', `${done} / ${total} places · ${resolved} resolved`, Math.floor(100 * done / total));
       },
     });
+    updateTask('osm', 'done', `${res.resolved} / ${res.total} places resolved`);
     els.osmStatus.textContent = res.rateLimited
       ? `Rate-limited after ${res.resolved}/${res.total}; cached progress saved.`
       : `Resolved ${res.resolved} place${res.resolved === 1 ? '' : 's'} (cached locally).`;
+  } catch {
+    updateTask('osm', 'failed', 'Place lookup failed');
+    els.osmStatus.textContent = 'Place lookup failed.';
   } finally {
     state.osmResolving = false;
     renderClustering();
@@ -2335,7 +2341,7 @@ function setTripFilter(filter) {
   syncUrlState({ push: true });
 }
 
-function applyFilteredTrips(result) {
+function applyFilteredTrips(result, focusedKey = null) {
   const { trips, homeBases, days } = result;
   const distinctTrips = trips.filter((t) => t.category === 'distinct_trip');
   const longStays = trips.filter((t) => t.category === 'long_stay');
@@ -2370,6 +2376,11 @@ function applyFilteredTrips(result) {
     state.activeMosaicFilter = null;
   }
 
+  if (focusedKey && !pending?.trip) {
+    const index = state.visibleTrips.findIndex((trip) => stableTripKey(trip) === focusedKey);
+    if (index >= 0) state.focusedIndex = index;
+  }
+
   if (state.focusedIndex >= state.visibleTrips.length) {
     state.focusedIndex = 0;
   }
@@ -2385,7 +2396,7 @@ function applyFilteredTrips(result) {
   syncUrlState({ push: false });
 }
 
-function renderClustering() {
+function renderClustering(focusedKey = null) {
   const opts = readClusteringOptions();
   const result = clusterPhotos(state.records, opts);
   state.lastClusterResult = result;
@@ -2395,7 +2406,11 @@ function renderClustering() {
   els.libraryStats.textContent = `${state.sourceLabel} · ${summary.validPhotos.toLocaleString()} geotagged photos · ${summary.observedDays} days · ${distinctCount} distinct trips (${trips.length} total)`;
 
   renderHome(homeBases, opts);
-  applyFilteredTrips(result);
+  if (pipeline.exif.state !== 'active') {
+    updateTask('home', 'done', els.navHomeBase.hidden ? 'No Home Base inferred' : els.navHomeLabel.textContent);
+    updateTask('trips', 'done', `${trips.length} trips`);
+  }
+  applyFilteredTrips(result, focusedKey);
 }
 
 function resetOptions() {
@@ -2497,7 +2512,7 @@ async function init() {
   }
 
   window.addEventListener('keydown', (e) => {
-    if (state.navLocked) return;
+    if (e.defaultPrevented || state.navLocked || els.pipelineTasks.matches(':popover-open')) return;
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     if (els.tripsDrawer.open || els.libraryDrawer.open || els.photoLightbox.open) return;
     if (e.key === 'ArrowLeft') focusTripAt(state.focusedIndex - 1);
@@ -2536,6 +2551,12 @@ async function init() {
 
     await updateReconnectButton(savedHandle, hasNewerProgress ? progress : null);
 
+    if (scan) {
+      updateTask('connect', 'skipped', 'Using saved archive');
+      updateTask('walk', 'skipped', 'Using saved archive');
+      updateTask('exif', 'done', `${(scan.scanMeta?.scanned ?? scan.records.length).toLocaleString()} files cached`);
+    }
+
     if (hasNewerProgress) {
       const partial = await loadPartialScanFromCache(progress.sourceLabel).catch(() => null);
       if (partial) showFolderScan(partial);
@@ -2564,9 +2585,16 @@ async function init() {
   } finally {
     setBusy(false);
     syncIntroOnboarding();
+    updateMapFraming();
   }
   if (autoResumeHandle) {
-    scanDirectoryHandle(autoResumeHandle, { background: state.records.length > 0 });
+    try {
+      await scanDirectoryHandle(autoResumeHandle, { background: state.records.length > 0 });
+    } catch (err) {
+      setBusy(false);
+      finishScanProgress();
+      els.cacheStatus.textContent = `Could not resume folder: ${err?.message || err}`;
+    }
   }
 }
 
