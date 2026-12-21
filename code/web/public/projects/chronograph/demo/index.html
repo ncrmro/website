@@ -7,7 +7,7 @@
   <title>Chronograph</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=73" />
+  <link rel="stylesheet" href="./styles.css?v=74" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -49,6 +49,8 @@
 
   <main id="app-main" class="workspace-shell">
     <aside id="timeline-sidebar" class="timeline-sidebar" aria-label="Trip timeline">
+      <div id="sidebar-timeline-list" class="sidebar-timeline-list" aria-live="polite"></div>
+
       <section id="pipeline-tasks" class="pipeline-tasks" aria-label="Archive tasks" hidden>
         <div class="pipeline-tasks-head">
           <div class="pipeline-tasks-title-group">
@@ -63,8 +65,6 @@
         <progress id="pipeline-sidebar-progress" class="pipeline-sidebar-progress" max="100" aria-label="Archive task progress"></progress>
         <ul id="pipeline-task-list"></ul>
       </section>
-
-      <div id="sidebar-timeline-list" class="sidebar-timeline-list" aria-live="polite"></div>
     </aside>
 
     <div class="workspace-canvas">
