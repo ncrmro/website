@@ -39,6 +39,7 @@ import {
 import { createAtifRecorder, formatDurationCompact } from './atif-recorder.js?v=56';
 import { createComputeGraph } from './compute-graph.js?v=63';
 import { evaluatePublishGate } from './semantic-index.js?v=63';
+import { createManifestWatcher } from './manifest-watcher.js?v=64';
 import {
   aggregateColorProfile,
   getSavedTheme,
@@ -137,6 +138,10 @@ const els = {
   homeMapMarkers: document.getElementById('home-map-markers'),
   resolveOsmBtn: document.getElementById('resolve-osm-btn'),
   osmStatus: document.getElementById('osm-status'),
+  manifestUrlInput: document.getElementById('manifest-url-input'),
+  manifestDevPoll: document.getElementById('manifest-dev-poll'),
+  manifestCheckBtn: document.getElementById('manifest-check-btn'),
+  manifestStatus: document.getElementById('manifest-status'),
   optAwayKm: document.getElementById('opt-away-km'),
   optGapDays: document.getElementById('opt-gap-days'),
   optSegmentKm: document.getElementById('opt-segment-km'),
@@ -781,7 +786,7 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
-let atifRecorder = createAtifRecorder({ appVersion: 'v63', runKind: 'warm-restore' });
+let atifRecorder = createAtifRecorder({ appVersion: 'v64', runKind: 'warm-restore' });
 const computeGraph = createComputeGraph({
   concurrency: 2,
   onAttempt(attempt) {
@@ -908,7 +913,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
-    atifRecorder = createAtifRecorder({ appVersion: 'v63', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
+    atifRecorder = createAtifRecorder({ appVersion: 'v64', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
   }
   const stateChanged = task.state !== nextState;
   if (stateChanged) {
@@ -2964,6 +2969,73 @@ async function init() {
   });
   els.resolveOsmBtn.addEventListener('click', handleResolveOsm);
   els.resetOptsBtn.addEventListener('click', resetOptions);
+
+  // Opt-in RustFS / static JSON lineage manifest watcher (ETag / If-None-Match)
+  const MANIFEST_URL_KEY = 'chronograph.manifestUrl';
+  const MANIFEST_POLL_KEY = 'chronograph.manifestDevPoll';
+  try {
+    if (els.manifestUrlInput) els.manifestUrlInput.value = localStorage.getItem(MANIFEST_URL_KEY) || '';
+    if (els.manifestDevPoll) els.manifestDevPoll.checked = localStorage.getItem(MANIFEST_POLL_KEY) === '1';
+  } catch {}
+
+  const manifestWatcher = createManifestWatcher({
+    getUrl: () => els.manifestUrlInput?.value?.trim() || '',
+    isEnabled: () => navigator.onLine && state.localFirstMode !== 'strict',
+    isDevPoll: () => Boolean(els.manifestDevPoll?.checked),
+    intervalMs: 15000,
+    onStatus: (msg) => {
+      if (els.manifestStatus) els.manifestStatus.textContent = msg;
+    },
+    onDelta: (delta, manifest) => {
+      atifRecorder.recordStep({
+        stage: 'dag:manifest-delta',
+        state: 'done',
+        message: `Manifest delta: app=${delta.appVersionChanged ? manifest.appVersion : 'same'} · recipes=${delta.changedRecipes.join(',') || 'none'} · trips=${delta.changedTrips.length}`,
+        extra: delta,
+      });
+      scheduleAtifPersist();
+
+      if (delta.appVersionChanged && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistration?.().then((reg) => reg?.update?.()).catch(() => {});
+      }
+
+      const activeTrip = state.visibleTrips[state.focusedIndex];
+      const activeKey = activeTrip ? stableTripKey(activeTrip) : null;
+      const needsReEnrich =
+        delta.changedRecipes.includes('llm') ||
+        delta.changedRecipes.includes('color') ||
+        (activeKey && delta.changedTrips.includes(activeKey));
+
+      if (needsReEnrich && activeTrip) {
+        computeGraph.clearCache();
+        for (const k of [...state.synthesisCache.keys()]) {
+          if (!activeKey || k.startsWith(activeKey)) state.synthesisCache.delete(k);
+        }
+        for (const k of [...state.subSynthesisCache.keys()]) {
+          if (!activeKey || k.startsWith(activeKey)) state.subSynthesisCache.delete(k);
+        }
+        if (state.activeMosaicFilter) {
+          state.rerenderMosaic?.(state.activeMosaicFilter);
+        } else {
+          renderFocusedTrip();
+        }
+      }
+    },
+  });
+
+  els.manifestUrlInput?.addEventListener('change', () => {
+    try { localStorage.setItem(MANIFEST_URL_KEY, els.manifestUrlInput.value.trim()); } catch {}
+    manifestWatcher.syncTimer();
+    void manifestWatcher.checkNow({ force: true });
+  });
+  els.manifestDevPoll?.addEventListener('change', () => {
+    try { localStorage.setItem(MANIFEST_POLL_KEY, els.manifestDevPoll.checked ? '1' : '0'); } catch {}
+    manifestWatcher.syncTimer();
+  });
+  els.manifestCheckBtn?.addEventListener('click', () => {
+    void manifestWatcher.checkNow({ force: true });
+  });
+  manifestWatcher.start();
 
   for (const input of [
     els.optAwayKm,

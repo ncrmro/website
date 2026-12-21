@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=63" />
+  <link rel="stylesheet" href="./styles.css?v=64" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -220,6 +220,28 @@
 
       <section class="sheet-section">
         <details class="sheet-details">
+          <summary>Manifest Sync (RustFS / Static JSON)</summary>
+          <div class="settings-grid" style="margin-top: 10px;">
+            <div class="field" style="grid-column: 1 / -1;">
+              <label for="manifest-url-input">Static manifest URL (ETag / If-None-Match)</label>
+              <input id="manifest-url-input" type="url" placeholder="https://rustfs.tailnet/chronograph/manifest.json" />
+            </div>
+            <div class="field" style="grid-column: 1 / -1;">
+              <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+                <input id="manifest-dev-poll" type="checkbox" />
+                <span>Auto-poll every 15s while visible (dev loop)</span>
+              </label>
+            </div>
+            <div class="sheet-actions" style="grid-column: 1 / -1;">
+              <button id="manifest-check-btn" type="button" class="btn btn-small">Check manifest now</button>
+              <span id="manifest-status" class="sheet-sub" role="status">Not configured (optional).</span>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section class="sheet-section">
+        <details class="sheet-details">
           <summary>Clustering parameters</summary>
           <div class="settings-grid">
             <div class="field">
@@ -289,6 +311,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=63"></script>
+  <script type="module" src="./app.js?v=64"></script>
 </body>
 </html>
