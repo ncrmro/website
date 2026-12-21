@@ -836,7 +836,7 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
-let atifRecorder = createAtifRecorder({ appVersion: 'v67', runKind: 'warm-restore' });
+let atifRecorder = createAtifRecorder({ appVersion: 'v68', runKind: 'warm-restore' });
 const computeGraph = createComputeGraph({
   concurrency: 2,
   onAttempt(attempt) {
@@ -963,7 +963,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
-    atifRecorder = createAtifRecorder({ appVersion: 'v67', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
+    atifRecorder = createAtifRecorder({ appVersion: 'v68', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
   }
   const stateChanged = task.state !== nextState;
   if (stateChanged) {
