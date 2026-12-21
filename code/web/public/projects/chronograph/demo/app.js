@@ -94,7 +94,11 @@ const els = {
   navHomeLabel: document.getElementById('nav-home-label'),
   navHomeSince: document.getElementById('nav-home-since'),
   offlineNotice: document.getElementById('offline-notice'),
-  introLfDesc: document.getElementById('intro-lf-desc'),
+  pwaInitScreen: document.getElementById('pwa-init-screen'),
+  pwaInitFill: document.getElementById('pwa-init-fill'),
+  pwaInitStatus: document.getElementById('pwa-init-status'),
+  emptyConnectBar: document.getElementById('empty-connect-bar'),
+  emptyOpenSettingsBtn: document.getElementById('empty-open-settings-btn'),
   settingsLfDesc: document.getElementById('settings-lf-desc'),
   scanActivity: document.getElementById('scan-activity'),
   pipelineProgress: document.getElementById('pipeline-progress'),
@@ -118,7 +122,6 @@ const els = {
   navJourneysBtn: document.getElementById('nav-journeys-btn'),
   navJourneysLabel: document.getElementById('nav-journeys-label'),
   sidebarTimelineList: document.getElementById('sidebar-timeline-list'),
-  introOnboarding: document.getElementById('intro-onboarding'),
   heroOpenBtn: document.getElementById('hero-open-btn'),
   heroReconnectBtn: document.getElementById('hero-reconnect-btn'),
   reconnectToast: document.getElementById('reconnect-toast'),
@@ -233,7 +236,6 @@ function setLocalFirstMode(mode) {
     btn.setAttribute('aria-checked', String(active));
   }
   const desc = LOCAL_FIRST_DESCRIPTIONS[next];
-  if (els.introLfDesc) els.introLfDesc.textContent = desc;
   if (els.settingsLfDesc) els.settingsLfDesc.textContent = desc;
 }
 
@@ -692,10 +694,38 @@ function renderMapLocations(records) {
   flushMapLocations();
 }
 
+function setPwaInitProgress(pct, label) {
+  if (els.pwaInitFill) els.pwaInitFill.style.width = `${Math.max(8, Math.min(100, pct))}%`;
+  if (els.pwaInitStatus && label) els.pwaInitStatus.textContent = label;
+  if (els.pipelineProgress) {
+    els.pipelineProgress.hidden = false;
+    els.pipelineProgress.value = Math.max(8, Math.min(100, pct));
+  }
+}
+
 async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   try {
-    await navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' });
+    const reg = await navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' });
+    const installing = reg.installing || reg.waiting;
+    if (installing) {
+      await Promise.race([
+        new Promise((resolve) => {
+          const onState = () => {
+            if (installing.state === 'activated' || installing.state === 'redundant') {
+              installing.removeEventListener('statechange', onState);
+              resolve();
+            }
+          };
+          installing.addEventListener('statechange', onState);
+        }),
+        new Promise((resolve) => setTimeout(resolve, 3500)),
+      ]);
+    }
+    await Promise.race([
+      navigator.serviceWorker.ready.catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 1200)),
+    ]);
   } catch {}
 }
 
@@ -810,8 +840,9 @@ function setBusy(isBusy) {
 }
 
 function syncIntroOnboarding() {
-  if (!els.introOnboarding) return;
-  els.introOnboarding.hidden = state.busy || state.records.length > 0;
+  if (els.pwaInitScreen) els.pwaInitScreen.hidden = true;
+  if (!els.emptyConnectBar) return;
+  els.emptyConnectBar.hidden = state.busy || state.records.length > 0 || Boolean(els.libraryDrawer?.open);
 }
 
 function updateNavHomeBase(currentHome, basis = '') {
@@ -1318,7 +1349,8 @@ function showScanProgress() {
   state.activeReflectionCleanup = null;
   updateTask('osm', 'pending');
   updateTask('llm', 'pending');
-  els.introOnboarding.hidden = true;
+  if (els.emptyConnectBar) els.emptyConnectBar.hidden = true;
+  if (els.pwaInitScreen) els.pwaInitScreen.hidden = true;
   els.tripHeroCaption.hidden = true;
   els.tripFocus.hidden = true;
   resetTripSkeletonSlots();
@@ -3068,13 +3100,22 @@ async function init() {
   els.closeTripsBtn.addEventListener('click', () => els.tripsDrawer.close());
   els.openLibraryBtn.addEventListener('click', () => {
     els.libraryDrawer.showModal();
+    syncIntroOnboarding();
+    syncUrlState({ push: false });
+  });
+  els.emptyOpenSettingsBtn?.addEventListener('click', () => {
+    els.libraryDrawer.showModal();
+    syncIntroOnboarding();
     syncUrlState({ push: false });
   });
   els.closeLibraryBtn.addEventListener('click', () => els.libraryDrawer.close());
   els.lightboxClose.addEventListener('click', () => els.photoLightbox.close());
 
   for (const dlg of [els.tripsDrawer, els.libraryDrawer]) {
-    dlg.addEventListener('close', () => syncUrlState({ push: false }));
+    dlg.addEventListener('close', () => {
+      syncIntroOnboarding();
+      syncUrlState({ push: false });
+    });
   }
 
   for (const dlg of [els.tripsDrawer, els.libraryDrawer, els.photoLightbox]) {
@@ -3211,10 +3252,15 @@ async function init() {
     setManualHome(savedHome, 'Using saved home base.');
   }
 
-  registerServiceWorker();
+  setPwaInitProgress(15, 'Initializing offline cache & vector map…');
   updateMapFraming();
   window.addEventListener('resize', () => updateMapFraming());
   let autoResumeHandle = null;
+  let initDoneCount = 0;
+  const markInitStep = (label) => {
+    initDoneCount += 1;
+    setPwaInitProgress(15 + Math.round((initDoneCount / 4) * 80), label);
+  };
   try {
     const [scan, progress, geocodeCache, savedHandle, refCounts, savedAtif, savedColdAtif] = await Promise.all([
       readScan().catch(() => null),
@@ -3224,14 +3270,19 @@ async function init() {
       loadReflectionCounts().catch(() => new Map()),
       readAtifTrace('latest').catch(() => null),
       readAtifTrace('cold').catch(() => null),
-      loadGazetteer(),
-      fetch('./data/landmarks.json').then((r) => (r.ok ? r.json() : [])).then((d) => { state.landmarks = Array.isArray(d) ? d : []; }).catch(() => {}),
+      loadGazetteer().then(() => markInitStep('Loaded offline place gazetteer…')),
+      fetch('./data/landmarks.json').then((r) => (r.ok ? r.json() : [])).then((d) => {
+        state.landmarks = Array.isArray(d) ? d : [];
+        markInitStep('Loaded offline parks & landmarks…');
+      }).catch(() => markInitStep('Offline landmarks ready…')),
       fetch('./data/countries-50m.json').then((r) => (r.ok ? r.json() : null)).then((topo) => {
         if (topo) {
           state.vectorMapRings = extractTopoPolygons(topo, 'countries');
           updateMapFraming();
         }
-      }).catch(() => {}),
+        markInitStep('Natural Earth vector map ready…');
+      }).catch(() => markInitStep('Basemap ready…')),
+      registerServiceWorker().then(() => markInitStep('Offline PWA cache ready')),
     ]);
     if (savedAtif) lastSavedAtif = savedAtif;
     if (savedColdAtif) lastSavedColdAtif = savedColdAtif;
@@ -3279,7 +3330,12 @@ async function init() {
       }
     }
   } finally {
+    setPwaInitProgress(100, 'Offline archive ready');
+    if (els.pipelineProgress) els.pipelineProgress.hidden = true;
     setBusy(false);
+    if (state.records.length === 0 && !els.libraryDrawer.open && !els.tripsDrawer.open) {
+      els.libraryDrawer.showModal();
+    }
     syncIntroOnboarding();
     updateMapFraming();
   }
