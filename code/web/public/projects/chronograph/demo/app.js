@@ -50,7 +50,7 @@ import { createComputeGraph } from './compute-graph.js?v=63';
 import { evaluatePublishGate } from './semantic-index.js?v=63';
 import { createManifestWatcher } from './manifest-watcher.js?v=64';
 import { extractTopoPolygons, renderVectorMapCanvas } from './vector-map.js?v=69';
-import { createMapLibreController } from './maplibre-map.js?v=80';
+import { createMapLibreController } from './maplibre-map.js?v=81';
 import {
   aggregateColorProfile,
   getSavedTheme,
@@ -465,7 +465,11 @@ function computeTripBounds(trip) {
   let maxLon = -Infinity;
   const pts = [];
 
-  for (const seg of trip.segments || []) {
+  const allSegs = trip.segments || [];
+  const destSegs = allSegs.filter((s) => s.role !== 'transit_or_brief');
+  const frameSegs = destSegs.length > 0 ? destSegs : allSegs;
+
+  for (const seg of frameSegs) {
     if (isValidCoord(seg.centroidLat, seg.centroidLon)) {
       pts.push({
         lat: seg.centroidLat,
@@ -3368,9 +3372,39 @@ function applyFilteredTrips(result, focusedKey = null) {
   syncUrlState({ push: false });
 }
 
+function applyOfflineLandmarksToTrips(trips) {
+  if (!Array.isArray(trips) || !state.landmarks.length) return;
+  for (const trip of trips) {
+    for (const seg of trip.segments || []) {
+      if (!isValidCoord(seg.centroidLat, seg.centroidLon)) continue;
+      const lm = lookupOfflineLandmark(seg.centroidLat, seg.centroidLon, state.landmarks);
+      if (!lm) continue;
+      const key = geocodeCellKey(seg.centroidLat, seg.centroidLon);
+      if (!state.osmCache.get(key)?.enriched) {
+        state.osmCache.set(key, {
+          key,
+          name: seg.place?.shortLabel || lm.name,
+          region: lm.region || seg.place?.region || null,
+          country: seg.place?.country || null,
+          landmark: lm.name,
+          placeKind: lm.kind,
+          source: 'offline-landmark',
+          enriched: true,
+        });
+      }
+      // Promote iconic mountain & national park landmarks over trailhead villages (e.g. Tarakea -> Mount Kilimanjaro)
+      if ((lm.kind === 'mountain' || lm.kind === 'national_park') && seg.place) {
+        seg.place.landmark = lm.name;
+        seg.place.shortLabel = lm.name;
+      }
+    }
+  }
+}
+
 function renderClustering(focusedKey = null) {
   const opts = readClusteringOptions();
   const result = clusterPhotos(state.records, opts);
+  applyOfflineLandmarksToTrips(result.trips);
   state.lastClusterResult = result;
 
   const { summary, trips, homeBases } = result;

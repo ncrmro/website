@@ -99,9 +99,11 @@ export function buildTripGeoJson(trip, { activeFilter = null, home = null } = {}
   }
 
   if (trip?.segments?.length) {
+    const destSegs = trip.segments.filter((s) => s.role !== 'transit_or_brief');
+    const routeSet = new Set(destSegs.length > 0 ? destSegs : trip.segments);
     const routeCoords = [];
     trip.segments.forEach((seg, segIdx) => {
-      if (Number.isFinite(seg.centroid?.lon) && Number.isFinite(seg.centroid?.lat)) {
+      if (routeSet.has(seg) && Number.isFinite(seg.centroid?.lon) && Number.isFinite(seg.centroid?.lat)) {
         routeCoords.push([seg.centroid.lon, seg.centroid.lat]);
       }
       const photos = seg.photos || [];
