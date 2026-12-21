@@ -159,6 +159,8 @@ const state = {
   mosaicObserver: null,
   activeReflectionCleanup: null,
   activeReflectionCtrl: null,
+  activeMosaicFilter: null,
+  rerenderMosaic: null,
   focusedOsmAbort: null,
   navLocked: false,
   reflectionCounts: new Map(),
@@ -205,6 +207,47 @@ function computeTripBounds(trip) {
     midLon: (minLon + maxLon) / 2,
     pts,
   };
+}
+
+function applyMapDotFilter(photos, fallbackCoord = null) {
+  if (!els.scanMapMarkers || !els.scanMapLocations) return;
+  for (const old of els.scanMapMarkers.querySelectorAll('.scan-map-focus-dot')) {
+    old.remove();
+  }
+  if (!photos) {
+    els.scanMapLocations.classList.remove('is-dimmed');
+    for (const pin of els.scanMapMarkers.querySelectorAll('.scan-map-trip-pin')) {
+      pin.style.opacity = '';
+    }
+    return;
+  }
+
+  els.scanMapLocations.classList.add('is-dimmed');
+  for (const pin of els.scanMapMarkers.querySelectorAll('.scan-map-trip-pin')) {
+    pin.style.opacity = '0.28';
+  }
+
+  const seen = new Set();
+  const frag = document.createDocumentFragment();
+  for (const p of photos) {
+    if (!isValidCoord(p.lat, p.lon)) continue;
+    const key = `${Math.round(p.lat * 20)}:${Math.round(p.lon * 20)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const dot = document.createElement('span');
+    dot.className = 'scan-map-focus-dot';
+    dot.style.left = `${((p.lon + 180) / 360) * 100}%`;
+    dot.style.top = `${((90 - p.lat) / 180) * 100}%`;
+    frag.append(dot);
+  }
+  if (seen.size === 0 && fallbackCoord && isValidCoord(fallbackCoord.lat, fallbackCoord.lon)) {
+    const dot = document.createElement('span');
+    dot.className = 'scan-map-focus-dot';
+    dot.style.left = `${((fallbackCoord.lon + 180) / 360) * 100}%`;
+    dot.style.top = `${((90 - fallbackCoord.lat) / 180) * 100}%`;
+    frag.append(dot);
+  }
+  els.scanMapMarkers.append(frag);
 }
 
 function renderFocusedTripPins(tripBounds) {
@@ -588,19 +631,20 @@ function renderSidebarTripDetail(trip) {
   tripBtn.append(tripTitle, tripMeta);
   tripBtn.addEventListener('click', () => {
     state.sidebarActiveSubKey = null;
-    updateMapFraming(trip);
+    state.activeMosaicFilter = null;
+    applyMapDotFilter(null);
+    state.rerenderMosaic?.(null);
     state.activeReflectionCtrl?.setGrain({
       grain: 'trip',
       key: 'trip',
-      label: trip.destinationLabel || trip.title || 'Trip',
-      breadcrumb: [trip.destinationLabel || trip.title || 'Trip'],
+      label: formatCleanTripTitle(trip),
+      breadcrumb: [formatCleanTripTitle(trip)],
       segment: null,
       day: null,
       dayLabel: null,
       stopLabel: null,
       photoCount: trip.awayPhotoCount ?? trip.photoCount ?? 0,
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
     renderSidebarTripDetail(trip);
   });
   frag.appendChild(tripBtn);
@@ -628,20 +672,21 @@ function renderSidebarTripDetail(trip) {
 
       segBtn.addEventListener('click', () => {
         state.sidebarActiveSubKey = segKey;
-        updateMapFraming({ destinationLabel: stopName, segments: [seg], photos: seg.photos });
+        const filter = { kind: 'stop', segIdx };
+        state.activeMosaicFilter = filter;
+        applyMapDotFilter(seg.photos || [], { lat: seg.centroidLat, lon: seg.centroidLon });
+        state.rerenderMosaic?.(filter);
         state.activeReflectionCtrl?.setGrain({
           grain: 'stop',
           key: segKey,
           label: stopName,
-          breadcrumb: [trip.destinationLabel || 'Trip', stopName],
+          breadcrumb: [formatCleanTripTitle(trip), stopName],
           segment: seg,
           day: null,
           dayLabel: null,
           stopLabel: stopName,
           photoCount: seg.photoCount || 0,
         });
-        const targetSec = els.tripFocus.querySelector(`section[data-segment-idx="${segIdx}"]`);
-        targetSec?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         renderSidebarTripDetail(trip);
       });
       frag.appendChild(segBtn);
@@ -689,26 +734,23 @@ function renderSidebarTripDetail(trip) {
         state.sidebarActiveSubKey = dayKey;
         const dayLat = bucket.geoCount > 0 ? bucket.latSum / bucket.geoCount : seg.centroidLat;
         const dayLon = bucket.geoCount > 0 ? bucket.lonSum / bucket.geoCount : seg.centroidLon;
-        updateMapFraming({
-          destinationLabel: `${stopName} · ${bucket.day}`,
-          segments: [{ centroidLat: dayLat, centroidLon: dayLon, place: seg.place }],
-          photos: bucket.photos,
-        });
+        const filter = { kind: 'day', segIdx, day: bucket.day, dayLabel: dayFriendly };
+        state.activeMosaicFilter = filter;
+        applyMapDotFilter(bucket.photos, { lat: dayLat, lon: dayLon });
+        state.rerenderMosaic?.(filter);
         state.activeReflectionCtrl?.setGrain({
           grain: 'day',
           key: dayKey,
           label: `${dayFriendly} · ${stopName}`,
           breadcrumb: multiStop
-            ? [trip.destinationLabel || 'Trip', stopName, dayFriendly]
-            : [trip.destinationLabel || 'Trip', dayFriendly],
+            ? [formatCleanTripTitle(trip), stopName, dayFriendly]
+            : [formatCleanTripTitle(trip), dayFriendly],
           segment: seg,
           day: bucket.day,
           dayLabel: dayFriendly,
           stopLabel: stopName,
           photoCount: bucket.count,
         });
-        const targetSec = els.tripFocus.querySelector(`section[data-segment-idx="${segIdx}"]`);
-        targetSec?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         renderSidebarTripDetail(trip);
       });
       frag.appendChild(dayBtn);

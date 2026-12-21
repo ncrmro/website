@@ -2195,8 +2195,26 @@ footer {
 
 .scan-map-viewport .home-map-photo-dot,
 .scan-map-viewport .home-map-marker,
-.scan-map-viewport .scan-map-trip-pin {
+.scan-map-viewport .scan-map-trip-pin,
+.scan-map-viewport .scan-map-focus-dot {
   transform: translate(-50%, -50%) scale(calc(1 / var(--map-scale, 1)));
+}
+
+#scan-map-locations.is-dimmed .home-map-photo-dot {
+  opacity: 0.14;
+  transition: opacity 220ms ease;
+}
+
+.scan-map-focus-dot {
+  position: absolute;
+  z-index: 3;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 1.5px solid var(--bg);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 34%, transparent);
+  pointer-events: none;
 }
 
 .scan-map-trip-pin {
