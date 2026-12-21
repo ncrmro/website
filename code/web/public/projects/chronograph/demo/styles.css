@@ -1038,26 +1038,37 @@ main {
   max-height: 88vh;
   margin: auto;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--glass);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 64%, transparent);
+  backdrop-filter: blur(36px) saturate(185%);
+  -webkit-backdrop-filter: blur(36px) saturate(185%);
+  box-shadow:
+    0 24px 64px oklch(0% 0 0 / 0.36),
+    inset 0 1px 0 color-mix(in srgb, white 22%, transparent);
   color: var(--text);
 }
 
 .sheet-dialog::backdrop {
-  background: oklch(15% 0 0 / 0.42);
-  backdrop-filter: blur(4px);
+  background: oklch(10% 0 0 / 0.54);
+  backdrop-filter: blur(18px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
 }
 
 .sheet-inner {
   padding: 24px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 16px;
   max-height: 88vh;
   overflow-y: auto;
+}
+
+.sheet-section {
+  padding: 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 48%, transparent);
+  border: 1px solid var(--hairline);
 }
 
 .sheet-header {
