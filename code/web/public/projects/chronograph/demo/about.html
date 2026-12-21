@@ -7,7 +7,7 @@
   <title>About — Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=26" />
+  <link rel="stylesheet" href="./styles.css?v=38" />
 </head>
 <body>
   <header class="top-bar">
@@ -72,11 +72,12 @@
           </dd>
         </div>
         <div>
-          <dt>Offline Gazetteer (GeoNames)</dt>
+          <dt>Offline Gazetteer (GeoNames) &amp; OpenStreetMap</dt>
           <dd>
-            Bundled GeoNames <code>cities15000</code> dataset (CC-BY 4.0) covering 31,857 cities across 244
-            countries (~484 KB gzipped), indexed by latitude for O(log N) binary search with metro-population
-            weighting.
+            Bundled GeoNames <code>cities15000</code> dataset (CC-BY 4.0) resolves 31,857 cities across 244
+            countries offline. When online, polite OpenStreetMap Nominatim (<code>zoom=14</code>, ≤ 1 req/s)
+            optionally enriches trip stops with local neighborhoods, parks, and landmarks and caches them in
+            IndexedDB so coordinates never repeat.
           </dd>
         </div>
         <div>
@@ -105,7 +106,7 @@
   </main>
 
   <footer>
-    Heuristic estimate from photo EXIF locations. City data from GeoNames (CC-BY 4.0).
+    Heuristic estimate from photo EXIF locations. City data from GeoNames (CC-BY 4.0) · Optional landmark enrichment © OpenStreetMap contributors (ODbL).
   </footer>
 </body>
 </html>

@@ -68,7 +68,21 @@ Evaluated strictly offline/self-hosted (`personal/workstation/qwen3-vl-8b`, `Cli
 
 ---
 
-## 4. Live Product Surfaces
+## 4. On-Device Selection & Content-Sensitivity Review Gate
+
+A personal photo archive mixes shareable travel photography with private everyday frames—hotel bathroom mirrors, shirtless or partially clothed candid shots, receipts, boarding passes, and IDs. A core requirement of our offline semantic index is **default-safe selection gating**: sensitive frames must be flagged on-device and **never displayed in trip mosaics, reflections, or public exports until explicitly approved in a local review queue**.
+
+| Selection State | Trigger Flags (`sensitivity_flags[]`) | Default UI & Export Behavior |
+| --- | --- | --- |
+| `allow_auto_mosaic` | `[]` (landscape, architecture, food, nature, street, clothed portraits) | Eligible for trip mosaics, adaptive color sampling, and draft MDX exports. |
+| `hold_for_review` | `shirtless_or_intimate`, `bathroom_or_mirror`, `screenshot_or_receipt`, `sensitive_document`, `low_quality_blur` | **Hidden / blurred by default**; never included in mosaics or exports until the user explicitly opens the local Review Queue and approves individual selections. |
+| `never_export` | User-marked private (`private_only`) | Permanently excluded from all exports and shared views; stays local on disk. |
+
+- **Why this gate must be 100% offline:** Uploading private bathroom, shirtless, or document photos to a cloud moderation API just to hide them defeats the privacy goal. Running the fast Tier-1 gate (Apple Vision / on-device classifier) plus Tier-3 local VLM (`qwen3-vl-8b`) keeps every flagged image strictly on local hardware, emitting only structured boolean flags and SHA-256 digests into the index.
+
+---
+
+## 5. Live Product Surfaces
 
 - **Project Overview:** [Chronograph (Working Codename)](/projects/chronograph)
 - **Public Offline Web Demo (Zero Login):** [Try it on any local photo folder (`/projects/chronograph/demo/`)](/projects/chronograph/demo/)

@@ -520,13 +520,15 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
     title.textContent = trip.destinationLabel || trip.title || 'Journey';
 
     const photoCount = trip.awayPhotoCount ?? trip.photoCount ?? 0;
+    const stopNames = [...new Set((trip.segments || []).map((s) => s.place?.shortLabel).filter(Boolean))];
+    const geoNote = stopNames.length > 1 ? ` · ${stopNames.slice(0, 3).join(' → ')}` : '';
     const dist =
-      typeof trip.medianDistanceKm === 'number'
+      !geoNote && typeof trip.medianDistanceKm === 'number'
         ? ` · ${Math.round(trip.medianDistanceKm).toLocaleString()} km`
         : '';
     const meta = document.createElement('div');
     meta.className = 'timeline-item-meta';
-    meta.textContent = `${trip.startDay} · ${trip.durationDays}d · ${photoCount} photos${dist}`;
+    meta.textContent = `${trip.startDay} · ${trip.durationDays}d · ${photoCount} photos${geoNote}${dist}`;
 
     el.append(title, meta);
     if (interactive) {
@@ -1465,13 +1467,20 @@ function renderFocusedTrip() {
   }
 
   row.append(identity, actions);
-  header.append(row, reflectionCtrl.element);
+  header.append(row);
   if (els.tripHeroCaption) {
     els.tripHeroCaption.replaceChildren(header);
     els.tripHeroCaption.hidden = false;
   } else {
     els.tripFocus.appendChild(header);
   }
+
+  // Dedicated glass card section for reflection prompts & voice/video notes
+  const reflectionsCard = document.createElement('section');
+  reflectionsCard.className = 'trip-reflections-card';
+  reflectionsCard.setAttribute('aria-label', 'Trip reflections and story prompts');
+  reflectionsCard.appendChild(reflectionCtrl.element);
+  els.tripFocus.appendChild(reflectionsCard);
 
   // Automatically enrich the focused trip with polite OpenStreetMap place/landmark context
   autoEnrichFocusedTrip(trip, reflectionCtrl, { titleEl: title, itineraryEl: itinerary });

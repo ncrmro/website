@@ -86,15 +86,12 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
   const formatGeoProvenance = () => {
     const geo = extractTripGeoContext(activeTrip, activeOsmCache);
     if (geo.landmarks.length > 0) {
-      return `Reflection prompt · OpenStreetMap (${geo.landmarks[0].name}) + local geo`;
+      return `Story prompts · ${geo.landmarks[0].name}`;
     }
     if (geo.neighborhoods.length > 0) {
-      return `Reflection prompt · OpenStreetMap (${geo.neighborhoods[0].name}) + local geo`;
+      return `Story prompts · ${geo.neighborhoods[0].name}`;
     }
-    if (geo.hasOsm) {
-      return 'Reflection prompt · OpenStreetMap + local geo';
-    }
-    return 'Reflection prompt · Local geo';
+    return 'Story prompts';
   };
 
   const renderGeoStrip = () => {

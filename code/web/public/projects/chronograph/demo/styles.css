@@ -1694,6 +1694,21 @@ footer {
   display: none;
 }
 
+.trip-reflections-card {
+  margin-bottom: 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--glass-shadow, 0 8px 24px oklch(0% 0 0 / 0.06)), inset 0 1px 0 var(--glass-highlight, oklch(100% 0 0 / 0.12));
+}
+
+.trip-reflections-card .reflections-wrap {
+  margin-top: 0;
+}
+
 .scan-stage-map {
   width: 100%;
   height: var(--scan-map-h, 240px);
