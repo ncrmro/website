@@ -18,13 +18,16 @@ import {
   loadLatestCachedScan,
   loadPartialScanFromCache,
   loadReflectionCounts,
+  readAtifTrace,
   readFolderHandle,
   readScan,
   readScanProgress,
+  saveAtifTrace,
   saveFolderHandle,
   saveScan,
   saveScanProgressBatch,
-} from './scan-cache.js?v=48';
+} from './scan-cache.js?v=55';
+import { createAtifRecorder, formatDurationCompact } from './atif-recorder.js?v=55';
 import {
   getSavedTheme,
   setTheme,
@@ -63,10 +66,12 @@ const els = {
   pipelineProgress: document.getElementById('pipeline-progress'),
   pipelineSidebarProgress: document.getElementById('pipeline-sidebar-progress'),
   pipelineSummary: document.getElementById('pipeline-summary'),
+  pipelineExportAtifBtn: document.getElementById('pipeline-export-atif-btn'),
   pipelineHideBtn: document.getElementById('pipeline-hide-btn'),
   pipelineTasks: document.getElementById('pipeline-tasks'),
   pipelineTaskList: document.getElementById('pipeline-task-list'),
   pipelineAnnouncement: document.getElementById('pipeline-announcement'),
+  exportAtifBtn: document.getElementById('export-atif-btn'),
   themeSelect: document.getElementById('theme-select'),
   openLibraryBtn: document.getElementById('open-library-btn'),
   scanMap: document.getElementById('scan-map'),
@@ -720,6 +725,41 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
+let atifRecorder = createAtifRecorder({ appVersion: 'v55' });
+let lastSavedAtif = null;
+let atifSaveTimer = null;
+
+function scheduleAtifPersist() {
+  if (atifSaveTimer) return;
+  atifSaveTimer = setTimeout(() => {
+    atifSaveTimer = null;
+    const traj = atifRecorder.buildTrajectory({
+      source_label: state.sourceLabel || null,
+      geotagged: state.records.length,
+      trips: state.visibleTrips.length,
+    });
+    lastSavedAtif = traj;
+    saveAtifTrace(traj).catch(() => {});
+    if (els.exportAtifBtn) els.exportAtifBtn.hidden = false;
+  }, 600);
+}
+
+function downloadAtifTrace() {
+  const traj =
+    atifRecorder.buildTrajectory({
+      source_label: state.sourceLabel || null,
+      geotagged: state.records.length,
+      trips: state.visibleTrips.length,
+    });
+  const payload = traj.steps.length > 0 ? traj : lastSavedAtif || traj;
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${payload.session_id || 'chronograph-run'}.atif.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 function renderPipelineActivity() {
   const ordered = [pipeline.connect, pipeline.exif, pipeline.walk, pipeline.home,
@@ -766,16 +806,30 @@ function renderPipelineActivity() {
   }
 }
 
-function updateTask(key, nextState, detail = '', progress = null) {
+function updateTask(key, nextState, detail = '', progress = null, { modelName = null, metrics = null } = {}) {
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
+    atifRecorder = createAtifRecorder({ appVersion: 'v55', sourceLabel: detail || state.sourceLabel || '' });
   }
-  if (task.state !== nextState) {
+  const stateChanged = task.state !== nextState;
+  if (stateChanged) {
     task.state = nextState;
     task.row.dataset.state = nextState;
-    task.status.textContent = pipelineStateLabels[nextState];
+    atifRecorder.recordStep({
+      stage: key,
+      state: nextState,
+      message: detail || `${task.name}: ${nextState}`,
+      modelName,
+      metrics,
+    });
+    scheduleAtifPersist();
   }
+  const dur = atifRecorder.getStageDurations()[key];
+  const baseLabel = pipelineStateLabels[nextState];
+  const durNote = nextState === 'done' && dur != null ? ` · ${formatDurationCompact(dur)}` : '';
+  const statusText = `${baseLabel}${durNote}`;
+  if (task.status.textContent !== statusText) task.status.textContent = statusText;
   if (task.detail.textContent !== detail) task.detail.textContent = detail;
   task.detail.hidden = !detail;
   task.progress = progress;
@@ -790,6 +844,8 @@ els.pipelineHideBtn?.addEventListener('click', () => {
   pipelinePanelState.userToggled = false;
   renderPipelineActivity();
 });
+els.pipelineExportAtifBtn?.addEventListener('click', downloadAtifTrace);
+els.exportAtifBtn?.addEventListener('click', downloadAtifTrace);
 
 function resetTripSkeletonSlots() {
   if (!els.sidebarTimelineList) return;
@@ -2324,8 +2380,18 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
   narrative.textContent = synthesis.draft;
   narrative.hidden = !synthesis.draft;
   reflectionCtrl?.setTripQuestions(synthesis.questions);
-  if (synthesis.source === 'offline-geo') updateTask('llm', 'skipped', 'Using a draft from local geography');
-  else updateTask('llm', 'done', 'Generated on device');
+  if (synthesis.source === 'offline-geo') {
+    updateTask('llm', 'skipped', 'Local geography fallback (no local LLM)', null, {
+      modelName: 'offline-geo',
+      metrics: { source: synthesis.source, questions: synthesis.questions?.length || 0 },
+    });
+  } else {
+    const modelLabel = synthesis.model || synthesis.source || 'On-device LLM';
+    updateTask('llm', 'done', `${modelLabel}`, null, {
+      modelName: modelLabel,
+      metrics: { source: synthesis.source, questions: synthesis.questions?.length || 0 },
+    });
+  }
 }
 
 function updateOsmControls(trips, homeBases) {
@@ -2589,14 +2655,19 @@ async function init() {
   window.addEventListener('resize', () => updateMapFraming());
   let autoResumeHandle = null;
   try {
-    const [scan, progress, geocodeCache, savedHandle, refCounts] = await Promise.all([
+    const [scan, progress, geocodeCache, savedHandle, refCounts, savedAtif] = await Promise.all([
       readScan().catch(() => null),
       readScanProgress().catch(() => null),
       loadGeocodeCache().catch(() => new Map()),
       readFolderHandle().catch(() => null),
       loadReflectionCounts().catch(() => new Map()),
+      readAtifTrace().catch(() => null),
       loadGazetteer(),
     ]);
+    if (savedAtif) {
+      lastSavedAtif = savedAtif;
+      if (els.exportAtifBtn) els.exportAtifBtn.hidden = false;
+    }
     if (geocodeCache instanceof Map) state.osmCache = geocodeCache;
     if (refCounts instanceof Map) state.reflectionCounts = refCounts;
 

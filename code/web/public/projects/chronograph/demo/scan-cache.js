@@ -8,6 +8,7 @@ const REFLECTION_STORE = 'reflections';
 const LAST_SCAN = 'last';
 const IN_PROGRESS_SCAN = 'in_progress';
 const FOLDER_HANDLE = 'folder_handle';
+const LAST_ATIF_TRACE = 'last_atif_trace';
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -158,6 +159,14 @@ export function saveFolderHandle(dirHandle) {
 
 export function readFolderHandle() {
   return withDb(STORE, 'readonly', (tx) => tx.objectStore(STORE).get(FOLDER_HANDLE));
+}
+
+export function saveAtifTrace(trajectory) {
+  return withDb(STORE, 'readwrite', (tx) => tx.objectStore(STORE).put(trajectory, LAST_ATIF_TRACE));
+}
+
+export function readAtifTrace() {
+  return withDb(STORE, 'readonly', (tx) => tx.objectStore(STORE).get(LAST_ATIF_TRACE));
 }
 
 export async function loadPartialScanFromCache(sourceLabel) {

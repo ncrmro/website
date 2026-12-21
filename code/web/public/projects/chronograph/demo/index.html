@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=54" />
+  <link rel="stylesheet" href="./styles.css?v=55" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -51,7 +51,10 @@
             <span class="eyebrow">Archive tasks</span>
             <span id="pipeline-summary" class="pipeline-summary mono"></span>
           </div>
-          <button id="pipeline-hide-btn" type="button" class="pipeline-hide-btn" aria-label="Hide archive tasks">Hide</button>
+          <div class="pipeline-tasks-actions">
+            <button id="pipeline-export-atif-btn" type="button" class="pipeline-hide-btn" title="Download ATIF-v1.8 run trace JSON">ATIF</button>
+            <button id="pipeline-hide-btn" type="button" class="pipeline-hide-btn" aria-label="Hide archive tasks">Hide</button>
+          </div>
         </div>
         <progress id="pipeline-sidebar-progress" class="pipeline-sidebar-progress" max="100" aria-label="Archive task progress"></progress>
         <ul id="pipeline-task-list"></ul>
@@ -161,6 +164,7 @@
         <div class="sheet-actions">
           <button id="pick-dir-btn" type="button" class="btn btn-primary btn-small">Add / change folder</button>
           <button id="reconnect-folder-btn" type="button" class="btn btn-small" hidden>Reconnect folder</button>
+          <button id="export-atif-btn" type="button" class="btn btn-small" hidden>Export ATIF trace</button>
           <button id="forget-scan-btn" type="button" class="text-link danger-link" hidden>Forget saved scan</button>
         </div>
         <div id="library-stats" class="library-stats"></div>
@@ -271,6 +275,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=54"></script>
+  <script type="module" src="./app.js?v=55"></script>
 </body>
 </html>
