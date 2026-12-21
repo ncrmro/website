@@ -303,11 +303,11 @@ main {
   max-height: calc(100vh - 92px);
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  gap: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   overflow: hidden;
 }
 
@@ -323,6 +323,7 @@ main {
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
+  padding: 0 2px;
 }
 
 .sidebar-title {
@@ -342,22 +343,24 @@ main {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   padding-right: 4px;
   border-left: 1px solid var(--hairline);
-  padding-left: 12px;
-  margin-left: 4px;
+  padding-left: 14px;
+  margin-left: 5px;
 }
 
 .timeline-item {
   position: relative;
   width: 100%;
-  min-height: 62px;
+  min-height: 64px;
   box-sizing: border-box;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) - 2px);
-  background: var(--bg);
+  padding: 11px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
   color: var(--text);
   text-align: left;
   font: inherit;
@@ -372,7 +375,7 @@ main {
 .timeline-item::before {
   content: "";
   position: absolute;
-  left: -16px;
+  left: -18px;
   top: 50%;
   width: 7px;
   height: 7px;
@@ -1344,7 +1347,9 @@ main {
 }
 
 footer {
-  max-width: 1180px;
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
   margin: 0 auto;
   padding: 20px 24px 40px;
   border-top: 1px solid var(--hairline);
@@ -1384,9 +1389,11 @@ footer {
   min-height: 112px;
   box-sizing: border-box;
   padding: 16px 20px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1426,9 +1433,11 @@ footer {
   min-height: 112px;
   box-sizing: border-box;
   padding: 16px 18px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1569,15 +1578,17 @@ footer {
 }
 
 .scan-home-bar {
-  min-height: 74px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) - 2px);
-  background: var(--bg);
+  min-height: 78px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   transition: opacity 200ms ease;
 }
 
