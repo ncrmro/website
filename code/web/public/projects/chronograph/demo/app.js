@@ -2572,6 +2572,25 @@ function focusTripAt(index, { push = true } = {}) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function updateNavCaptionForSection(trip, seg = null, dayLabel = null) {
+  if (!els.tripHeroCaption || !trip) return;
+  const titleEl = els.tripHeroCaption.querySelector('.trip-focus-title');
+  const eyebrowEl = els.tripHeroCaption.querySelector('.trip-eyebrow');
+  if (!titleEl || !eyebrowEl) return;
+  if (!seg) {
+    const t = formatCleanTripTitle(trip);
+    titleEl.textContent = t;
+    titleEl.title = t;
+    eyebrowEl.textContent = formatHumanDateRange(trip.startDay, trip.endDay);
+    return;
+  }
+  const stopName = formatCleanSubTripTitle(seg, state.osmCache);
+  const label = dayLabel ? `${stopName} · ${dayLabel}` : stopName;
+  titleEl.textContent = label;
+  titleEl.title = label;
+  eyebrowEl.textContent = dayLabel ? '' : formatHumanDateRange(seg.startDay, seg.endDay);
+}
+
 function renderFocusedTrip(previewTrip = null) {
   if (state.activeReflectionCleanup) {
     state.activeReflectionCleanup();
@@ -2942,6 +2961,7 @@ function renderFocusedTrip(previewTrip = null) {
           if (state.activeMosaicFilter) return;
           if (segIdx === null) {
             applyMapDotFilter(null);
+            updateNavCaptionForSection(trip, null);
             if (state.sidebarMode === 'trip-detail') syncSidebarDetailSelection(trip, 'trip');
             return;
           }
@@ -2951,8 +2971,9 @@ function renderFocusedTrip(previewTrip = null) {
           if (state.sidebarMode === 'trip-detail') {
             syncSidebarDetailSelection(trip, segKey);
           }
+          updateNavCaptionForSection(trip, seg);
           applyMapDotFilter(seg.photos || [], { lat: seg.centroidLat, lon: seg.centroidLon });
-        }, 160);
+        }, 140);
       };
 
       state.scrollSpyObserver = new IntersectionObserver(
@@ -2963,7 +2984,7 @@ function renderFocusedTrip(previewTrip = null) {
             if (e.isIntersecting) visibleRatios.set(idx, e.intersectionRatio);
             else visibleRatios.delete(idx);
           }
-          if (window.scrollY < 100 && visibleRatios.size === 0) {
+          if (window.scrollY < 80) {
             applyScrollSpy(null);
             return;
           }
@@ -2975,13 +2996,11 @@ function renderFocusedTrip(previewTrip = null) {
               bestIdx = idx;
             }
           }
-          if (bestIdx !== null && window.scrollY >= 120) {
+          if (bestIdx !== null) {
             applyScrollSpy(bestIdx);
-          } else if (window.scrollY < 120) {
-            applyScrollSpy(null);
           }
         },
-        { rootMargin: '-18% 0px -52% 0px', threshold: [0, 0.25, 0.5, 0.75] },
+        { rootMargin: '-340px 0px -35% 0px', threshold: [0, 0.15, 0.4, 0.7] },
       );
       for (const el of segEls) state.scrollSpyObserver.observe(el);
     }

@@ -294,7 +294,7 @@ html, body {
   width: min(440px, 92vw);
   margin: -118px auto 0;
   position: relative;
-  z-index: 6;
+  z-index: 20;
   padding: 20px 22px 18px;
   border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
@@ -2373,10 +2373,16 @@ footer {
    ========================================================================== */
 
 .live-scan-stage {
+  position: sticky;
+  top: 52px;
+  z-index: 15;
   display: flex;
   flex-direction: column;
   gap: 12px;
   margin-bottom: 0;
+  padding-top: 4px;
+  padding-bottom: 8px;
+  background: var(--bg);
 }
 
 .scan-top-slot {
