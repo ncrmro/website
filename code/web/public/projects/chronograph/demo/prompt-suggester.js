@@ -609,3 +609,119 @@ export async function generateLocalAiQuestions(trip, { onProgress, osmCache = nu
     };
   }
 }
+
+const NARRATIVE_SYSTEM_PROMPT = `You are a quiet editorial assistant helping a traveler draft a short first-person trip narrative from their photo archive and map stops.
+Write 1 to 2 concise paragraphs of warm, grounded prose using ONLY the places, dates, landmarks, and traveler notes provided.
+Rules:
+- Never mention photo counts, kilometer distances, or "concentrated photo output".
+- Never invent specific meals, companions, or events not present in the notes; if a detail is missing, keep it understated or leave one short [bracketed] cue.
+- Plain paragraphs only. No title, no bullets, no hashtags.`;
+
+export function buildOfflineNarrativeDraft(trip, { osmCache = null, savedNotes = [], grainInfo = null } = {}) {
+  const geo = extractTripGeoContext(trip, osmCache);
+  const segments = Array.isArray(trip?.segments) ? trip.segments : [];
+  const activeStops = segments.filter((s) => s.role !== 'transit_or_brief');
+  const stops = activeStops.length > 0 ? activeStops : segments;
+  const stopNames = [...new Set(stops.map((s) => placeName(s)).filter(Boolean))];
+  const landmarkNames = [...new Set([...geo.landmarks.map((l) => l.name), ...geo.neighborhoods.map((n) => n.name)])].slice(0, 3);
+
+  const scopeLabel =
+    grainInfo?.grain === 'day'
+      ? `${grainInfo.dayLabel || grainInfo.day} in ${grainInfo.stopLabel || trip?.destinationLabel || 'the trip'}`
+      : grainInfo?.grain === 'stop'
+      ? grainInfo.label
+      : trip?.destinationLabel || 'this journey';
+
+  const dateSpan =
+    grainInfo?.grain === 'day'
+      ? grainInfo.dayLabel || grainInfo.day
+      : trip?.startDay && trip?.endDay && trip.startDay !== trip.endDay
+      ? `${formatShortDate(trip.startDay)} to ${formatShortDate(trip.endDay)}`
+      : formatShortDate(trip?.startDay) || '';
+
+  const parts = [];
+  if (grainInfo?.grain === 'day') {
+    const landmarkBit = landmarkNames.length > 0 ? ` around ${landmarkNames[0]}` : '';
+    parts.push(
+      `On ${scopeLabel}${landmarkBit}, the camera lingered on [what caught your eye first].`,
+    );
+  } else if (stopNames.length >= 2) {
+    const route = stopNames.slice(0, 4).join(', then ');
+    const landmarkBit = landmarkNames.length > 0 ? `, passing through ${landmarkNames.join(' and ')}` : '';
+    parts.push(
+      `${dateSpan ? `From ${dateSpan}, the` : 'The'} route moved through ${route}${landmarkBit}. Each stop carried its own pace — [what shifted between ${stopNames[0]} and ${stopNames[1]}].`,
+    );
+  } else {
+    const place = stopNames[0] || scopeLabel;
+    const landmarkBit = landmarkNames.length > 0 ? ` near ${landmarkNames.join(' and ')}` : '';
+    parts.push(
+      `${dateSpan ? `Between ${dateSpan}, time` : 'Time'} in ${place}${landmarkBit} settled around [the moment or corner you want to remember most].`,
+    );
+  }
+
+  const userNotes = savedNotes
+    .map((n) => (typeof n === 'string' ? n : n?.text || '').trim())
+    .filter(Boolean);
+  if (userNotes.length > 0) {
+    parts.push(userNotes.join(' '));
+  }
+
+  return parts.join('\n\n');
+}
+
+/**
+ * Synthesize a first-person narrative draft from map stops, photo timeline, OSM places, and saved notes.
+ * Uses Chrome Built-in AI when available, with a clean offline geo-narrative fallback.
+ */
+export async function generateNarrativeDraft(trip, { osmCache = null, savedNotes = [], grainInfo = null } = {}) {
+  const summary = buildTripSummary(trip, osmCache);
+  const notesBlock = savedNotes
+    .map((n) => (typeof n === 'string' ? n : n?.text || '').trim())
+    .filter(Boolean)
+    .slice(0, 6)
+    .join('\n- ');
+
+  const focusLine =
+    grainInfo?.grain === 'day'
+      ? `Focus grain: single day (${grainInfo.dayLabel || grainInfo.day} in ${grainInfo.stopLabel || ''})`
+      : grainInfo?.grain === 'stop'
+      ? `Focus grain: single stop (${grainInfo.label})`
+      : 'Focus grain: full trip';
+
+  const promptBody = [
+    focusLine,
+    summary,
+    notesBlock ? `Traveler notes:\n- ${notesBlock}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  try {
+    const api = typeof globalThis !== 'undefined' ? globalThis.LanguageModel : null;
+    if (api && typeof api.availability === 'function' && typeof api.create === 'function') {
+      const avail = await api.availability();
+      if (avail && avail !== 'unavailable') {
+        const session = await api.create({ systemPrompt: NARRATIVE_SYSTEM_PROMPT });
+        try {
+          const raw = await session.prompt(promptBody);
+          const cleaned = String(raw || '')
+            .replace(/<think>[\s\S]*?<\/think>/gi, '')
+            .trim();
+          if (cleaned.length >= 30) {
+            return { draft: cleaned, source: 'chrome-ai', model: 'Chrome Built-in AI' };
+          }
+        } finally {
+          if (typeof session?.destroy === 'function') session.destroy();
+        }
+      }
+    }
+  } catch {
+    // Fall back cleanly to offline geo-narrative synthesis
+  }
+
+  return {
+    draft: buildOfflineNarrativeDraft(trip, { osmCache, savedNotes, grainInfo }),
+    source: 'offline-geo',
+    model: null,
+  };
+}

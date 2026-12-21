@@ -1,19 +1,19 @@
 import {
   generateHeuristicQuestions,
   generateLocalAiQuestions,
-} from './prompt-suggester.js';
+  generateNarrativeDraft,
+} from './prompt-suggester.js?v=43';
 import { deleteReflection, loadReflectionsForTrip, saveReflection } from './scan-cache.js';
 
 const aiPromptCache = new Map();
 
 /**
- * Quiet, full-width grain-aware Narrative Composer (Text + Voice + Video).
+ * Quiet, full-width grain-aware Narrative Studio (Text + Voice + Video + On-Demand LLM Questions & Narrative Draft).
  *
- * Grounded in multi-persona review (Dieter Rams, Design Critic, Yoga Instructor, Art Collector):
- * - Full-width borderless writing surface ("What do you remember?"), 130-150px resting height.
- * - One warm, grounded serif prompt at a time with a subtle cycle button (no 4-question exam wall).
+ * - Resting state is pure calm writing ("What do you remember?") with zero prompt noise.
+ * - Prompts live behind "Ask questions" (2-3 grounded LLM questions) and "Build narrative"
+ *   (synthesizes a first-person draft from map stops, photo timeline, OSM places, and saved notes).
  * - Automatically follows active grain (Trip -> Stop -> Day) from the sidebar.
- * - Saved entries render below the composer so writing always stays anchored to the map.
  */
 
 export function stableTripKey(trip) {
@@ -44,7 +44,7 @@ function formatDuration(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function buildGrainPrompts(grainInfo, trip, osmCache) {
+function buildGrainQuestions(grainInfo, trip, osmCache) {
   if (grainInfo.grain === 'day') {
     const place = grainInfo.stopLabel || trip.destinationLabel || 'this stop';
     const day = grainInfo.dayLabel || grainInfo.day;
@@ -71,9 +71,8 @@ function buildGrainPrompts(grainInfo, trip, osmCache) {
     `What moment in ${primary} stood out that the camera didn't quite capture?`,
     `What small corner, meal, or conversation in ${primary} still lingers with you?`,
   ];
-  // Prefer warm human questions first, filter out stats-heavy phrasing if possible
   const filtered = raw.filter((q) => !/photo output|travel distance|concentrated/i.test(q));
-  return [...new Set([...warmDefaults, ...filtered])].slice(0, 4);
+  return [...new Set([...warmDefaults, ...filtered])].slice(0, 3);
 }
 
 export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCache = null } = {}) {
@@ -94,38 +93,20 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
   const wrap = document.createElement('div');
   wrap.className = 'reflections-wrap narrative-surface';
 
-  // Top quiet single-prompt line
-  const promptRow = document.createElement('div');
-  promptRow.className = 'narrative-prompt-row';
-
-  const promptTextEl = document.createElement('p');
-  promptTextEl.className = 'narrative-single-prompt';
-
-  const promptControls = document.createElement('div');
-  promptControls.className = 'narrative-prompt-controls';
-
-  const cycleBtn = document.createElement('button');
-  cycleBtn.type = 'button';
-  cycleBtn.className = 'text-link narrative-subtle-link';
-  cycleBtn.textContent = 'Another prompt';
-
-  const aiBtn = document.createElement('button');
-  aiBtn.type = 'button';
-  aiBtn.className = 'text-link narrative-subtle-link';
-  aiBtn.textContent = 'Inspire with AI';
-
-  promptControls.append(cycleBtn, aiBtn);
-  promptRow.append(promptTextEl, promptControls);
-
   // Full-width composer container (borderless editor + calm bottom action bar)
   const composerEl = document.createElement('div');
   composerEl.className = 'narrative-editor-shell';
+
+  // Collapsible LLM Questions tray (hidden by default — revealed only on "Ask questions")
+  const questionsTrayEl = document.createElement('div');
+  questionsTrayEl.className = 'narrative-questions-tray';
+  questionsTrayEl.hidden = true;
 
   // Saved entries live below the composer so writing never gets pushed away from the map
   const savedListEl = document.createElement('div');
   savedListEl.className = 'narrative-saved-list';
 
-  wrap.append(promptRow, composerEl, savedListEl);
+  wrap.append(composerEl, questionsTrayEl, savedListEl);
 
   let activeStream = null;
   let recorder = null;
@@ -137,54 +118,19 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
   let draftMime = '';
   let draftDuration = 0;
   let aiRunning = false;
+  let drafting = false;
   let destroyed = false;
   let activeTextInput = null;
-  let promptIndex = 0;
+  let activeSaveBtn = null;
+  let selectedQuestion = '';
+  let cachedSavedItems = [];
   const objectUrls = [];
 
   const getCacheKey = () => `${tripKey}::${activeGrain.key}`;
-  let currentQuestions = aiPromptCache.get(getCacheKey()) || buildGrainPrompts(activeGrain, activeTrip, activeOsmCache);
-
-  const activePromptText = () =>
-    currentQuestions[promptIndex % Math.max(1, currentQuestions.length)] ||
-    `What do you remember most from ${activeGrain.label}?`;
-
-  const renderPromptLine = () => {
-    promptTextEl.textContent = activePromptText();
-    cycleBtn.hidden = currentQuestions.length <= 1;
-  };
-
-  cycleBtn.addEventListener('click', () => {
-    if (currentQuestions.length <= 1) return;
-    promptIndex = (promptIndex + 1) % currentQuestions.length;
-    renderPromptLine();
-    activeTextInput?.focus();
-  });
-
-  aiBtn.addEventListener('click', async () => {
-    if (aiRunning) return;
-    aiRunning = true;
-    aiBtn.disabled = true;
-    aiBtn.textContent = 'Thinking…';
-
-    const contextTrip =
-      activeGrain.grain === 'stop' && activeGrain.segment
-        ? { ...activeTrip, destinationLabel: activeGrain.label, segments: [activeGrain.segment] }
-        : activeTrip;
-
-    const result = await generateLocalAiQuestions(contextTrip, { osmCache: activeOsmCache });
-    aiRunning = false;
-    if (destroyed) return;
-    aiBtn.disabled = false;
-    aiBtn.textContent = 'Inspire with AI';
-
-    if (result.questions?.length > 0) {
-      currentQuestions = result.questions.slice(0, 4);
-      promptIndex = 0;
-      aiPromptCache.set(getCacheKey(), currentQuestions);
-      renderPromptLine();
-    }
-  });
+  const getContextTrip = () =>
+    activeGrain.grain === 'stop' && activeGrain.segment
+      ? { ...activeTrip, destinationLabel: activeGrain.label, segments: [activeGrain.segment] }
+      : activeTrip;
 
   const cleanupStream = () => {
     if (timerId) {
@@ -203,6 +149,119 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     onLockNav?.(false);
   };
 
+  const renderQuestionsTray = (questions, statusNote = '') => {
+    questionsTrayEl.replaceChildren();
+    const head = document.createElement('div');
+    head.className = 'narrative-tray-head';
+
+    const label = document.createElement('span');
+    label.className = 'narrative-tray-label mono';
+    label.textContent = statusNote || `Questions for ${activeGrain.label}`;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'text-link narrative-subtle-link';
+    closeBtn.textContent = 'Hide';
+    closeBtn.addEventListener('click', () => {
+      questionsTrayEl.hidden = true;
+    });
+
+    head.append(label, closeBtn);
+    questionsTrayEl.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'narrative-tray-list';
+    for (const q of questions.slice(0, 3)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'narrative-tray-q' + (q === selectedQuestion ? ' is-selected' : '');
+      btn.textContent = q;
+      btn.addEventListener('click', () => {
+        selectedQuestion = q;
+        if (activeTextInput) {
+          activeTextInput.placeholder = q;
+          activeTextInput.focus();
+        }
+        renderQuestionsTray(questions, statusNote);
+      });
+      list.appendChild(btn);
+    }
+    questionsTrayEl.appendChild(list);
+  };
+
+  const openQuestionsTray = async (triggerBtn) => {
+    if (!questionsTrayEl.hidden && !aiRunning) {
+      questionsTrayEl.hidden = true;
+      return;
+    }
+    questionsTrayEl.hidden = false;
+    const cached = aiPromptCache.get(getCacheKey());
+    if (cached) {
+      renderQuestionsTray(cached.questions, cached.note);
+      return;
+    }
+
+    // Show immediate grounded questions, then upgrade seamlessly with local AI
+    const fallback = buildGrainQuestions(activeGrain, activeTrip, activeOsmCache);
+    renderQuestionsTray(fallback, 'Refining with local AI…');
+
+    if (aiRunning) return;
+    aiRunning = true;
+    if (triggerBtn) triggerBtn.disabled = true;
+
+    const result = await generateLocalAiQuestions(getContextTrip(), { osmCache: activeOsmCache });
+    aiRunning = false;
+    if (destroyed) return;
+    if (triggerBtn) triggerBtn.disabled = false;
+
+    const finalQuestions =
+      result.questions?.length > 0 ? result.questions.slice(0, 3) : fallback;
+    const note =
+      result.source === 'chrome-ai' || result.source === 'transformers-js'
+        ? `Local AI · ${activeGrain.label}`
+        : `Questions for ${activeGrain.label}`;
+    aiPromptCache.set(getCacheKey(), { questions: finalQuestions, note });
+    if (!questionsTrayEl.hidden) {
+      renderQuestionsTray(finalQuestions, note);
+    }
+  };
+
+  const handleBuildNarrative = async (triggerBtn) => {
+    if (drafting || !activeTextInput) return;
+    drafting = true;
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = 'Building…';
+    }
+
+    const savedTextNotes = cachedSavedItems
+      .filter((i) => i.kind === 'text' && i.text)
+      .map((i) => i.text);
+    const existing = activeTextInput.value.trim();
+    if (existing) savedTextNotes.push(existing);
+
+    const res = await generateNarrativeDraft(getContextTrip(), {
+      osmCache: activeOsmCache,
+      savedNotes: savedTextNotes,
+      grainInfo: activeGrain,
+    });
+
+    drafting = false;
+    if (destroyed) return;
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = 'Build narrative';
+    }
+
+    if (res?.draft && activeTextInput) {
+      activeTextInput.value = res.draft;
+      activeTextInput.style.height = 'auto';
+      activeTextInput.style.height = `${Math.min(280, Math.max(96, activeTextInput.scrollHeight))}px`;
+      if (activeSaveBtn) activeSaveBtn.disabled = false;
+      activeTextInput.focus();
+    }
+  };
+
   const renderSavedList = async () => {
     for (const u of objectUrls.splice(0)) {
       try {
@@ -211,6 +270,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     }
     const items = await loadReflectionsForTrip(tripKey).catch(() => []);
     if (destroyed) return;
+    cachedSavedItems = items;
     savedListEl.replaceChildren();
     savedListEl.hidden = items.length === 0;
     if (items.length === 0) return;
@@ -244,6 +304,13 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
 
       meta.append(left, delBtn);
       entry.appendChild(meta);
+
+      if (item.note) {
+        const promptRef = document.createElement('div');
+        promptRef.className = 'narrative-prompt-ref';
+        promptRef.textContent = item.note;
+        entry.appendChild(promptRef);
+      }
 
       if (item.kind === 'text' && item.text) {
         const body = document.createElement('p');
@@ -282,9 +349,10 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     textInput.className = 'narrative-editor-textarea';
     textInput.rows = 3;
     textInput.placeholder =
-      activeGrain.grain === 'trip'
+      selectedQuestion ||
+      (activeGrain.grain === 'trip'
         ? 'What do you remember?'
-        : `What do you remember about ${activeGrain.label}?`;
+        : `What do you remember about ${activeGrain.label}?`);
     textInput.setAttribute('aria-label', `Write a memory for ${activeGrain.label}`);
     activeTextInput = textInput;
 
@@ -306,7 +374,20 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     videoBtn.textContent = 'Video';
     videoBtn.addEventListener('click', () => startRecording('video'));
 
-    leftActions.append(voiceBtn, videoBtn);
+    const questionsBtn = document.createElement('button');
+    questionsBtn.type = 'button';
+    questionsBtn.className = 'text-link narrative-subtle-link';
+    questionsBtn.textContent = 'Ask questions';
+    questionsBtn.addEventListener('click', () => openQuestionsTray(questionsBtn));
+
+    const buildBtn = document.createElement('button');
+    buildBtn.type = 'button';
+    buildBtn.className = 'text-link narrative-subtle-link';
+    buildBtn.textContent = 'Build narrative';
+    buildBtn.title = 'Draft a narrative from your map stops, photo timeline, and notes';
+    buildBtn.addEventListener('click', () => handleBuildNarrative(buildBtn));
+
+    leftActions.append(voiceBtn, videoBtn, questionsBtn, buildBtn);
 
     const rightActions = document.createElement('div');
     rightActions.className = 'narrative-footer-group';
@@ -316,6 +397,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     saveBtn.className = 'btn btn-primary btn-small';
     saveBtn.textContent = 'Save';
     saveBtn.disabled = true;
+    activeSaveBtn = saveBtn;
 
     const commitText = async () => {
       const text = textInput.value.trim();
@@ -330,12 +412,14 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
           kind: 'text',
           mimeType: 'text/plain',
           durationSec: 0,
-          note: '',
+          note: selectedQuestion || '',
           text,
           createdAt: Date.now(),
         });
         textInput.value = '';
         textInput.style.height = 'auto';
+        selectedQuestion = '';
+        questionsTrayEl.hidden = true;
         await renderSavedList();
         onCountChanged?.();
       } catch {
@@ -346,7 +430,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     textInput.addEventListener('input', () => {
       saveBtn.disabled = textInput.value.trim().length === 0;
       textInput.style.height = 'auto';
-      textInput.style.height = `${Math.min(220, Math.max(78, textInput.scrollHeight))}px`;
+      textInput.style.height = `${Math.min(280, Math.max(78, textInput.scrollHeight))}px`;
     });
     textInput.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -364,6 +448,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
   const showPreviewStep = () => {
     composerEl.replaceChildren();
     activeTextInput = null;
+    activeSaveBtn = null;
     const url = URL.createObjectURL(draftBlob);
     objectUrls.push(url);
 
@@ -406,10 +491,11 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
           kind: draftKind,
           mimeType: draftMime || draftBlob.type,
           durationSec: draftDuration,
-          note: '',
+          note: selectedQuestion || '',
           blob: draftBlob,
           createdAt: Date.now(),
         });
+        selectedQuestion = '';
         renderEditor();
         await renderSavedList();
         onCountChanged?.();
@@ -477,6 +563,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
 
     composerEl.replaceChildren();
     activeTextInput = null;
+    activeSaveBtn = null;
 
     if (kind === 'video') {
       const liveVideo = document.createElement('video');
@@ -527,9 +614,8 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
   const setGrain = (nextGrain) => {
     if (destroyed || !nextGrain) return;
     activeGrain = { ...activeGrain, ...nextGrain };
-    currentQuestions = aiPromptCache.get(getCacheKey()) || buildGrainPrompts(activeGrain, activeTrip, activeOsmCache);
-    promptIndex = 0;
-    renderPromptLine();
+    selectedQuestion = '';
+    questionsTrayEl.hidden = true;
     if (!activeStream && !draftBlob) {
       renderEditor();
     }
@@ -547,14 +633,8 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     if (destroyed) return;
     if (updatedTrip) activeTrip = updatedTrip;
     if (updatedOsmCache) activeOsmCache = updatedOsmCache;
-    if (!aiPromptCache.has(getCacheKey())) {
-      currentQuestions = buildGrainPrompts(activeGrain, activeTrip, activeOsmCache);
-      promptIndex = 0;
-      renderPromptLine();
-    }
   };
 
-  renderPromptLine();
   renderEditor();
   renderSavedList();
 

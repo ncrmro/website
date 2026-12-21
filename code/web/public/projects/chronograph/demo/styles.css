@@ -1907,6 +1907,52 @@ footer {
   white-space: pre-wrap;
 }
 
+.narrative-questions-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+
+.narrative-tray-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.narrative-tray-label {
+  font-size: 0.71rem;
+  color: var(--muted);
+}
+
+.narrative-tray-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.narrative-tray-q {
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: calc(var(--radius) - 2px);
+  background: color-mix(in srgb, var(--surface) 52%, transparent);
+  color: var(--text);
+  text-align: left;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.narrative-tray-q:hover,
+.narrative-tray-q.is-selected {
+  border-color: var(--accent, var(--text));
+  background: color-mix(in srgb, var(--accent, #2dd4bf) 10%, var(--surface));
+}
+
 .reflection-text-input {
   width: 100%;
   min-height: 74px;

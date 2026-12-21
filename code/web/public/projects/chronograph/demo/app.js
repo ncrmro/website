@@ -1,9 +1,9 @@
 import { DEFAULT_OPTIONS, clusterPhotos, formatCoords, isValidCoord, lookupPlace } from './cluster.js';
 import { classifyFileExtension, extractExifFromFile } from './exif.js';
 import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js';
-import { generateHeuristicQuestions, probeLocalAiRuntime } from './prompt-suggester.js';
+import { generateHeuristicQuestions, probeLocalAiRuntime } from './prompt-suggester.js?v=43';
 import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
-import { createReflectionSection, stableTripKey } from './reflections.js?v=42';
+import { createReflectionSection, stableTripKey } from './reflections.js?v=43';
 import {
   clearScanProgress,
   deleteScan,
