@@ -1,21 +1,19 @@
 import {
   generateHeuristicQuestions,
   generateLocalAiQuestions,
-  probeLocalAiRuntime,
 } from './prompt-suggester.js';
 import { deleteReflection, loadReflectionsForTrip, saveReflection } from './scan-cache.js';
 
 const aiPromptCache = new Map();
 
 /**
- * Grain-aware Chat-Dialogue Narrative & Audio/Video/Text Reflection Composer.
+ * Quiet, full-width grain-aware Narrative Composer (Text + Voice + Video).
  *
- * - Permissions (`getUserMedia`) are requested ONLY when the user explicitly
- *   taps Voice or Video.
- * - Releases camera & microphone tracks immediately on Stop or Cancel.
- * - Persists all trip, stop, and day narrations in IndexedDB under `tripKey`
- *   with `grain` + `grainLabel` metadata so lower grains automatically roll up
- *   into the trip's unified narrative thread.
+ * Grounded in multi-persona review (Dieter Rams, Design Critic, Yoga Instructor, Art Collector):
+ * - Full-width borderless writing surface ("What do you remember?"), 130-150px resting height.
+ * - One warm, grounded serif prompt at a time with a subtle cycle button (no 4-question exam wall).
+ * - Automatically follows active grain (Trip -> Stop -> Day) from the sidebar.
+ * - Saved entries render below the composer so writing always stays anchored to the map.
  */
 
 export function stableTripKey(trip) {
@@ -50,23 +48,32 @@ function buildGrainPrompts(grainInfo, trip, osmCache) {
   if (grainInfo.grain === 'day') {
     const place = grainInfo.stopLabel || trip.destinationLabel || 'this stop';
     const day = grainInfo.dayLabel || grainInfo.day;
-    const count = grainInfo.photoCount || 0;
     return [
-      `On ${day} in ${place} (${count} photos), what moment stood out that the camera didn't quite capture?`,
-      `How did the rhythm of ${day} start and end in ${place}?`,
-      `Who were you with or talking to during ${day}, and what lingered from it?`,
+      `On ${day} in ${place}, what moment stood out that the camera didn't quite capture?`,
+      `What sound, meal, or conversation lingered from ${day} in ${place}?`,
+      `How did ${day} feel different from the day before?`,
     ];
   }
   if (grainInfo.grain === 'stop' && grainInfo.segment) {
-    const seg = grainInfo.segment;
-    const place = seg.place?.shortLabel || seg.place?.label || 'this stop';
+    const place = grainInfo.segment.place?.shortLabel || grainInfo.segment.place?.label || 'this place';
     return [
-      `Arriving in ${place} (${seg.observedDays}d, ${seg.photoCount} photos) — what was your first impression?`,
-      `What small corner, meal, or routine in ${place} would you go back to first?`,
-      `How did ${place} contrast with the rest of ${trip.destinationLabel || 'this trip'}?`,
+      `What small corner, meal, or routine in ${place} would you return to first?`,
+      `What was your first impression arriving in ${place}?`,
+      `What shifted in pace or mood once you reached ${place}?`,
     ];
   }
-  return generateHeuristicQuestions(trip, osmCache).slice(0, 4);
+  const raw = generateHeuristicQuestions(trip, osmCache);
+  const primary =
+    (trip.segments || []).find((s) => s.role === 'primary_destination')?.place?.shortLabel ||
+    trip.destinationLabel ||
+    'this trip';
+  const warmDefaults = [
+    `What moment in ${primary} stood out that the camera didn't quite capture?`,
+    `What small corner, meal, or conversation in ${primary} still lingers with you?`,
+  ];
+  // Prefer warm human questions first, filter out stats-heavy phrasing if possible
+  const filtered = raw.filter((q) => !/photo output|travel distance|concentrated/i.test(q));
+  return [...new Set([...warmDefaults, ...filtered])].slice(0, 4);
 }
 
 export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCache = null } = {}) {
@@ -77,57 +84,48 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
   let activeGrain = {
     grain: 'trip',
     key: 'trip',
-    label: trip.destinationLabel || trip.title || 'Trip',
-    breadcrumb: [trip.destinationLabel || trip.title || 'Trip'],
+    label: trip.destinationLabel || trip.title || 'this trip',
     segment: null,
     day: null,
     dayLabel: null,
     stopLabel: null,
-    photoCount: trip.awayPhotoCount ?? trip.photoCount ?? 0,
   };
 
   const wrap = document.createElement('div');
-  wrap.className = 'reflections-wrap narrative-dialogue';
+  wrap.className = 'reflections-wrap narrative-surface';
 
-  // Header: grain breadcrumb + local AI button
-  const headEl = document.createElement('div');
-  headEl.className = 'narrative-head';
+  // Top quiet single-prompt line
+  const promptRow = document.createElement('div');
+  promptRow.className = 'narrative-prompt-row';
 
-  const breadcrumbEl = document.createElement('div');
-  breadcrumbEl.className = 'narrative-breadcrumb';
+  const promptTextEl = document.createElement('p');
+  promptTextEl.className = 'narrative-single-prompt';
 
-  const headRight = document.createElement('div');
-  headRight.className = 'narrative-head-actions';
+  const promptControls = document.createElement('div');
+  promptControls.className = 'narrative-prompt-controls';
 
-  const aiStatusEl = document.createElement('span');
-  aiStatusEl.className = 'narrative-ai-status mono';
-  aiStatusEl.hidden = true;
+  const cycleBtn = document.createElement('button');
+  cycleBtn.type = 'button';
+  cycleBtn.className = 'text-link narrative-subtle-link';
+  cycleBtn.textContent = 'Another prompt';
 
   const aiBtn = document.createElement('button');
   aiBtn.type = 'button';
-  aiBtn.className = 'text-link reflection-ai-link';
-  aiBtn.textContent = 'Ask local AI';
+  aiBtn.className = 'text-link narrative-subtle-link';
+  aiBtn.textContent = 'Inspire with AI';
 
-  headRight.append(aiStatusEl, aiBtn);
-  headEl.append(breadcrumbEl, headRight);
+  promptControls.append(cycleBtn, aiBtn);
+  promptRow.append(promptTextEl, promptControls);
 
-  // Dialogue thread: AI guide bubble + saved user narration bubbles
-  const threadEl = document.createElement('div');
-  threadEl.className = 'narrative-thread';
-
-  const aiBubbleEl = document.createElement('div');
-  aiBubbleEl.className = 'narrative-bubble is-ai';
-
-  const savedListEl = document.createElement('div');
-  savedListEl.className = 'narrative-saved-stream';
-
-  threadEl.append(aiBubbleEl, savedListEl);
-
-  // Bottom chat composer bar (or active recording/preview strip)
+  // Full-width composer container (borderless editor + calm bottom action bar)
   const composerEl = document.createElement('div');
-  composerEl.className = 'narrative-composer';
+  composerEl.className = 'narrative-editor-shell';
 
-  wrap.append(headEl, threadEl, composerEl);
+  // Saved entries live below the composer so writing never gets pushed away from the map
+  const savedListEl = document.createElement('div');
+  savedListEl.className = 'narrative-saved-list';
+
+  wrap.append(promptRow, composerEl, savedListEl);
 
   let activeStream = null;
   let recorder = null;
@@ -141,57 +139,52 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
   let aiRunning = false;
   let destroyed = false;
   let activeTextInput = null;
+  let promptIndex = 0;
   const objectUrls = [];
 
   const getCacheKey = () => `${tripKey}::${activeGrain.key}`;
-  let currentQuestions = aiPromptCache.get(getCacheKey())?.questions || buildGrainPrompts(activeGrain, activeTrip, activeOsmCache);
-  let promptSourceNote = aiPromptCache.get(getCacheKey())?.note || '';
-  let selectedPrompt = currentQuestions[0] || '';
+  let currentQuestions = aiPromptCache.get(getCacheKey()) || buildGrainPrompts(activeGrain, activeTrip, activeOsmCache);
 
-  const renderBreadcrumb = () => {
-    breadcrumbEl.replaceChildren();
-    const tag = document.createElement('span');
-    tag.className = 'narrative-grain-pill mono';
-    tag.textContent = activeGrain.grain === 'day' ? 'Day' : activeGrain.grain === 'stop' ? 'Stop' : 'Trip';
-    breadcrumbEl.appendChild(tag);
+  const activePromptText = () =>
+    currentQuestions[promptIndex % Math.max(1, currentQuestions.length)] ||
+    `What do you remember most from ${activeGrain.label}?`;
 
-    const crumbText = document.createElement('span');
-    crumbText.className = 'narrative-crumb-path';
-    crumbText.textContent = (activeGrain.breadcrumb || [activeGrain.label]).join(' › ');
-    breadcrumbEl.appendChild(crumbText);
+  const renderPromptLine = () => {
+    promptTextEl.textContent = activePromptText();
+    cycleBtn.hidden = currentQuestions.length <= 1;
   };
 
-  const renderAiBubble = () => {
-    aiBubbleEl.replaceChildren();
+  cycleBtn.addEventListener('click', () => {
+    if (currentQuestions.length <= 1) return;
+    promptIndex = (promptIndex + 1) % currentQuestions.length;
+    renderPromptLine();
+    activeTextInput?.focus();
+  });
 
-    const sender = document.createElement('div');
-    sender.className = 'narrative-bubble-meta';
-    sender.textContent = promptSourceNote
-      ? `Story Guide · ${promptSourceNote}`
-      : `Story Guide · ${activeGrain.label}`;
+  aiBtn.addEventListener('click', async () => {
+    if (aiRunning) return;
+    aiRunning = true;
+    aiBtn.disabled = true;
+    aiBtn.textContent = 'Thinking…';
 
-    const activeQ = document.createElement('p');
-    activeQ.className = 'narrative-ai-question';
-    activeQ.textContent = selectedPrompt || currentQuestions[0] || 'What stands out most from this part of the journey?';
+    const contextTrip =
+      activeGrain.grain === 'stop' && activeGrain.segment
+        ? { ...activeTrip, destinationLabel: activeGrain.label, segments: [activeGrain.segment] }
+        : activeTrip;
 
-    const chips = document.createElement('div');
-    chips.className = 'narrative-prompt-chips';
-    currentQuestions.forEach((q, idx) => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'narrative-prompt-chip' + (q === selectedPrompt ? ' is-selected' : '');
-      chip.textContent = `Prompt ${idx + 1}`;
-      chip.title = q;
-      chip.addEventListener('click', () => {
-        selectedPrompt = q;
-        renderAiBubble();
-        activeTextInput?.focus();
-      });
-      chips.appendChild(chip);
-    });
+    const result = await generateLocalAiQuestions(contextTrip, { osmCache: activeOsmCache });
+    aiRunning = false;
+    if (destroyed) return;
+    aiBtn.disabled = false;
+    aiBtn.textContent = 'Inspire with AI';
 
-    aiBubbleEl.append(sender, activeQ, chips);
-  };
+    if (result.questions?.length > 0) {
+      currentQuestions = result.questions.slice(0, 4);
+      promptIndex = 0;
+      aiPromptCache.set(getCacheKey(), currentQuestions);
+      renderPromptLine();
+    }
+  });
 
   const cleanupStream = () => {
     if (timerId) {
@@ -219,28 +212,25 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     const items = await loadReflectionsForTrip(tripKey).catch(() => []);
     if (destroyed) return;
     savedListEl.replaceChildren();
+    savedListEl.hidden = items.length === 0;
     if (items.length === 0) return;
 
-    // Show chronological order like a dialogue
-    const ordered = [...items].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-
-    for (const item of ordered) {
-      const bubble = document.createElement('div');
-      bubble.className = 'narrative-bubble is-user';
+    for (const item of items) {
+      const entry = document.createElement('div');
+      entry.className = 'narrative-entry';
       if (item.grainKey && item.grainKey === activeGrain.key) {
-        bubble.classList.add('is-active-grain');
+        entry.classList.add('is-active-grain');
       }
 
       const meta = document.createElement('div');
-      meta.className = 'narrative-bubble-meta';
+      meta.className = 'narrative-entry-meta';
 
-      const leftMeta = document.createElement('span');
+      const left = document.createElement('span');
       const grainTag = item.grainLabel ? `${item.grainLabel} · ` : '';
-      const kindLabel =
-        item.kind === 'video' ? 'Video' : item.kind === 'text' ? 'Note' : 'Voice';
+      const kindLabel = item.kind === 'video' ? 'Video' : item.kind === 'text' ? 'Note' : 'Voice';
       const durPart = item.kind === 'text' ? '' : ` · ${formatDuration(item.durationSec)}`;
       const dateStr = new Date(item.createdAt).toLocaleDateString();
-      leftMeta.textContent = `${grainTag}${kindLabel}${durPart} · ${dateStr}`;
+      left.textContent = `${grainTag}${kindLabel}${durPart} · ${dateStr}`;
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -252,21 +242,14 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
         onCountChanged?.();
       });
 
-      meta.append(leftMeta, delBtn);
-      bubble.appendChild(meta);
-
-      if (item.note) {
-        const promptRef = document.createElement('div');
-        promptRef.className = 'narrative-prompt-ref';
-        promptRef.textContent = `Re: ${item.note}`;
-        bubble.appendChild(promptRef);
-      }
+      meta.append(left, delBtn);
+      entry.appendChild(meta);
 
       if (item.kind === 'text' && item.text) {
         const body = document.createElement('p');
-        body.className = 'reflection-text-body';
+        body.className = 'narrative-entry-body';
         body.textContent = item.text;
-        bubble.appendChild(body);
+        entry.appendChild(body);
       } else if (item.blob instanceof Blob) {
         const url = URL.createObjectURL(item.blob);
         objectUrls.push(url);
@@ -276,37 +259,40 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
           video.controls = true;
           video.playsInline = true;
           video.src = url;
-          bubble.appendChild(video);
+          entry.appendChild(video);
         } else {
           const audio = document.createElement('audio');
           audio.className = 'reflection-audio';
           audio.controls = true;
           audio.src = url;
-          bubble.appendChild(audio);
+          entry.appendChild(audio);
         }
       }
 
-      savedListEl.appendChild(bubble);
+      savedListEl.appendChild(entry);
     }
   };
 
-  const renderChatBar = () => {
+  const renderEditor = () => {
     cleanupStream();
     draftBlob = null;
     composerEl.replaceChildren();
 
-    const bar = document.createElement('div');
-    bar.className = 'narrative-chat-bar';
-
     const textInput = document.createElement('textarea');
-    textInput.className = 'narrative-chat-input';
-    textInput.rows = 1;
-    textInput.placeholder = `Narrate ${activeGrain.label} or reply to prompt… (⌘↵)`;
-    textInput.setAttribute('aria-label', `Write a narration for ${activeGrain.label}`);
+    textInput.className = 'narrative-editor-textarea';
+    textInput.rows = 3;
+    textInput.placeholder =
+      activeGrain.grain === 'trip'
+        ? 'What do you remember?'
+        : `What do you remember about ${activeGrain.label}?`;
+    textInput.setAttribute('aria-label', `Write a memory for ${activeGrain.label}`);
     activeTextInput = textInput;
 
-    const actions = document.createElement('div');
-    actions.className = 'narrative-chat-actions';
+    const footer = document.createElement('div');
+    footer.className = 'narrative-editor-footer';
+
+    const leftActions = document.createElement('div');
+    leftActions.className = 'narrative-footer-group';
 
     const voiceBtn = document.createElement('button');
     voiceBtn.type = 'button';
@@ -316,20 +302,25 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
 
     const videoBtn = document.createElement('button');
     videoBtn.type = 'button';
-    videoBtn.className = 'btn btn-small';
+    videoBtn.className = 'text-link narrative-subtle-link';
     videoBtn.textContent = 'Video';
     videoBtn.addEventListener('click', () => startRecording('video'));
 
-    const sendBtn = document.createElement('button');
-    sendBtn.type = 'button';
-    sendBtn.className = 'btn btn-primary btn-small';
-    sendBtn.textContent = 'Send';
-    sendBtn.disabled = true;
+    leftActions.append(voiceBtn, videoBtn);
+
+    const rightActions = document.createElement('div');
+    rightActions.className = 'narrative-footer-group';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn btn-primary btn-small';
+    saveBtn.textContent = 'Save';
+    saveBtn.disabled = true;
 
     const commitText = async () => {
       const text = textInput.value.trim();
       if (!text) return;
-      sendBtn.disabled = true;
+      saveBtn.disabled = true;
       try {
         await saveReflection({
           tripKey,
@@ -339,7 +330,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
           kind: 'text',
           mimeType: 'text/plain',
           durationSec: 0,
-          note: selectedPrompt || '',
+          note: '',
           text,
           createdAt: Date.now(),
         });
@@ -348,14 +339,14 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
         await renderSavedList();
         onCountChanged?.();
       } catch {
-        sendBtn.disabled = false;
+        saveBtn.disabled = false;
       }
     };
 
     textInput.addEventListener('input', () => {
-      sendBtn.disabled = textInput.value.trim().length === 0;
+      saveBtn.disabled = textInput.value.trim().length === 0;
       textInput.style.height = 'auto';
-      textInput.style.height = `${Math.min(140, textInput.scrollHeight)}px`;
+      textInput.style.height = `${Math.min(220, Math.max(78, textInput.scrollHeight))}px`;
     });
     textInput.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -363,11 +354,11 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
         commitText();
       }
     });
-    sendBtn.addEventListener('click', commitText);
+    saveBtn.addEventListener('click', commitText);
 
-    actions.append(voiceBtn, videoBtn, sendBtn);
-    bar.append(textInput, actions);
-    composerEl.appendChild(bar);
+    rightActions.append(saveBtn);
+    footer.append(leftActions, rightActions);
+    composerEl.append(textInput, footer);
   };
 
   const showPreviewStep = () => {
@@ -391,20 +382,19 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
       composerEl.appendChild(audio);
     }
 
-    const noteInput = document.createElement('input');
-    noteInput.type = 'text';
-    noteInput.className = 'reflection-note-input';
-    noteInput.placeholder = `Optional note for ${activeGrain.label}`;
-    noteInput.value = selectedPrompt || '';
-    noteInput.maxLength = 140;
+    const footer = document.createElement('div');
+    footer.className = 'narrative-editor-footer';
 
-    const row = document.createElement('div');
-    row.className = 'reflection-choice-row';
+    const discardBtn = document.createElement('button');
+    discardBtn.type = 'button';
+    discardBtn.className = 'text-link';
+    discardBtn.textContent = 'Discard';
+    discardBtn.addEventListener('click', renderEditor);
 
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'btn btn-primary btn-small';
-    saveBtn.textContent = `Save to ${activeGrain.label}`;
+    saveBtn.textContent = 'Save recording';
     saveBtn.addEventListener('click', async () => {
       saveBtn.disabled = true;
       try {
@@ -416,11 +406,11 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
           kind: draftKind,
           mimeType: draftMime || draftBlob.type,
           durationSec: draftDuration,
-          note: noteInput.value.trim(),
+          note: '',
           blob: draftBlob,
           createdAt: Date.now(),
         });
-        renderChatBar();
+        renderEditor();
         await renderSavedList();
         onCountChanged?.();
       } catch {
@@ -428,14 +418,8 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
       }
     });
 
-    const discardBtn = document.createElement('button');
-    discardBtn.type = 'button';
-    discardBtn.className = 'text-link';
-    discardBtn.textContent = 'Discard';
-    discardBtn.addEventListener('click', renderChatBar);
-
-    row.append(saveBtn, discardBtn);
-    composerEl.append(noteInput, row);
+    footer.append(discardBtn, saveBtn);
+    composerEl.appendChild(footer);
   };
 
   const startRecording = async (kind) => {
@@ -448,7 +432,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
       back.type = 'button';
       back.className = 'text-link';
       back.textContent = 'Back';
-      back.addEventListener('click', renderChatBar);
+      back.addEventListener('click', renderEditor);
       composerEl.append(err, back);
       return;
     }
@@ -466,7 +450,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
       back.type = 'button';
       back.className = 'text-link';
       back.textContent = 'Back';
-      back.addEventListener('click', renderChatBar);
+      back.addEventListener('click', renderEditor);
       composerEl.append(msg, back);
       return;
     }
@@ -505,7 +489,10 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     }
 
     const bar = document.createElement('div');
-    bar.className = 'reflection-recording-bar';
+    bar.className = 'narrative-editor-footer';
+
+    const statusGroup = document.createElement('div');
+    statusGroup.className = 'narrative-footer-group';
 
     const dot = document.createElement('span');
     dot.className = 'rec-dot';
@@ -515,9 +502,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     elapsed.className = 'rec-timer mono';
     elapsed.textContent = '00:00';
 
-    const grainNote = document.createElement('span');
-    grainNote.className = 'narrative-ai-status mono';
-    grainNote.textContent = `Recording for ${activeGrain.label}`;
+    statusGroup.append(dot, elapsed);
 
     const stopBtn = document.createElement('button');
     stopBtn.type = 'button';
@@ -529,7 +514,7 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
       }
     });
 
-    bar.append(dot, elapsed, grainNote, stopBtn);
+    bar.append(statusGroup, stopBtn);
     composerEl.appendChild(bar);
 
     startedAt = Date.now();
@@ -539,60 +524,14 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     recorder.start();
   };
 
-  aiBtn.addEventListener('click', async () => {
-    if (aiRunning) return;
-    aiRunning = true;
-    aiBtn.disabled = true;
-    aiStatusEl.hidden = false;
-    aiStatusEl.textContent = 'Thinking locally…';
-
-    const contextTrip =
-      activeGrain.grain === 'stop' && activeGrain.segment
-        ? {
-            ...activeTrip,
-            destinationLabel: activeGrain.label,
-            segments: [activeGrain.segment],
-          }
-        : activeTrip;
-
-    const result = await generateLocalAiQuestions(contextTrip, {
-      osmCache: activeOsmCache,
-      onProgress: (info) => {
-        if (destroyed) return;
-        if (info?.message) {
-          aiStatusEl.hidden = false;
-          aiStatusEl.textContent = info.message;
-        }
-      },
-    });
-
-    aiRunning = false;
-    if (destroyed) return;
-    aiBtn.disabled = false;
-
-    if (result.source === 'chrome-ai' || result.source === 'transformers-js') {
-      currentQuestions = result.questions.slice(0, 4);
-      promptSourceNote = result.model;
-      aiPromptCache.set(getCacheKey(), { questions: currentQuestions, note: promptSourceNote });
-      selectedPrompt = currentQuestions[0] || '';
-      aiStatusEl.hidden = true;
-    } else {
-      aiStatusEl.textContent = 'Using geo prompts';
-    }
-    renderAiBubble();
-  });
-
   const setGrain = (nextGrain) => {
     if (destroyed || !nextGrain) return;
     activeGrain = { ...activeGrain, ...nextGrain };
-    const cached = aiPromptCache.get(getCacheKey());
-    currentQuestions = cached ? cached.questions : buildGrainPrompts(activeGrain, activeTrip, activeOsmCache);
-    promptSourceNote = cached ? cached.note : '';
-    selectedPrompt = currentQuestions[0] || '';
-    renderBreadcrumb();
-    renderAiBubble();
+    currentQuestions = aiPromptCache.get(getCacheKey()) || buildGrainPrompts(activeGrain, activeTrip, activeOsmCache);
+    promptIndex = 0;
+    renderPromptLine();
     if (!activeStream && !draftBlob) {
-      renderChatBar();
+      renderEditor();
     }
     renderSavedList();
   };
@@ -610,31 +549,14 @@ export function createReflectionSection(trip, { onLockNav, onCountChanged, osmCa
     if (updatedOsmCache) activeOsmCache = updatedOsmCache;
     if (!aiPromptCache.has(getCacheKey())) {
       currentQuestions = buildGrainPrompts(activeGrain, activeTrip, activeOsmCache);
-      selectedPrompt = currentQuestions[0] || '';
-      renderAiBubble();
+      promptIndex = 0;
+      renderPromptLine();
     }
   };
 
-  renderBreadcrumb();
-  renderAiBubble();
-  renderChatBar();
+  renderPromptLine();
+  renderEditor();
   renderSavedList();
-
-  // Auto-upgrade trip-level prompts with zero-download Chrome Built-in AI if ready
-  if (!aiPromptCache.has(getCacheKey())) {
-    probeLocalAiRuntime()
-      .then(async (probe) => {
-        if (destroyed || probe?.kind !== 'chrome-ai' || !probe.ready || activeGrain.grain !== 'trip') return;
-        const result = await generateLocalAiQuestions(activeTrip, { osmCache: activeOsmCache });
-        if (destroyed || result.source !== 'chrome-ai' || activeGrain.grain !== 'trip') return;
-        currentQuestions = result.questions.slice(0, 4);
-        promptSourceNote = result.model;
-        aiPromptCache.set(getCacheKey(), { questions: currentQuestions, note: promptSourceNote });
-        selectedPrompt = currentQuestions[0] || '';
-        renderAiBubble();
-      })
-      .catch(() => {});
-  }
 
   return {
     element: wrap,

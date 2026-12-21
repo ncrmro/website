@@ -3,7 +3,7 @@ import { classifyFileExtension, extractExifFromFile } from './exif.js';
 import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js';
 import { generateHeuristicQuestions, probeLocalAiRuntime } from './prompt-suggester.js';
 import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
-import { createReflectionSection, stableTripKey } from './reflections.js';
+import { createReflectionSection, stableTripKey } from './reflections.js?v=42';
 import {
   clearScanProgress,
   deleteScan,
