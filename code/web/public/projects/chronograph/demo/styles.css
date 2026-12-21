@@ -188,6 +188,89 @@ html, body {
   min-width: 0;
 }
 
+.nav-home-base {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 150ms ease;
+}
+
+.nav-home-base:hover {
+  border-color: var(--accent, var(--text));
+}
+
+.nav-home-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent, #2dd4bf);
+  flex-shrink: 0;
+}
+
+.nav-home-label {
+  font-family: var(--font-display);
+  font-weight: 500;
+}
+
+.nav-home-since {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.intro-onboarding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 22px 24px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--glass-shadow, 0 8px 24px oklch(0% 0 0 / 0.06)), inset 0 1px 0 var(--glass-highlight, oklch(100% 0 0 / 0.12));
+}
+
+.intro-onboarding-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 64ch;
+}
+
+.intro-onboarding-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.2rem, 2.2vw, 1.55rem);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.intro-onboarding-sub {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.intro-onboarding-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
 .header-folder-actions {
   display: flex;
   align-items: center;

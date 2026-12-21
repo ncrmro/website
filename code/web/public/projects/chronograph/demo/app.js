@@ -1,7 +1,7 @@
 import { DEFAULT_OPTIONS, clusterPhotos, formatCoords, isValidCoord, lookupPlace } from './cluster.js';
 import { classifyFileExtension, extractExifFromFile } from './exif.js';
 import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js';
-import { formatCleanTripTitle, generateHeuristicQuestions, probeLocalAiRuntime } from './prompt-suggester.js?v=44';
+import { formatCleanTripTitle, generateHeuristicQuestions } from './prompt-suggester.js?v=44';
 import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
 import { createReflectionSection, stableTripKey } from './reflections.js?v=44';
 import {
@@ -48,11 +48,9 @@ const ROLE_LABELS = {
 };
 
 const els = {
-  tripPager: document.getElementById('trip-pager'),
-  prevTripBtn: document.getElementById('prev-trip-btn'),
-  nextTripBtn: document.getElementById('next-trip-btn'),
-  openTripsBtn: document.getElementById('open-trips-btn'),
-  pagerLabel: document.getElementById('pager-label'),
+  navHomeBase: document.getElementById('nav-home-base'),
+  navHomeLabel: document.getElementById('nav-home-label'),
+  navHomeSince: document.getElementById('nav-home-since'),
   scanActivity: document.getElementById('scan-activity'),
   themeSelect: document.getElementById('theme-select'),
   openLibraryBtn: document.getElementById('open-library-btn'),
@@ -71,10 +69,6 @@ const els = {
   stepTrips: document.getElementById('step-trips'),
   stepTripsMeta: document.getElementById('step-trips-meta'),
   scanStageProgress: document.getElementById('scan-stage-progress'),
-  scanHomeBar: document.getElementById('scan-home-bar'),
-  scanHomeBadge: document.getElementById('scan-home-badge'),
-  scanHomeHeadline: document.getElementById('scan-home-headline'),
-  scanHomeSub: document.getElementById('scan-home-sub'),
   scanMetrics: document.getElementById('scan-metrics'),
   scanMap: document.getElementById('scan-map'),
   scanMapViewport: document.getElementById('scan-map-viewport'),
@@ -83,13 +77,11 @@ const els = {
   scanMapMarkers: document.getElementById('scan-map-markers'),
   sidebarCount: document.getElementById('sidebar-count'),
   sidebarTimelineList: document.getElementById('sidebar-timeline-list'),
+  introOnboarding: document.getElementById('intro-onboarding'),
   emptyHero: document.getElementById('empty-hero'),
   heroOpenBtn: document.getElementById('hero-open-btn'),
   heroReconnectBtn: document.getElementById('hero-reconnect-btn'),
-  heroDemoBtn: document.getElementById('hero-demo-btn'),
   heroCacheNote: document.getElementById('hero-cache-note'),
-  heroInitStatus: document.getElementById('hero-init-status'),
-  heroInitText: document.getElementById('hero-init-text'),
   tripFocus: document.getElementById('trip-focus'),
   fallbackInput: document.getElementById('folder-fallback-input'),
   tripsDrawer: document.getElementById('trips-drawer'),
@@ -104,7 +96,6 @@ const els = {
   cacheStatus: document.getElementById('cache-status'),
   pickDirBtn: document.getElementById('pick-dir-btn'),
   reconnectFolderBtn: document.getElementById('reconnect-folder-btn'),
-  runDemoBtn: document.getElementById('run-demo-btn'),
   forgetScanBtn: document.getElementById('forget-scan-btn'),
   libraryStats: document.getElementById('library-stats'),
   statHome: document.getElementById('stat-home'),
@@ -506,9 +497,7 @@ function setBusy(isBusy) {
   state.busy = isBusy;
   for (const btn of [
     els.heroOpenBtn,
-    els.heroDemoBtn,
     els.pickDirBtn,
-    els.runDemoBtn,
     els.forgetScanBtn,
   ]) {
     if (btn) btn.disabled = isBusy;
@@ -516,6 +505,28 @@ function setBusy(isBusy) {
   for (const btn of [els.reconnectFolderBtn, els.heroReconnectBtn]) {
     if (btn) btn.disabled = isBusy || !state.savedFolderHandle;
   }
+}
+
+function syncIntroOnboarding() {
+  if (!els.introOnboarding) return;
+  els.introOnboarding.hidden = state.busy || state.records.length > 0;
+}
+
+function updateNavHomeBase(currentHome, basis = '') {
+  if (!els.navHomeBase) return;
+  if (!currentHome) {
+    els.navHomeBase.hidden = true;
+    return;
+  }
+  els.navHomeBase.hidden = false;
+  if (els.navHomeLabel) els.navHomeLabel.textContent = currentHome.shortLabel;
+  if (els.navHomeSince) {
+    const since = currentHome.startDay ? `Since ${currentHome.startDay.slice(0, 7)}` : '';
+    els.navHomeSince.textContent = since;
+    els.navHomeSince.hidden = !since;
+  }
+  const basisNote = basis ? ` · ${basis}` : '';
+  els.navHomeBase.title = `Home Base · ${currentHome.label}${basisNote} — click to adjust in Settings`;
 }
 
 function setStepperState(stepEl, metaEl, stateName, metaText) {
@@ -822,6 +833,7 @@ function showScanProgress(phase, message) {
   els.scanActivity.textContent = phase;
   els.scanActivity.hidden = false;
   els.scanStatus.textContent = message;
+  if (els.introOnboarding) els.introOnboarding.hidden = true;
   if (els.liveScanStage) {
     els.liveScanStrip.hidden = true;
     if (els.emptyHero) els.emptyHero.hidden = true;
@@ -837,10 +849,6 @@ function showScanProgress(phase, message) {
     setStepperState(els.stepHomes, els.stepHomesMeta, 'pending', 'Inferring home base');
     setStepperState(els.stepTrips, els.stepTripsMeta, 'pending', 'Building journeys');
     els.scanMetrics.textContent = message;
-    els.scanHomeBar?.classList.add('is-pending');
-    if (els.scanHomeBadge) els.scanHomeBadge.textContent = 'Analyzing density…';
-    els.scanHomeHeadline.textContent = 'Locating home base…';
-    els.scanHomeSub.textContent = 'Separating residential stays from away journeys locally on-device.';
     resetTripSkeletonSlots();
   } else {
     els.liveScanStrip.hidden = false;
@@ -856,6 +864,7 @@ function finishScanProgress() {
   els.scanProgress.hidden = true;
   if (els.scanStepperShell) els.scanStepperShell.hidden = true;
   if (els.emptyHero) els.emptyHero.hidden = false;
+  syncIntroOnboarding();
 }
 
 function getPhotoSource(photoPath) {
@@ -904,10 +913,16 @@ async function updateReconnectButton(dirHandle, progress = null) {
       ? `Reconnect & resume "${dirHandle.name}"`
       : `Reconnect "${dirHandle.name}"`;
 
-  for (const btn of [els.reconnectFolderBtn, els.heroReconnectBtn]) {
-    btn.textContent = label;
-    btn.hidden = false;
-    btn.disabled = state.busy;
+  if (els.reconnectFolderBtn) {
+    els.reconnectFolderBtn.textContent = label;
+    els.reconnectFolderBtn.hidden = false;
+    els.reconnectFolderBtn.disabled = state.busy;
+  }
+  // Only prompt in the top nav when browser permission requires a click.
+  if (els.heroReconnectBtn) {
+    els.heroReconnectBtn.textContent = isResume ? `Resume "${dirHandle.name}"` : `Reconnect "${dirHandle.name}"`;
+    els.heroReconnectBtn.hidden = perm === 'granted';
+    els.heroReconnectBtn.disabled = state.busy;
   }
 }
 
@@ -1049,12 +1064,7 @@ function renderLiveClusterPreview(records, stats) {
   if (homeBases.length > 0) {
     const currentHome = [...homeBases].sort((a, b) => (b.endDay || '').localeCompare(a.endDay || ''))[0];
     setStepperState(els.stepHomes, els.stepHomesMeta, stats.final ? 'done' : 'active', currentHome.shortLabel);
-    els.scanHomeBar?.classList.remove('is-pending');
-    if (els.scanHomeBadge) {
-      els.scanHomeBadge.textContent = currentHome.startDay ? `Since ${currentHome.startDay.slice(0, 7)}` : 'Current home';
-    }
-    els.scanHomeHeadline.textContent = currentHome.shortLabel;
-    els.scanHomeSub.textContent = `${currentHome.label} · separated from away journeys`;
+    updateNavHomeBase(currentHome, HOME_BASIS_LABELS[currentHome.basis] || currentHome.basis);
     const marker = document.createElement('span');
     marker.className = 'home-map-marker';
     marker.title = `Home: ${currentHome.label}`;
@@ -1490,16 +1500,23 @@ async function forgetSavedScan() {
   try {
     await deleteScan();
     await updateReconnectButton(null, null);
+    state.records = [];
+    state.visibleTrips = [];
+    state.lastClusterResult = null;
     els.forgetScanBtn.hidden = true;
     els.cacheStatus.textContent = 'Saved scan removed.';
+    renderHome([], readClusteringOptions());
+    renderFocusedTrip();
   } finally {
     setBusy(false);
+    syncIntroOnboarding();
   }
 }
 
 function showFolderScan({ records, sourceLabel, scanMeta }) {
   Object.assign(state, { records, sourceLabel, scanMeta, sidebarMode: 'trips', sidebarActiveSubKey: null });
   state.focusedIndex = 0;
+  syncIntroOnboarding();
   renderMapLocations(records);
   renderClustering();
 }
@@ -1608,16 +1625,7 @@ function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
 }
 
 function updatePagerUI() {
-  const n = state.visibleTrips.length;
-  if (n === 0) {
-    els.tripPager.hidden = true;
-    return;
-  }
-  els.tripPager.hidden = false;
-  els.pagerLabel.textContent = `Trip ${state.focusedIndex + 1} / ${n}`;
-  els.prevTripBtn.disabled = state.navLocked || state.focusedIndex <= 0;
-  els.nextTripBtn.disabled = state.navLocked || state.focusedIndex >= n - 1;
-  els.openTripsBtn.disabled = state.navLocked;
+  // Top-nav pager was removed; arrow-key navigation remains active in keydown handler.
 }
 
 function focusTripAt(index) {
@@ -1975,12 +1983,7 @@ function renderHome(homeBases, opts) {
   if (homeBases.length === 0) {
     els.statHome.textContent = 'No home set';
     els.statHomeSub.textContent = '';
-    if (els.scanHomeBar) {
-      els.scanHomeBar.classList.add('is-pending');
-      if (els.scanHomeBadge) els.scanHomeBadge.textContent = 'Ready for local folder';
-      els.scanHomeHeadline.textContent = 'Add a photo folder to infer home base & journeys';
-      els.scanHomeSub.textContent = 'No account or cloud upload — EXIF GPS, homes, and trips stay 100% on this device.';
-    }
+    updateNavHomeBase(null);
     return;
   }
 
@@ -1990,17 +1993,7 @@ function renderHome(homeBases, opts) {
   const subText = `${currentHome.label} · ${basis}${sinceNote}`;
   els.statHome.textContent = currentHome.shortLabel;
   els.statHomeSub.textContent = subText;
-
-  if (els.scanHomeBar) {
-    els.scanHomeBar.classList.remove('is-pending');
-    if (els.scanHomeBadge) {
-      els.scanHomeBadge.textContent = currentHome.startDay
-        ? `Since ${currentHome.startDay.slice(0, 7)}`
-        : `${state.records.length.toLocaleString()} geotagged`;
-    }
-    els.scanHomeHeadline.textContent = currentHome.shortLabel;
-    els.scanHomeSub.textContent = `${currentHome.label} · ${basis}`;
-  }
+  updateNavHomeBase(currentHome, basis);
 
   const left = `${((currentHome.lon + 180) / 360) * 100}%`;
   const top = `${((90 - currentHome.lat) / 180) * 100}%`;
@@ -2201,18 +2194,14 @@ async function init() {
     }
   });
 
-  els.heroOpenBtn.addEventListener('click', handleOpenFolder);
-  els.pickDirBtn.addEventListener('click', handleOpenFolder);
-  els.heroReconnectBtn.addEventListener('click', handleReconnectFolder);
-  els.reconnectFolderBtn.addEventListener('click', handleReconnectFolder);
-  els.heroDemoBtn.addEventListener('click', handleRunDemo);
-  els.runDemoBtn.addEventListener('click', handleRunDemo);
+  els.heroOpenBtn?.addEventListener('click', handleOpenFolder);
+  els.pickDirBtn?.addEventListener('click', handleOpenFolder);
+  els.heroReconnectBtn?.addEventListener('click', handleReconnectFolder);
+  els.reconnectFolderBtn?.addEventListener('click', handleReconnectFolder);
+  els.navHomeBase?.addEventListener('click', () => els.libraryDrawer.showModal());
   els.fallbackInput.addEventListener('change', handleFallbackFiles);
   els.forgetScanBtn.addEventListener('click', forgetSavedScan);
 
-  els.prevTripBtn.addEventListener('click', () => focusTripAt(state.focusedIndex - 1));
-  els.nextTripBtn.addEventListener('click', () => focusTripAt(state.focusedIndex + 1));
-  els.openTripsBtn.addEventListener('click', () => els.tripsDrawer.showModal());
   els.closeTripsBtn.addEventListener('click', () => els.tripsDrawer.close());
   els.openLibraryBtn.addEventListener('click', () => els.libraryDrawer.showModal());
   els.closeLibraryBtn.addEventListener('click', () => els.libraryDrawer.close());
@@ -2269,15 +2258,7 @@ async function init() {
   registerServiceWorker();
   updateMapFraming();
   window.addEventListener('resize', () => updateMapFraming());
-  probeLocalAiRuntime().then((status) => {
-    if (els.heroInitText && status?.label) {
-      els.heroInitText.textContent = status.label;
-    }
-    const dot = els.heroInitStatus?.querySelector('.init-dot');
-    if (dot && status?.ready) {
-      dot.classList.remove('is-loading');
-    }
-  }).catch(() => {});
+  let autoResumeHandle = null;
   try {
     const [scan, progress, geocodeCache, savedHandle, refCounts] = await Promise.all([
       readScan().catch(() => null),
@@ -2303,6 +2284,9 @@ async function init() {
       if (partial) showFolderScan(partial);
       els.forgetScanBtn.hidden = false;
       els.cacheStatus.textContent = `Partial scan saved (${progress.scanned.toLocaleString()} of ${(progress.total || progress.scanned).toLocaleString()} files).`;
+      if (savedHandle && state.savedFolderPerm === 'granted') {
+        autoResumeHandle = savedHandle;
+      }
     } else if (scan) {
       showFolderScan(scan);
       els.forgetScanBtn.hidden = false;
@@ -2312,6 +2296,10 @@ async function init() {
     }
   } finally {
     setBusy(false);
+    syncIntroOnboarding();
+  }
+  if (autoResumeHandle) {
+    scanDirectoryHandle(autoResumeHandle);
   }
 }
 

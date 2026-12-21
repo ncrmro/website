@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=45" />
+  <link rel="stylesheet" href="./styles.css?v=47" />
 </head>
 <body>
   <header class="top-bar">
@@ -18,26 +18,16 @@
           <span>Trip Timeline</span>
         </a>
 
-        <nav id="trip-pager" class="trip-pager" aria-label="Trip navigation" hidden>
-          <button id="prev-trip-btn" type="button" class="pager-btn" aria-label="Newer trip" title="Newer trip (←)">‹</button>
-          <button id="open-trips-btn" type="button" class="pager-index" aria-haspopup="dialog">
-            <span id="pager-label">Trip 1 / 1</span>
-          </button>
-          <button id="next-trip-btn" type="button" class="pager-btn" aria-label="Older trip" title="Older trip (→)">›</button>
-        </nav>
+        <button id="nav-home-base" type="button" class="nav-home-base" title="Home base inferred from your photos — click to adjust in Settings" hidden>
+          <span class="nav-home-dot" aria-hidden="true"></span>
+          <span id="nav-home-label" class="nav-home-label"></span>
+          <span id="nav-home-since" class="nav-home-since mono"></span>
+        </button>
 
-        <div class="header-folder-actions" aria-label="Archive controls">
-          <button id="hero-open-btn" type="button" class="btn btn-primary btn-nav">Add folder</button>
-          <button id="hero-reconnect-btn" type="button" class="btn btn-nav" hidden>Reconnect</button>
-          <button id="hero-demo-btn" type="button" class="nav-btn">Sample trips</button>
-        </div>
+        <button id="hero-reconnect-btn" type="button" class="btn btn-nav" hidden>Reconnect folder</button>
       </div>
 
       <div class="header-right">
-        <span id="hero-init-status" class="nav-ai-status" role="status" aria-live="polite" title="On-device AI status">
-          <span class="init-dot is-loading" aria-hidden="true"></span>
-          <span id="hero-init-text">Preparing local AI…</span>
-        </span>
         <span id="scan-activity" class="scan-pill" aria-live="polite" hidden></span>
         <label class="sr-only" for="theme-select">Appearance theme</label>
         <select id="theme-select" class="theme-select" aria-label="Appearance theme">
@@ -46,8 +36,7 @@
           <option value="swiss-mono">Swiss Mono</option>
           <option value="sumi-dark">Sumi Dark</option>
         </select>
-        <button id="open-library-btn" type="button" class="nav-btn" aria-haspopup="dialog">Settings</button>
-        <a class="nav-link" href="./about.html">About</a>
+        <button id="open-library-btn" type="button" class="nav-btn" aria-haspopup="dialog">Settings &amp; About</button>
       </div>
     </div>
   </header>
@@ -55,14 +44,6 @@
   <main id="app-main" class="workspace-shell">
     <aside id="timeline-sidebar" class="timeline-sidebar" aria-label="Trip timeline">
       <div class="sidebar-head">
-        <div id="scan-home-bar" class="scan-home-bar is-pending" aria-live="polite">
-          <div class="scan-home-bar-top">
-            <span class="eyebrow">Home Base</span>
-            <span id="scan-home-badge" class="scan-home-badge mono">Ready</span>
-          </div>
-          <div id="scan-home-headline" class="scan-home-headline">Add a photo folder</div>
-          <div id="scan-home-sub" class="scan-home-sub">Homes separate automatically on-device.</div>
-        </div>
         <div class="sidebar-title-row">
           <span class="eyebrow">Journeys</span>
           <span id="sidebar-count" class="sidebar-count mono">0 trips</span>
@@ -140,6 +121,19 @@
         </div>
       </section>
 
+      <section id="intro-onboarding" class="intro-onboarding" aria-label="Connect your photo archive">
+        <div class="intro-onboarding-copy">
+          <p class="eyebrow">Private · On-Device</p>
+          <h1 class="intro-onboarding-title">Connect your photo folder to infer home &amp; journeys.</h1>
+          <p class="intro-onboarding-sub">
+            Scans EXIF coordinates and dates locally in your browser—separating your home base from trips with zero cloud upload.
+          </p>
+        </div>
+        <div class="intro-onboarding-actions">
+          <button id="hero-open-btn" type="button" class="btn btn-primary">Connect photo folder</button>
+        </div>
+      </section>
+
       <article id="trip-focus" class="trip-focus" hidden aria-live="polite"></article>
     </div>
   </main>
@@ -189,7 +183,7 @@
     <div class="sheet-inner">
       <div class="sheet-header">
         <div>
-          <h2 id="library-drawer-title">Library &amp; Settings</h2>
+          <h2 id="library-drawer-title">Settings &amp; About</h2>
           <p id="cache-status" class="sheet-sub" role="status"></p>
         </div>
         <button id="close-library-btn" type="button" class="text-link">Close</button>
@@ -198,9 +192,8 @@
       <section class="sheet-section">
         <h3>Photo Folder</h3>
         <div class="sheet-actions">
-          <button id="pick-dir-btn" type="button" class="btn btn-primary btn-small">Open photo folder</button>
+          <button id="pick-dir-btn" type="button" class="btn btn-primary btn-small">Add / change folder</button>
           <button id="reconnect-folder-btn" type="button" class="btn btn-small" hidden>Reconnect folder</button>
-          <button id="run-demo-btn" type="button" class="btn btn-small">Load sample trips</button>
           <button id="forget-scan-btn" type="button" class="text-link danger-link" hidden>Forget saved scan</button>
         </div>
         <div id="library-stats" class="library-stats"></div>
@@ -285,6 +278,16 @@
           </div>
         </details>
       </section>
+
+      <section class="sheet-section">
+        <h3>About &amp; Privacy</h3>
+        <p class="sheet-sub" style="margin-top: 0;">
+          All EXIF scanning, home-base inference, thumbnails, and reflections stay strictly on your device in local browser storage—zero photo uploads and zero accounts. City names resolve offline via GeoNames (CC-BY 4.0); optional landmark enrichment uses polite OpenStreetMap Nominatim (<code>zoom=14</code>, ≤ 1 req/s, © OpenStreetMap contributors) cached locally.
+        </p>
+        <div class="sheet-actions" style="margin-top: 8px;">
+          <a class="text-link" href="./about.html">Full technical notes →</a>
+        </div>
+      </section>
     </div>
   </dialog>
 
@@ -301,6 +304,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=46"></script>
+  <script type="module" src="./app.js?v=47"></script>
 </body>
 </html>
