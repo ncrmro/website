@@ -1372,28 +1372,43 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
       waiters.push(resolve);
     });
 
-  // 1. Concurrent priority-ordered directory walkers (streams files immediately into fileQueue)
+  // 1. Concurrent dual-lane directory walkers: interleave library (newest-year-first)
+  //    and upload/ simultaneously so recent un-migrated Immich uploads (e.g. Japan)
+  //    stream in immediately alongside organized library years.
   const walkPromise = dirHandle
     ? (async () => {
         const dirQueue = [{ handle: dirHandle, prefix: '', score: 10000 }];
+        const uploadQueue = [];
         let activeWalkers = 0;
+        let pickUploadNext = false;
 
-        const popBestDir = () => {
+        const popBestFrom = (queue) => {
           let bestIdx = 0;
-          let bestScore = dirQueue[0].score;
-          for (let i = 1; i < dirQueue.length; i++) {
-            if (dirQueue[i].score > bestScore) {
-              bestScore = dirQueue[i].score;
+          let bestScore = queue[0].score;
+          for (let i = 1; i < queue.length; i++) {
+            if (queue[i].score > bestScore) {
+              bestScore = queue[i].score;
               bestIdx = i;
             }
           }
-          const [picked] = dirQueue.splice(bestIdx, 1);
+          const [picked] = queue.splice(bestIdx, 1);
           return picked;
         };
 
+        const popBestDir = () => {
+          if (uploadQueue.length > 0 && dirQueue.length > 0) {
+            pickUploadNext = !pickUploadNext;
+            return pickUploadNext ? uploadQueue.shift() : popBestFrom(dirQueue);
+          }
+          if (dirQueue.length > 0) return popBestFrom(dirQueue);
+          return uploadQueue.shift();
+        };
+
+        const hasQueuedDirs = () => dirQueue.length > 0 || uploadQueue.length > 0;
+
         await new Promise((resolve) => {
           const pumpWalk = () => {
-            while (activeWalkers < WALK_CONCURRENCY && dirQueue.length > 0) {
+            while (activeWalkers < WALK_CONCURRENCY && hasQueuedDirs()) {
               const current = popBestDir();
               activeWalkers += 1;
               (async () => {
@@ -1402,7 +1417,12 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
                   for await (const [name, handle] of current.handle.entries()) {
                     const relPath = current.prefix ? `${current.prefix}/${name}` : name;
                     if (handle.kind === 'directory') {
-                      dirQueue.push({ handle, prefix: relPath, score: dirPriorityScore(relPath) });
+                      const entry = { handle, prefix: relPath, score: dirPriorityScore(relPath) };
+                      if (/(^|\/)upload(\/|$)/i.test(relPath)) {
+                        uploadQueue.push(entry);
+                      } else {
+                        dirQueue.push(entry);
+                      }
                     } else if (handle.kind === 'file') {
                       discovered += 1;
                       const item = { handle, path: relPath };
@@ -1415,7 +1435,7 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
                   // Ignore individual unreadable subfolders over NFS/macOS
                 } finally {
                   activeWalkers -= 1;
-                  if (dirQueue.length > 0) {
+                  if (hasQueuedDirs()) {
                     pumpWalk();
                   } else if (activeWalkers === 0) {
                     walkDone = true;
@@ -1425,7 +1445,7 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
                 }
               })();
             }
-            if (activeWalkers === 0 && dirQueue.length === 0) {
+            if (activeWalkers === 0 && !hasQueuedDirs()) {
               walkDone = true;
               notifyScanners();
               resolve();
