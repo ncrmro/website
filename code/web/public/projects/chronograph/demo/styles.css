@@ -1223,6 +1223,101 @@ footer {
   color: var(--text);
 }
 
+/* ==========================================================================
+   Live Scan Stage (Progressive World Map, Home Separation & Early Trips)
+   ========================================================================== */
+
+.live-scan-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin-bottom: 32px;
+}
+
+.scan-stage-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.scan-home-headline {
+  margin: 6px 0 6px;
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 3vw, 2.35rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.scan-home-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  max-width: 62ch;
+}
+
+.scan-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.scan-stage-map {
+  width: 100%;
+  max-height: 460px;
+}
+
+.scan-trips-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scan-trips-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.scan-trips-count {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.scan-trips-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.scan-trip-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scan-trip-title {
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.scan-trip-meta {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 @media (max-width: 680px) {
   .header-inner { padding: 0 12px; gap: 8px; }
   .header-left, .header-right { gap: 8px; }

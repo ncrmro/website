@@ -25,10 +25,12 @@ import {
 } from './theme-engine.js';
 
 const HOME_STORAGE_KEY = 'browser-trip-clustering.home';
-const WALK_CONCURRENCY = 16;
-const SCAN_CONCURRENCY = 16;
+const HW_CORES = Math.max(4, Number(navigator.hardwareConcurrency) || 8);
+const WALK_CONCURRENCY = Math.min(48, Math.max(24, HW_CORES * 3));
+const SCAN_CONCURRENCY = Math.min(64, Math.max(32, HW_CORES * 4));
 const CHECKPOINT_BATCH_SIZE = 250;
 const CHECKPOINT_INTERVAL_MS = 3000;
+const LIVE_CLUSTER_INTERVAL_MS = 1800;
 
 const HOME_BASIS_LABELS = {
   manual: 'manually set',
@@ -58,6 +60,16 @@ const els = {
   scanStatus: document.getElementById('scan-status'),
   scanProgress: document.getElementById('scan-progress'),
   scanHint: document.getElementById('scan-hint'),
+  liveScanStage: document.getElementById('live-scan-stage'),
+  scanHomeHeadline: document.getElementById('scan-home-headline'),
+  scanHomeSub: document.getElementById('scan-home-sub'),
+  scanMetrics: document.getElementById('scan-metrics'),
+  scanMap: document.getElementById('scan-map'),
+  scanMapLocations: document.getElementById('scan-map-locations'),
+  scanMapMarkers: document.getElementById('scan-map-markers'),
+  scanTripsSection: document.getElementById('scan-trips-section'),
+  scanTripsCount: document.getElementById('scan-trips-count'),
+  scanTripsPreview: document.getElementById('scan-trips-preview'),
   emptyHero: document.getElementById('empty-hero'),
   heroOpenBtn: document.getElementById('hero-open-btn'),
   heroReconnectBtn: document.getElementById('hero-reconnect-btn'),
@@ -139,6 +151,9 @@ function resetMapLocations() {
   state.mapCells.clear();
   state.pendingMapPoints.length = 0;
   els.homeMapLocations?.replaceChildren();
+  els.scanMapLocations?.replaceChildren();
+  els.scanMapMarkers?.replaceChildren();
+  els.scanMap?.toggleAttribute('data-empty', true);
 }
 
 function queueMapLocation(lat, lon) {
@@ -151,24 +166,44 @@ function queueMapLocation(lat, lon) {
 }
 
 function flushMapLocations() {
-  if (!els.homeMapLocations || state.pendingMapPoints.length === 0) return;
+  if ((!els.homeMapLocations && !els.scanMapLocations) || state.pendingMapPoints.length === 0) return;
   const points = state.pendingMapPoints.splice(0);
-  const frag = document.createDocumentFragment();
+  const homeFrag = els.homeMapLocations ? document.createDocumentFragment() : null;
+  const scanFrag = els.scanMapLocations ? document.createDocumentFragment() : null;
   const radiusKm = Number(els.optGazKm?.value) || DEFAULT_OPTIONS.gazetteerRadiusKm;
   const hasGaz =
     (Array.isArray(state.gazetteer) && state.gazetteer.length > 0) ||
     Boolean(state.gazetteer?.cities?.length);
   for (const { lat, lon } of points) {
-    const dot = document.createElement('span');
-    dot.className = 'home-map-photo-dot';
-    dot.style.left = `${((lon + 180) / 360) * 100}%`;
-    dot.style.top = `${((90 - lat) / 180) * 100}%`;
+    const left = `${((lon + 180) / 360) * 100}%`;
+    const top = `${((90 - lat) / 180) * 100}%`;
     const place = hasGaz ? lookupPlace(lat, lon, state.gazetteer, radiusKm, state.osmCache) : null;
-    dot.title = place?.label ?? formatCoords(lat, lon);
-    frag.append(dot);
+    const title = place?.label ?? formatCoords(lat, lon);
+    if (homeFrag) {
+      const dot = document.createElement('span');
+      dot.className = 'home-map-photo-dot';
+      dot.style.left = left;
+      dot.style.top = top;
+      dot.title = title;
+      homeFrag.append(dot);
+    }
+    if (scanFrag) {
+      const dot = document.createElement('span');
+      dot.className = 'home-map-photo-dot';
+      dot.style.left = left;
+      dot.style.top = top;
+      dot.title = title;
+      scanFrag.append(dot);
+    }
   }
-  els.homeMapLocations.append(frag);
-  els.homeMap.toggleAttribute('data-empty', false);
+  if (homeFrag) {
+    els.homeMapLocations.append(homeFrag);
+    els.homeMap?.toggleAttribute('data-empty', false);
+  }
+  if (scanFrag) {
+    els.scanMapLocations.append(scanFrag);
+    els.scanMap?.toggleAttribute('data-empty', false);
+  }
 }
 
 function renderMapLocations(records) {
@@ -304,12 +339,28 @@ function showScanProgress(phase, message) {
   els.scanProgress.removeAttribute('value');
   els.scanStatus.textContent = message;
   els.scanHint.textContent = 'Keep this tab open — progress checkpoints automatically.';
+  if (els.liveScanStage) {
+    els.liveScanStage.hidden = false;
+    els.emptyHero.hidden = true;
+    els.tripFocus.hidden = true;
+    els.scanHomeHeadline.textContent = 'Locating home base…';
+    els.scanHomeSub.textContent = 'Streaming folders and EXIF coordinates locally — separating home stays from journeys as photos arrive.';
+    els.scanMetrics.textContent = '';
+    els.scanTripsSection.hidden = true;
+    els.scanTripsPreview.replaceChildren();
+  }
 }
 
 function finishScanProgress() {
   els.scanActivity.hidden = true;
   els.liveScanStrip.hidden = true;
   els.scanProgress.hidden = true;
+  if (els.liveScanStage) {
+    els.liveScanStage.hidden = true;
+  }
+  if (state.records.length === 0 && els.emptyHero) {
+    els.emptyHero.hidden = false;
+  }
 }
 
 function getPhotoSource(photoPath) {
@@ -437,25 +488,116 @@ function entryPriorityScore(item) {
   return 0;
 }
 
-async function processEntries(entries, sourceLabel) {
+function dirPriorityScore(relPath) {
+  const p = relPath || '';
+  if (/(^|\/)upload(\/|$)/i.test(p)) return -100;
+  const yearMatch = /(?:^|\/)(20\d{2}|19\d{2})(?:\/|$|-)/.exec(p);
+  if (yearMatch) return 2000 + Number(yearMatch[1]);
+  if (/(^|\/)library(\/|$)/i.test(p)) return 1500;
+  return 100;
+}
+
+function renderLiveClusterPreview(records, { scanned, discovered, foldersWalked, walkDone, elapsedMs }) {
+  if (!els.liveScanStage) return;
+  const rate = elapsedMs > 250 ? Math.round((scanned * 1000) / elapsedMs) : 0;
+  const metricParts = [
+    `${scanned.toLocaleString()} / ${discovered.toLocaleString()} files`,
+    `${records.length.toLocaleString()} geotagged`,
+  ];
+  if (foldersWalked > 0) metricParts.push(`${foldersWalked.toLocaleString()} folders${walkDone ? '' : '…'}`);
+  if (rate > 0) metricParts.push(`${rate.toLocaleString()}/s`);
+  els.scanMetrics.textContent = metricParts.join(' · ');
+
+  if (records.length < 8) return;
+
+  const opts = readClusteringOptions();
+  const result = clusterPhotos(records, opts);
+  const { homeBases, trips } = result;
+
+  // Update live home base markers on the scan map
+  els.scanMapMarkers?.replaceChildren();
+  if (homeBases.length > 0) {
+    const names = homeBases.map(({ shortLabel }) => shortLabel).join(' → ');
+    els.scanHomeHeadline.textContent = `Home: ${names}`;
+    els.scanHomeSub.textContent =
+      homeBases.length > 1
+        ? homeBases
+            .map((hb) => `${hb.shortLabel} (${hb.startDay.slice(0, 7)}–${hb.endDay.slice(0, 7)})`)
+            .join(' · ')
+        : `${homeBases[0].label} · separated from away journeys`;
+    for (const { lat, lon, label } of homeBases) {
+      const marker = document.createElement('span');
+      marker.className = 'home-map-marker';
+      marker.title = `Home: ${label}`;
+      marker.style.left = `${((lon + 180) / 360) * 100}%`;
+      marker.style.top = `${((90 - lat) / 180) * 100}%`;
+      els.scanMapMarkers?.append(marker);
+    }
+    els.scanMap?.toggleAttribute('data-empty', false);
+  } else {
+    els.scanHomeHeadline.textContent = `Mapping ${records.length.toLocaleString()} geotagged photos…`;
+  }
+
+  // Show first high-confidence trips as they emerge
+  const distinctTrips = trips.filter((t) => t.category === 'distinct_trip');
+  const displayTrips = (distinctTrips.length > 0 ? distinctTrips : trips).slice(0, 6);
+  if (displayTrips.length > 0) {
+    els.scanTripsSection.hidden = false;
+    els.scanTripsCount.textContent = `${distinctTrips.length} distinct trip${distinctTrips.length === 1 ? '' : 's'} (${trips.length} total)`;
+    const frag = document.createDocumentFragment();
+    for (const trip of displayTrips) {
+      const card = document.createElement('div');
+      card.className = 'scan-trip-card';
+
+      const title = document.createElement('div');
+      title.className = 'scan-trip-title';
+      title.textContent = trip.title || 'Journey';
+
+      const meta = document.createElement('div');
+      meta.className = 'scan-trip-meta';
+      const dist = typeof trip.medianDistanceKm === 'number' ? ` · ${Math.round(trip.medianDistanceKm).toLocaleString()} km` : '';
+      meta.textContent = `${trip.startDay} → ${trip.endDay} · ${trip.durationDays}d · ${trip.photoCount} photos${dist}`;
+
+      card.append(title, meta);
+      frag.append(card);
+    }
+    els.scanTripsPreview.replaceChildren(frag);
+  }
+}
+
+async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = null }) {
   setBusy(true);
   if (els.libraryDrawer?.open) els.libraryDrawer.close();
-  const orderedEntries = [...entries].sort((a, b) => entryPriorityScore(b) - entryPriorityScore(a));
+
   const records = [];
   const skipReasons = {};
   let scanned = 0;
   let skipped = 0;
   let resumed = 0;
-  let lastUpdate = performance.now();
-  let lastMapFlush = performance.now();
-  let lastCheckpoint = performance.now();
-  const total = orderedEntries.length;
+  let discovered = staticEntries ? staticEntries.length : 0;
+  let foldersWalked = 0;
+  let walkDone = !dirHandle;
+  let lastClusteredCount = 0;
+
+  const startedAt = performance.now();
+  let lastUpdate = startedAt;
+  let lastMapFlush = startedAt;
+  let lastClusterUpdate = startedAt;
+  let lastCheckpoint = startedAt;
 
   resetMapLocations();
   clearPhotoThumbCache();
   state.fileLookup.clear();
-  for (const item of orderedEntries) {
-    if (item.path) state.fileLookup.set(item.path, item.file || item.handle);
+
+  const fileQueue = staticEntries
+    ? [...staticEntries].sort((a, b) => entryPriorityScore(b) - entryPriorityScore(a))
+    : [];
+  let fileQueueHead = 0;
+
+  if (staticEntries) {
+    for (const item of fileQueue) {
+      if (item.path) state.fileLookup.set(item.path, item.file || item.handle);
+    }
   }
 
   const bumpSkip = (reason) => {
@@ -463,9 +605,16 @@ async function processEntries(entries, sourceLabel) {
     skipReasons[reason] = (skipReasons[reason] || 0) + 1;
   };
 
-  showScanProgress('Scanning · 0%', `Scanning "${sourceLabel}" — 0 of ${total.toLocaleString()} files`);
-  els.scanProgress.max = Math.max(1, total);
-  els.scanProgress.value = 0;
+  showScanProgress(
+    dirHandle ? 'Streaming…' : 'Scanning · 0%',
+    dirHandle
+      ? `Streaming "${sourceLabel}" — walking folders & reading EXIF in parallel…`
+      : `Scanning "${sourceLabel}" — 0 of ${discovered.toLocaleString()} files`,
+  );
+  if (staticEntries) {
+    els.scanProgress.max = Math.max(1, discovered);
+    els.scanProgress.value = 0;
+  }
 
   const cachedFiles = await loadCachedFiles(sourceLabel).catch(() => new Map());
   let pendingBatch = [];
@@ -480,20 +629,103 @@ async function processEntries(entries, sourceLabel) {
     const batch = pendingBatch;
     pendingBatch = [];
     lastCheckpoint = now;
-    const meta = { scanned, total, geotagged: records.length };
+    const meta = { scanned, total: Math.max(discovered, scanned), geotagged: records.length };
     checkpointChain = checkpointChain
       .then(() => saveScanProgressBatch(sourceLabel, batch, meta))
       .catch(() => {});
   };
 
-  let nextIndex = 0;
-  const workerCount = Math.min(SCAN_CONCURRENCY, total);
+  // Wakeup mechanism so scanner workers sleep only when queue is temporarily empty during walking
+  let waiters = [];
+  const notifyScanners = () => {
+    if (waiters.length === 0) return;
+    const wake = waiters;
+    waiters = [];
+    for (const resolve of wake) resolve();
+  };
+  const waitForWork = () =>
+    new Promise((resolve) => {
+      waiters.push(resolve);
+    });
 
-  const worker = async () => {
+  // 1. Concurrent priority-ordered directory walkers (streams files immediately into fileQueue)
+  const walkPromise = dirHandle
+    ? (async () => {
+        const dirQueue = [{ handle: dirHandle, prefix: '', score: 10000 }];
+        let activeWalkers = 0;
+
+        const popBestDir = () => {
+          let bestIdx = 0;
+          let bestScore = dirQueue[0].score;
+          for (let i = 1; i < dirQueue.length; i++) {
+            if (dirQueue[i].score > bestScore) {
+              bestScore = dirQueue[i].score;
+              bestIdx = i;
+            }
+          }
+          const [picked] = dirQueue.splice(bestIdx, 1);
+          return picked;
+        };
+
+        await new Promise((resolve) => {
+          const pumpWalk = () => {
+            while (activeWalkers < WALK_CONCURRENCY && dirQueue.length > 0) {
+              const current = popBestDir();
+              activeWalkers += 1;
+              (async () => {
+                try {
+                  foldersWalked += 1;
+                  for await (const [name, handle] of current.handle.entries()) {
+                    const relPath = current.prefix ? `${current.prefix}/${name}` : name;
+                    if (handle.kind === 'directory') {
+                      dirQueue.push({ handle, prefix: relPath, score: dirPriorityScore(relPath) });
+                    } else if (handle.kind === 'file') {
+                      discovered += 1;
+                      const item = { handle, path: relPath };
+                      state.fileLookup.set(relPath, handle);
+                      fileQueue.push(item);
+                      notifyScanners();
+                    }
+                  }
+                } catch {
+                  // Ignore individual unreadable subfolders over NFS/macOS
+                } finally {
+                  activeWalkers -= 1;
+                  if (dirQueue.length > 0) {
+                    pumpWalk();
+                  } else if (activeWalkers === 0) {
+                    walkDone = true;
+                    notifyScanners();
+                    resolve();
+                  }
+                }
+              })();
+            }
+            if (activeWalkers === 0 && dirQueue.length === 0) {
+              walkDone = true;
+              notifyScanners();
+              resolve();
+            }
+          };
+          pumpWalk();
+        });
+      })()
+    : Promise.resolve();
+
+  // 2. Concurrent EXIF scan workers pulling from fileQueue in real time
+  const workerCount = staticEntries ? Math.min(SCAN_CONCURRENCY, Math.max(1, discovered)) : SCAN_CONCURRENCY;
+
+  const scanWorker = async () => {
     while (true) {
-      const idx = nextIndex++;
-      if (idx >= total) break;
-      const item = orderedEntries[idx];
+      let item = null;
+      if (fileQueueHead < fileQueue.length) {
+        item = fileQueue[fileQueueHead++];
+      } else if (walkDone) {
+        break;
+      } else {
+        await waitForWork();
+        continue;
+      }
 
       try {
         const cached = cachedFiles.get(item.path);
@@ -562,24 +794,53 @@ async function processEntries(entries, sourceLabel) {
       flushCheckpoint(false);
 
       const now = performance.now();
-      if (state.pendingMapPoints.length > 0 && (now - lastMapFlush >= 250 || scanned === total)) {
+      if (state.pendingMapPoints.length > 0 && now - lastMapFlush >= 200) {
         lastMapFlush = now;
         flushMapLocations();
       }
-      if (now - lastUpdate >= 600 || scanned === total) {
+      if (now - lastUpdate >= 450) {
         lastUpdate = now;
-        const pct = Math.floor((100 * scanned) / total);
-        els.scanActivity.textContent = `Scanning · ${pct}%`;
-        els.scanProgress.value = scanned;
+        const denom = Math.max(1, discovered);
+        const pct = Math.min(99, Math.floor((100 * scanned) / denom));
+        els.scanActivity.textContent = walkDone ? `Scanning · ${pct}%` : `Streaming · ${scanned.toLocaleString()}`;
+        if (walkDone) {
+          els.scanProgress.max = denom;
+          els.scanProgress.value = scanned;
+        }
         const resumedNote = resumed > 0 ? ` · ${resumed.toLocaleString()} cached` : '';
-        els.scanStatus.textContent = `Scanning "${sourceLabel}" — ${scanned.toLocaleString()} of ${total.toLocaleString()} (${pct}%) · ${records.length.toLocaleString()} geotagged${resumedNote}`;
+        const folderNote = foldersWalked > 0 ? ` · ${foldersWalked.toLocaleString()} folders` : '';
+        els.scanStatus.textContent = walkDone
+          ? `Scanning "${sourceLabel}" — ${scanned.toLocaleString()} of ${discovered.toLocaleString()} (${pct}%) · ${records.length.toLocaleString()} geotagged${resumedNote}`
+          : `Streaming "${sourceLabel}" — ${scanned.toLocaleString()} scanned of ${discovered.toLocaleString()} found${folderNote} · ${records.length.toLocaleString()} geotagged${resumedNote}`;
+
+        if (
+          now - lastClusterUpdate >= LIVE_CLUSTER_INTERVAL_MS &&
+          records.length !== lastClusteredCount
+        ) {
+          lastClusterUpdate = now;
+          lastClusteredCount = records.length;
+          renderLiveClusterPreview(records, {
+            scanned,
+            discovered,
+            foldersWalked,
+            walkDone,
+            elapsedMs: now - startedAt,
+          });
+        }
         await new Promise((r) => setTimeout(r, 0));
       }
     }
   };
 
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  await Promise.all([walkPromise, ...Array.from({ length: workerCount }, () => scanWorker())]);
   flushMapLocations();
+  renderLiveClusterPreview(records, {
+    scanned,
+    discovered,
+    foldersWalked,
+    walkDone: true,
+    elapsedMs: performance.now() - startedAt,
+  });
   flushCheckpoint(true);
   await checkpointChain;
 
@@ -599,12 +860,12 @@ async function processEntries(entries, sourceLabel) {
   showFolderScan(scan);
 }
 
+async function processEntries(entries, sourceLabel) {
+  await runScanPipeline({ sourceLabel, staticEntries: entries });
+}
+
 async function scanDirectoryHandle(dirHandle) {
-  showScanProgress('Finding files…', `Finding files in "${dirHandle.name}"…`);
-  const entries = await collectDirectoryEntries(dirHandle, (count) => {
-    els.scanStatus.textContent = `Finding files in "${dirHandle.name}" — ${count.toLocaleString()} found`;
-  });
-  await processEntries(entries, dirHandle.name);
+  await runScanPipeline({ sourceLabel: dirHandle.name, dirHandle });
   await updateReconnectButton(dirHandle, null);
 }
 

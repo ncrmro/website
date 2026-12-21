@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=26" />
+  <link rel="stylesheet" href="./styles.css?v=27" />
 </head>
 <body>
   <header class="top-bar">
@@ -48,6 +48,32 @@
       <progress id="scan-progress" class="scan-progress" aria-label="Photo scan progress" hidden></progress>
       <p id="scan-hint" class="scan-hint-line"></p>
     </div>
+
+    <section id="live-scan-stage" class="live-scan-stage" aria-label="Live archive reconstruction" hidden>
+      <div class="scan-stage-header">
+        <div>
+          <p class="eyebrow">Live Reconstruction · On-Device</p>
+          <h2 id="scan-home-headline" class="scan-home-headline">Locating home base…</h2>
+          <p id="scan-home-sub" class="scan-home-sub">Streaming folders and EXIF coordinates locally — separating home stays from journeys as photos arrive.</p>
+        </div>
+        <div id="scan-metrics" class="scan-metrics mono" aria-live="polite"></div>
+      </div>
+
+      <figure id="scan-map" class="home-map scan-stage-map" aria-label="Live world photo map" data-empty>
+        <img src="./data/world-land.png" width="960" height="480" alt="" />
+        <div id="scan-map-locations" aria-hidden="true"></div>
+        <div id="scan-map-markers" aria-hidden="true"></div>
+        <div class="home-map-skeleton" aria-hidden="true"></div>
+      </figure>
+
+      <div id="scan-trips-section" class="scan-trips-section" hidden>
+        <div class="scan-trips-head">
+          <p class="eyebrow">First High-Confidence Journeys</p>
+          <span id="scan-trips-count" class="scan-trips-count mono"></span>
+        </div>
+        <div id="scan-trips-preview" class="scan-trips-preview"></div>
+      </div>
+    </section>
 
     <section id="empty-hero" class="empty-hero" aria-label="Get started">
       <p class="eyebrow">Private Photo Archive · On-Device</p>
@@ -227,6 +253,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=26"></script>
+  <script type="module" src="./app.js?v=27"></script>
 </body>
 </html>
