@@ -1225,6 +1225,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   if (task.status.textContent !== statusText) task.status.textContent = statusText;
   if (task.detail.textContent !== detail) task.detail.textContent = detail;
   task.detail.hidden = !detail;
+  if (task.row) task.row.title = detail ? `${task.name}: ${detail}` : task.name;
   task.progress = progress;
   renderPipelineActivity();
 }
@@ -1361,7 +1362,8 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
   const tripMeta = document.createElement('div');
   tripMeta.className = 'timeline-item-meta';
   const dateStr = trip.startDay === trip.endDay ? trip.startDay : `${trip.startDay} → ${trip.endDay}`;
-  tripMeta.textContent = `${dateStr} · ${trip.awayPhotoCount ?? trip.photoCount ?? 0} photos`;
+  tripMeta.textContent = `${trip.durationDays}d · ${trip.awayPhotoCount ?? trip.photoCount ?? 0}`;
+  tripBtn.title = `${formatCleanTripTitle(trip)} · ${dateStr} · ${trip.awayPhotoCount ?? trip.photoCount ?? 0} photos`;
   tripBtn.append(tripTitle, tripMeta);
   tripBtn.addEventListener('click', () => {
     state.sidebarActiveSubKey = null;
@@ -1404,7 +1406,8 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
       const m = document.createElement('div');
       m.className = 'timeline-item-meta';
       const sDates = seg.startDay === seg.endDay ? seg.startDay : `${seg.startDay} → ${seg.endDay}`;
-      m.textContent = `${sDates} · ${seg.observedDays}d · ${seg.photoCount} photos`;
+      m.textContent = `${seg.observedDays}d · ${seg.photoCount}`;
+      segBtn.title = `${stopName} · ${sDates} · ${seg.photoCount} photos`;
       segBtn.append(t, m);
 
       segBtn.addEventListener('click', () => {
@@ -1501,7 +1504,8 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
         : '';
     const meta = document.createElement('div');
     meta.className = 'timeline-item-meta';
-    meta.textContent = `${trip.startDay} · ${trip.durationDays}d · ${photoCount} photos${geoNote}${dist}`;
+    meta.textContent = `${trip.startDay.slice(0, 7)} · ${trip.durationDays}d`;
+    el.title = `${formatCleanTripTitle(trip)} · ${trip.startDay} · ${trip.durationDays}d · ${photoCount} photos${geoNote}${dist}`;
 
     el.append(title, meta);
     if (interactive) {

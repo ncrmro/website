@@ -786,10 +786,12 @@ html, body {
 
 .pipeline-tasks li {
   position: relative;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 1px 8px;
-  padding: 6px 10px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+  padding: 5px 10px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--glass) 65%, transparent);
@@ -827,12 +829,14 @@ html, body {
   opacity: 0.58;
 }
 
-.pipeline-task-state, .pipeline-task-detail {
+.pipeline-task-state {
   color: var(--muted);
   font-size: 0.66rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.pipeline-task-detail { grid-column: 1 / -1; opacity: 0.85; }
+.pipeline-task-detail { display: none; }
 .pipeline-tasks li[data-state="active"] .pipeline-task-state { color: var(--accent); font-weight: 500; }
 
 .theme-select {
@@ -938,7 +942,7 @@ main {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 5px;
   padding-right: 4px;
   border-left: 1px solid var(--hairline);
   padding-left: 14px;
@@ -971,9 +975,9 @@ main {
 .timeline-item {
   position: relative;
   width: 100%;
-  min-height: 64px;
+  min-height: 32px;
   box-sizing: border-box;
-  padding: 11px 14px;
+  padding: 6px 10px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: var(--glass);
@@ -983,9 +987,10 @@ main {
   text-align: left;
   font: inherit;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
   cursor: pointer;
   transition: border-color 160ms ease, background-color 160ms ease, opacity 180ms ease;
 }
@@ -1067,13 +1072,13 @@ main {
 }
 
 .timeline-subtrip-item {
-  min-height: 54px;
-  padding: 9px 12px;
+  min-height: 30px;
+  padding: 5px 10px;
 }
 
 .timeline-day-item {
-  min-height: 52px;
-  padding: 8px 12px;
+  min-height: 28px;
+  padding: 5px 10px;
   margin-left: 10px;
   width: calc(100% - 10px);
 }
@@ -1094,9 +1099,11 @@ main {
 
 .timeline-item-title {
   font-family: var(--font-display);
-  font-size: 0.92rem;
+  font-size: 0.84rem;
   font-weight: 500;
   line-height: 1.25;
+  min-width: 0;
+  flex: 1 1 auto;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1104,11 +1111,10 @@ main {
 
 .timeline-item-meta {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.66rem;
   color: var(--muted);
+  flex-shrink: 0;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .workspace-canvas {

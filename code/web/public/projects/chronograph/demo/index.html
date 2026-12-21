@@ -7,7 +7,7 @@
   <title>Chronograph</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=75" />
+  <link rel="stylesheet" href="./styles.css?v=76" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -52,16 +52,6 @@
       <div id="sidebar-timeline-list" class="sidebar-timeline-list" aria-live="polite"></div>
 
       <section id="pipeline-tasks" class="pipeline-tasks" aria-label="Archive tasks" hidden>
-        <div class="pipeline-tasks-head">
-          <div class="pipeline-tasks-title-group">
-            <span class="eyebrow">Archive tasks</span>
-            <span id="pipeline-summary" class="pipeline-summary mono"></span>
-          </div>
-          <div class="pipeline-tasks-actions">
-            <button id="pipeline-export-atif-btn" type="button" class="pipeline-hide-btn" title="Download ATIF-v1.8 run trace JSON">ATIF</button>
-            <button id="pipeline-hide-btn" type="button" class="pipeline-hide-btn" aria-label="Hide archive tasks">Hide</button>
-          </div>
-        </div>
         <progress id="pipeline-sidebar-progress" class="pipeline-sidebar-progress" max="100" aria-label="Archive task progress"></progress>
         <ul id="pipeline-task-list"></ul>
       </section>
@@ -390,6 +380,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="./app.js?v=73"></script>
+  <script type="module" src="./app.js?v=76"></script>
 </body>
 </html>
