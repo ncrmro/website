@@ -9,9 +9,12 @@
 
 const THEME_STORAGE_KEY = 'browser-trip-clustering.theme';
 export const VALID_THEMES = ['japanese-glass', 'adaptive', 'swiss-mono', 'sumi-dark'];
+const CHROMA_NEUTRAL_FLOOR = 0.018;
+const SECTION_HUE_DELTA_MIN_DEG = 40;
 
 let activeTheme = 'japanese-glass';
 const tripHueCache = new Map();
+const tripProfileCache = new Map();
 
 function srgbToLinear(c) {
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
@@ -91,6 +94,7 @@ function clearAdaptiveOverrides() {
     '--surface',
     '--surface-2',
     '--glass',
+    '--glass-opaque',
     '--text',
     '--muted',
     '--accent',
@@ -105,7 +109,7 @@ function clearAdaptiveOverrides() {
 
 /**
  * Apply safe WCAG-AA-compliant OKLCH tokens derived from a single trip hue.
- * Locks lightness L so text contrast is always >= 7:1 on bg/surface and >= 4.5:1 on accent.
+ * Locks lightness L and caps chroma within sRGB gamut so contrast stays >= 4.5:1.
  */
 export function applyAdaptiveHue(hue) {
   const root = document.documentElement.style;
@@ -114,17 +118,167 @@ export function applyAdaptiveHue(hue) {
     return;
   }
   const h = hue.toFixed(1);
-  root.setProperty('--bg', `oklch(96.5% 0.012 ${h})`);
-  root.setProperty('--surface', `oklch(93.5% 0.016 ${h})`);
-  root.setProperty('--surface-2', `oklch(90.5% 0.020 ${h})`);
-  root.setProperty('--glass', `oklch(97% 0.010 ${h} / 0.78)`);
-  root.setProperty('--text', `oklch(21% 0.022 ${h})`);
-  root.setProperty('--muted', `oklch(45% 0.022 ${h})`);
-  root.setProperty('--accent', `oklch(44% 0.115 ${h})`);
+  root.setProperty('--bg', `oklch(96.5% 0.010 ${h})`);
+  root.setProperty('--surface', `oklch(93.5% 0.014 ${h})`);
+  root.setProperty('--surface-2', `oklch(90.5% 0.018 ${h})`);
+  root.setProperty('--glass', `oklch(97% 0.008 ${h} / 0.78)`);
+  root.setProperty('--glass-opaque', `oklch(96.5% 0.010 ${h})`);
+  root.setProperty('--text', `oklch(21% 0.020 ${h})`);
+  root.setProperty('--muted', `oklch(45% 0.020 ${h})`);
+  root.setProperty('--accent', `oklch(44% 0.090 ${h})`);
   root.setProperty('--accent-ink', `oklch(98% 0.005 ${h})`);
-  root.setProperty('--hairline', `oklch(24% 0.02 ${h} / 0.12)`);
-  root.setProperty('--border', `oklch(24% 0.02 ${h} / 0.14)`);
-  root.setProperty('--border-strong', `oklch(24% 0.02 ${h} / 0.26)`);
+  root.setProperty('--hairline', `oklch(24% 0.018 ${h} / 0.12)`);
+  root.setProperty('--border', `oklch(24% 0.018 ${h} / 0.14)`);
+  root.setProperty('--border-strong', `oklch(24% 0.018 ${h} / 0.26)`);
+}
+
+function labToLch(L, a, b) {
+  const C = Math.hypot(a, b);
+  let h = C < 0.001 ? null : (Math.atan2(b, a) * 180) / Math.PI;
+  if (h !== null && h < 0) h += 360;
+  return [
+    Number(L.toFixed(4)),
+    Number(C.toFixed(4)),
+    h === null ? null : Number(h.toFixed(1)),
+  ];
+}
+
+function classifyTemperature(hue) {
+  if (hue === null || typeof hue !== 'number') return 'neutral';
+  if ((hue >= 0 && hue < 110) || hue >= 330) return 'warm';
+  if (hue >= 170 && hue <= 290) return 'cool';
+  return 'neutral';
+}
+
+export function hueDistanceDeg(h1, h2) {
+  if (typeof h1 !== 'number' || typeof h2 !== 'number') return 0;
+  const diff = Math.abs(h1 - h2) % 360;
+  return diff > 180 ? 360 - diff : diff;
+}
+
+/**
+ * Deterministically aggregate per-photo worker OKLab payloads into a portable
+ * structured color & theme-candidate profile (usable per photo, day, stop, trip,
+ * and ncrmro.com post frontmatter).
+ */
+export function aggregateColorProfile(photoColors, { expectedPhotoCount = null, override = null } = {}) {
+  const valid = (photoColors || []).filter((c) => c && Array.isArray(c.meanLab) && c.sampleCount > 0);
+  if (valid.length === 0) return null;
+
+  const mergedBins = Array.from({ length: 8 }, (_, id) => ({ id, weight: 0, sumLab: [0, 0, 0] }));
+  let meanL = 0;
+  let meanA = 0;
+  let meanB = 0;
+
+  for (const photo of valid) {
+    meanL += photo.meanLab[0];
+    meanA += photo.meanLab[1];
+    meanB += photo.meanLab[2];
+    const photoWeight = (photo.bins || []).reduce((acc, bin) => acc + (bin.weight || 0), 0);
+    if (photoWeight <= 0) continue;
+    for (const bin of photo.bins || []) {
+      const slot = mergedBins[bin.id];
+      if (!slot || !bin.weight) continue;
+      // Normalize each photo to equal unit weight so resolution/saturation never skews rollup
+      const norm = 1 / photoWeight;
+      slot.weight += bin.weight * norm;
+      slot.sumLab[0] += bin.sumLab[0] * norm;
+      slot.sumLab[1] += bin.sumLab[1] * norm;
+      slot.sumLab[2] += bin.sumLab[2] * norm;
+    }
+  }
+
+  meanL /= valid.length;
+  meanA /= valid.length;
+  meanB /= valid.length;
+  const meanOklch = labToLch(meanL, meanA, meanB);
+
+  const totalBinWeight = mergedBins.reduce((acc, b) => acc + b.weight, 0) || 1;
+  const palette = mergedBins
+    .filter((b) => b.weight > 0)
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 3)
+    .map((b) => {
+      const L = b.sumLab[0] / b.weight;
+      const a = b.sumLab[1] / b.weight;
+      const bb = b.sumLab[2] / b.weight;
+      return {
+        oklch: labToLch(L, a, bb),
+        share: Number((b.weight / totalBinWeight).toFixed(3)),
+      };
+    });
+
+  // Dominant chromatic swatch (fallback to mean if chromatic)
+  const chromaticSwatches = palette.filter((s) => s.oklch[1] >= CHROMA_NEUTRAL_FLOOR && s.oklch[2] !== null);
+  const neutral = chromaticSwatches.length === 0 && meanOklch[1] < CHROMA_NEUTRAL_FLOOR;
+  const primaryHue = chromaticSwatches[0]?.oklch[2] ?? meanOklch[2];
+  const temperature = neutral ? 'neutral' : classifyTemperature(primaryHue);
+
+  const candidates = [];
+  for (const swatch of chromaticSwatches.slice(0, 2)) {
+    const h = swatch.oklch[2];
+    const c = Number(Math.min(0.09, Math.max(0.03, swatch.oklch[1])).toFixed(3));
+    const temp = classifyTemperature(h);
+    const id = candidates.length === 0 ? (temp === 'cool' ? 'ink' : temp) : (temp === candidates[0].id ? 'accent-2' : temp);
+    candidates.push({ id, h, c });
+  }
+  const chosen = override === 'off' ? null : (candidates[0]?.id || null);
+
+  return {
+    v: 1,
+    sample: {
+      photos: valid.length,
+      expected: expectedPhotoCount ?? valid.length,
+      method: 'oklab-bins-8',
+    },
+    mean: {
+      oklab: [Number(meanL.toFixed(4)), Number(meanA.toFixed(4)), Number(meanB.toFixed(4))],
+      oklch: meanOklch,
+    },
+    palette,
+    temperature,
+    neutral,
+    candidates,
+    chosen,
+    override,
+  };
+}
+
+/**
+ * Enforce the visual restraint contract for per-section color:
+ * - Returns `{ hue, chroma, inherited }` for `.focus-segment` CSS custom properties.
+ * - Section inherits the trip hue unless it differs by > 40° and clears the chroma floor.
+ */
+export function resolveSectionColorVars(sectionProfile, tripProfile) {
+  const tripCand = tripProfile && !tripProfile.neutral ? tripProfile.candidates?.[0] : null;
+  const secCand = sectionProfile && !sectionProfile.neutral ? sectionProfile.candidates?.[0] : null;
+
+  if (sectionProfile?.override === 'off') return null;
+  if (typeof sectionProfile?.override === 'number') {
+    return { hue: sectionProfile.override, chroma: 0.08, inherited: false };
+  }
+  if (!secCand && !tripCand) return null;
+  if (!secCand) {
+    return { hue: tripCand.h, chroma: tripCand.c, inherited: true };
+  }
+  if (!tripCand || hueDistanceDeg(secCand.h, tripCand.h) > SECTION_HUE_DELTA_MIN_DEG) {
+    return { hue: secCand.h, chroma: secCand.c, inherited: false };
+  }
+  return { hue: tripCand.h, chroma: tripCand.c, inherited: true };
+}
+
+export function getTripColorProfile(tripKey) {
+  return tripProfileCache.get(tripKey) || null;
+}
+
+export function setTripColorProfile(tripKey, profile) {
+  if (!tripKey || !profile) return;
+  tripProfileCache.set(tripKey, profile);
+  const h = !profile.neutral ? profile.candidates?.[0]?.h : null;
+  if (typeof h === 'number') {
+    tripHueCache.set(tripKey, h);
+    if (activeTheme === 'adaptive') applyAdaptiveHue(h);
+  }
 }
 
 export function getSavedTheme() {

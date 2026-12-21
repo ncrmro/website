@@ -102,12 +102,22 @@ export function deleteScan() {
   });
 }
 
-export function readThumbBlob(path) {
-  return withDb(THUMB_STORE, 'readonly', (tx) => tx.objectStore(THUMB_STORE).get(path));
+export async function readThumbEntry(path) {
+  const raw = await withDb(THUMB_STORE, 'readonly', (tx) => tx.objectStore(THUMB_STORE).get(path));
+  if (!raw) return null;
+  if (raw instanceof Blob) return { blob: raw, color: null };
+  if (raw.blob instanceof Blob) return { blob: raw.blob, color: raw.color || null };
+  return null;
 }
 
-export function saveThumbBlob(path, blob) {
-  return withDb(THUMB_STORE, 'readwrite', (tx) => tx.objectStore(THUMB_STORE).put(blob, path));
+export async function readThumbBlob(path) {
+  const entry = await readThumbEntry(path);
+  return entry?.blob || null;
+}
+
+export function saveThumbBlob(path, blob, color = null) {
+  const payload = color ? { blob, color, savedAt: Date.now() } : blob;
+  return withDb(THUMB_STORE, 'readwrite', (tx) => tx.objectStore(THUMB_STORE).put(payload, path));
 }
 
 export function saveReflection(entry) {

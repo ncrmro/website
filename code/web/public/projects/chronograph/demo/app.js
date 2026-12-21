@@ -5,12 +5,19 @@ import {
   buildSubSectionOfflineDraft,
   buildTripPreview,
   buildTripSummary,
+  formatCleanSubTripTitle,
   formatCleanTripTitle,
   generateHeuristicQuestions,
   generateSubSectionSynthesis,
   generateTripSynthesis,
-} from './prompt-suggester.js?v=59';
-import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
+} from './prompt-suggester.js?v=60';
+import {
+  clearPhotoThumbCache,
+  createMosaicObserver,
+  getCachedPhotoColor,
+  onPhotoColorReady,
+  requestPhotoThumb,
+} from './photo-thumbs.js?v=60';
 import { createReflectionSection, stableTripKey } from './reflections.js?v=51';
 import {
   clearScanProgress,
@@ -28,14 +35,18 @@ import {
   saveFolderHandle,
   saveScan,
   saveScanProgressBatch,
-} from './scan-cache.js?v=56';
+} from './scan-cache.js?v=60';
 import { createAtifRecorder, formatDurationCompact } from './atif-recorder.js?v=56';
-import { formatCleanSubTripTitle, screenImageSafety } from './pii-ocr-gate.js?v=59';
+import { createComputeGraph } from './compute-graph.js?v=62';
 import {
+  aggregateColorProfile,
   getSavedTheme,
+  getTripColorProfile,
+  resolveSectionColorVars,
   setTheme,
+  setTripColorProfile,
   updateAdaptiveThemeForTrip,
-} from './theme-engine.js';
+} from './theme-engine.js?v=62';
 import { parseUrlState, serializeUrlState } from './url-state.js?v=49';
 
 const HOME_STORAGE_KEY = 'browser-trip-clustering.home';
@@ -768,7 +779,25 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
-let atifRecorder = createAtifRecorder({ appVersion: 'v56', runKind: 'warm-restore' });
+let atifRecorder = createAtifRecorder({ appVersion: 'v62', runKind: 'warm-restore' });
+const computeGraph = createComputeGraph({
+  concurrency: 2,
+  onAttempt(attempt) {
+    atifRecorder.recordStep({
+      stage: `dag:${attempt.type}`,
+      state: attempt.outcome === 'error' ? 'failed' : attempt.outcome === 'cancelled' ? 'skipped' : 'done',
+      message: `${attempt.scopeId} · ${attempt.outcome} · p=${attempt.priority} · ${attempt.durationMs}ms`,
+      extra: {
+        attempt_id: attempt.attemptId,
+        node_key: attempt.nodeKey,
+        outcome: attempt.outcome,
+        duration_ms: attempt.durationMs,
+        priority: attempt.priority,
+      },
+    });
+    scheduleAtifPersist();
+  },
+});
 let lastSavedColdAtif = null;
 let lastSavedAtif = null;
 let atifSaveTimer = null;
@@ -811,6 +840,7 @@ function downloadAtifTrace() {
           total_steps: current.final_metrics?.total_steps || 0,
           total_duration_ms: current.final_metrics?.extra?.total_duration_ms || 0,
           stage_durations_ms: current.final_metrics?.extra?.stage_durations_ms || {},
+          steps: current.steps || [],
         },
       },
     };
@@ -876,7 +906,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
-    atifRecorder = createAtifRecorder({ appVersion: 'v56', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
+    atifRecorder = createAtifRecorder({ appVersion: 'v62', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
   }
   const stateChanged = task.state !== nextState;
   if (stateChanged) {
@@ -1925,6 +1955,21 @@ function tripToMarkdownDraft(trip) {
     `  photos: ${trip.awayPhotoCount}`,
     '  stops:',
     ...stopLines,
+    ...(trip.colorProfile
+      ? [
+          'color:',
+          `  v: ${trip.colorProfile.v}`,
+          `  temperature: ${trip.colorProfile.temperature}`,
+          `  neutral: ${trip.colorProfile.neutral}`,
+          ...(trip.colorProfile.candidates?.length
+            ? [
+                `  chosen: ${trip.colorProfile.chosen || 'none'}`,
+                '  candidates:',
+                ...trip.colorProfile.candidates.map((c) => `    - { id: ${c.id}, h: ${c.h}, c: ${c.c} }`),
+              ]
+            : []),
+        ]
+      : []),
     '---',
     '',
     '## Overview',
@@ -1969,7 +2014,7 @@ function samplePhotosEvenly(photos, count) {
   return out;
 }
 
-function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded, onAutoHidden) {
+function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
   const tile = document.createElement('button');
   tile.type = 'button';
   tile.className = 'mosaic-tile';
@@ -1986,23 +2031,6 @@ function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded, onAutoHidd
   img.loading = 'lazy';
   img.addEventListener('load', () => {
     if (onImageLoaded) onImageLoaded(img);
-    screenImageSafety(img, photo.path).then((verdict) => {
-      if (verdict?.autoHide && !tile.dataset.sensitiveRevealed) {
-        tile.classList.add('is-auto-hidden');
-        tile.hidden = true;
-        onAutoHidden?.(tile, verdict);
-        return;
-      }
-      if (verdict?.holdPii && !tile.dataset.piiRevealed) {
-        tile.classList.add('is-pii-held');
-        if (!tile.querySelector('.mosaic-pii-badge')) {
-          const badge = document.createElement('span');
-          badge.className = 'mosaic-pii-badge';
-          badge.textContent = 'Held · possible PII (click to reveal)';
-          tile.appendChild(badge);
-        }
-      }
-    }).catch(() => {});
   }, { once: true });
   tile.appendChild(img);
 
@@ -2012,12 +2040,6 @@ function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded, onAutoHidd
   tile.appendChild(cap);
 
   tile.addEventListener('click', () => {
-    if (tile.classList.contains('is-pii-held')) {
-      tile.classList.remove('is-pii-held');
-      tile.dataset.piiRevealed = '1';
-      tile.querySelector('.mosaic-pii-badge')?.remove();
-      return;
-    }
     openLightbox(photo.path, captionText);
   });
   state.mosaicObserver?.observe(tile);
@@ -2199,6 +2221,15 @@ function renderFocusedTrip(previewTrip = null) {
   const renderSections = (filter = null) => {
     state.subSectionWork?.abort();
     state.subSectionWork = null;
+    computeGraph.setRoute(
+      {
+        tripKey,
+        tripIndex: state.focusedIndex,
+        stop: filter ? filter.segIdx : null,
+        day: filter?.kind === 'day' ? filter.day : null,
+      },
+      { cancelStaleTypes: ['sub-synthesis'] },
+    );
     if (state.mosaicObserver) state.mosaicObserver.disconnect();
     state.mosaicObserver = createMosaicObserver((p) => getPhotoSource(p));
     sectionsWrap.replaceChildren();
@@ -2264,33 +2295,6 @@ function renderFocusedTrip(previewTrip = null) {
       segMeta.textContent =
         filter?.kind === 'day' ? `${segDates} · ${countLabel}` : `${segDates} · ${seg.observedDays}d · ${countLabel}`;
 
-      const hiddenTiles = [];
-      let showingHidden = false;
-      const hiddenToggleBtn = document.createElement('button');
-      hiddenToggleBtn.type = 'button';
-      hiddenToggleBtn.className = 'text-link';
-      hiddenToggleBtn.style.marginLeft = '12px';
-      hiddenToggleBtn.hidden = true;
-      hiddenToggleBtn.addEventListener('click', () => {
-        showingHidden = !showingHidden;
-        for (const t of hiddenTiles) {
-          t.hidden = !showingHidden;
-          if (showingHidden) t.dataset.sensitiveRevealed = '1';
-          else delete t.dataset.sensitiveRevealed;
-        }
-        hiddenToggleBtn.textContent = showingHidden
-          ? `Hide ${hiddenTiles.length} sensitive`
-          : `${hiddenTiles.length} hidden`;
-      });
-      const onTileAutoHidden = (tile) => {
-        if (!hiddenTiles.includes(tile)) hiddenTiles.push(tile);
-        hiddenToggleBtn.hidden = false;
-        hiddenToggleBtn.textContent = showingHidden
-          ? `Hide ${hiddenTiles.length} sensitive`
-          : `${hiddenTiles.length} hidden`;
-      };
-      segMeta.appendChild(hiddenToggleBtn);
-
       if (filter) {
         const resetBtn = document.createElement('button');
         resetBtn.type = 'button';
@@ -2310,17 +2314,44 @@ function renderFocusedTrip(previewTrip = null) {
       head.append(segTitle, segMeta);
       sec.appendChild(head);
 
+      // Apply deterministic per-section OKLCH accent vars from cached worker colors
+      const applySectionColor = () => {
+        const secColors = rawPhotos.map((p) => getCachedPhotoColor(p.path)).filter(Boolean);
+        const allTripPhotos = (trip.segments || []).flatMap((s) => s.photos || []);
+        const tripColors = allTripPhotos.map((p) => getCachedPhotoColor(p.path)).filter(Boolean);
+        const tripProfile = tripColors.length
+          ? aggregateColorProfile(tripColors, { expectedPhotoCount: allTripPhotos.length })
+          : getTripColorProfile(tripKey);
+        if (tripProfile) {
+          trip.colorProfile = tripProfile;
+          setTripColorProfile(tripKey, tripProfile);
+        }
+        const secProfile = secColors.length
+          ? aggregateColorProfile(secColors, { expectedPhotoCount: rawPhotos.length })
+          : null;
+        if (secProfile) sec.dataset.colorProfile = JSON.stringify(secProfile);
+        const resolved = resolveSectionColorVars(secProfile, tripProfile);
+        if (resolved) {
+          sec.style.setProperty('--section-hue', String(resolved.hue));
+          sec.style.setProperty('--section-chroma', String(resolved.chroma));
+          sec.dataset.sectionThemed = '1';
+        } else {
+          sec.style.removeProperty('--section-hue');
+          sec.style.removeProperty('--section-chroma');
+          delete sec.dataset.sectionThemed;
+        }
+      };
+      applySectionColor();
+
       const segNarration = document.createElement('p');
       segNarration.className = 'focus-segment-narration';
       const initialNarration = cachedSub?.narration
-        || (filter
-          ? buildSubSectionOfflineDraft(trip, seg, {
-              day: filter.kind === 'day' ? filter.day : null,
-              dayLabel: filter.kind === 'day' ? filter.dayLabel : null,
-              photos: rawPhotos,
-              osmCache: state.osmCache,
-            })
-          : '');
+        || buildSubSectionOfflineDraft(trip, seg, {
+          day: filter?.kind === 'day' ? filter.day : null,
+          dayLabel: filter?.kind === 'day' ? filter.dayLabel : null,
+          photos: rawPhotos,
+          osmCache: state.osmCache,
+        });
       segNarration.textContent = initialNarration;
       segNarration.hidden = !initialNarration;
       sec.appendChild(segNarration);
@@ -2348,7 +2379,10 @@ function renderFocusedTrip(previewTrip = null) {
         const initial = samplePhotosEvenly(availablePhotos, INITIAL_COUNT);
         initial.forEach((p, idx) => {
           shown.add(p.path);
-          grid.appendChild(buildMosaicTile(p, idx, seg.place.shortLabel, onTileImageLoaded, onTileAutoHidden));
+          grid.appendChild(buildMosaicTile(p, idx, seg.place.shortLabel, (img) => {
+            onTileImageLoaded(img);
+            applySectionColor();
+          }));
         });
         sec.appendChild(grid);
 
@@ -2373,7 +2407,10 @@ function renderFocusedTrip(previewTrip = null) {
             const slice = remaining.slice(cursor, cursor + BATCH_SIZE);
             const baseIdx = grid.children.length;
             slice.forEach((p, i) => {
-              grid.appendChild(buildMosaicTile(p, baseIdx + i, seg.place.shortLabel, onTileImageLoaded, onTileAutoHidden));
+              grid.appendChild(buildMosaicTile(p, baseIdx + i, seg.place.shortLabel, (img) => {
+                onTileImageLoaded(img);
+                applySectionColor();
+              }));
             });
             cursor += slice.length;
             updateLabel();
@@ -2597,19 +2634,52 @@ async function synthesizeFocusedSubSection(trip, segment, segIdx, filter, photos
     const allowOnnxDownload = state.localFirstMode === 'full' && online;
     const label = filter.kind === 'day' ? (filter.dayLabel || filter.day) : (segment.place?.shortLabel || 'stop');
     updateTask('llm', 'active', `Writing ${label}…`);
-    result = await generateSubSectionSynthesis(trip, segment, {
-      day: filter.kind === 'day' ? filter.day : null,
-      dayLabel: filter.kind === 'day' ? filter.dayLabel : null,
-      photos,
-      osmCache: state.osmCache,
-      online,
-      allowOnnxDownload,
-      signal,
-      onProgress: ({ message, progress }) => {
-        if (!signal.aborted) updateTask('llm', 'active', message, progress);
+    const artifact = await computeGraph.schedule({
+      type: 'sub-synthesis',
+      scopeId: subKey,
+      scope: {
+        tripKey: stableTripKey(trip),
+        tripIndex: state.focusedIndex,
+        stop: segIdx,
+        day: filter.kind === 'day' ? filter.day : null,
       },
+      inputsHash: `${photos.length}:${state.localFirstMode}:${online ? 1 : 0}`,
+      modelId: allowOnnxDownload ? 'local-llm' : 'offline-geo',
+      version: 'v62',
+      run: async ({ signal: dagSignal }) => {
+        const combined = AbortSignal.any([signal, dagSignal]);
+        const out = await generateSubSectionSynthesis(trip, segment, {
+          day: filter.kind === 'day' ? filter.day : null,
+          dayLabel: filter.kind === 'day' ? filter.dayLabel : null,
+          photos,
+          osmCache: state.osmCache,
+          online,
+          allowOnnxDownload,
+          signal: combined,
+          onProgress: ({ message, progress }) => {
+            if (!combined.aborted) updateTask('llm', 'active', message, progress);
+          },
+        });
+        if (combined.aborted) {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          throw err;
+        }
+        return out;
+      },
+    }).catch((err) => {
+      if (signal.aborted || err?.name === 'AbortError') return null;
+      updateTask('llm', 'failed', err?.message || 'Sub-section synthesis failed');
+      return null;
     });
-    if (signal.aborted) return;
+    result = artifact?.value || null;
+    if (signal.aborted) {
+      if (state.subSectionWork === controller || !state.subSectionWork) {
+        updateTask('llm', 'skipped', 'Cancelled on navigation');
+      }
+      return;
+    }
+    if (!result) return;
     if (state.subSynthesisCache.size >= 60) {
       state.subSynthesisCache.delete(state.subSynthesisCache.keys().next().value);
     }

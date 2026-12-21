@@ -830,6 +830,18 @@ export function buildTripPreview(trip, osmCache = null) {
     .filter(Boolean).join(' ');
 }
 
+async function checkChromeAiAvailability(api, timeoutMs = 1500) {
+  if (typeof api?.create !== 'function' || typeof api.availability !== 'function') return 'unavailable';
+  try {
+    return await Promise.race([
+      api.availability(),
+      new Promise((resolve) => setTimeout(() => resolve('unavailable'), timeoutMs)),
+    ]);
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export async function generateTripSynthesis(trip, { osmCache, online = true, allowOnnxDownload = false, signal, onProgress } = {}) {
   const opts = { osmCache };
   const fallback = {
@@ -857,8 +869,8 @@ export async function generateTripSynthesis(trip, { osmCache, online = true, all
 
   const api = globalThis.LanguageModel;
   try {
-    if (!signal?.aborted && typeof api?.create === 'function' && typeof api.availability === 'function') {
-      const availability = await api.availability();
+    if (!signal?.aborted) {
+      const availability = await checkChromeAiAvailability(api);
       if (availability === 'available' || availability === 'readily') {
         const session = await api.create({
           initialPrompts: [{ role: 'system', content: TRIP_SYNTHESIS_PROMPT }],
@@ -894,6 +906,21 @@ export async function generateTripSynthesis(trip, { osmCache, online = true, all
     // The map and draft remain available when local inference is unavailable.
   }
   return fallback;
+}
+
+export function formatCleanSubTripTitle(segment, osmCache = null) {
+  const place = segment?.place || null;
+  const shortName = place?.shortLabel || place?.label || 'Stop';
+  if (!osmCache || typeof segment?.centroidLat !== 'number' || typeof segment?.centroidLon !== 'number') {
+    return shortName;
+  }
+  const key = `${segment.centroidLat.toFixed(2)},${segment.centroidLon.toFixed(2)}`;
+  const cached = osmCache.get(key);
+  const hood = cached?.neighbourhood || cached?.suburb || cached?.tourism || cached?.natural || null;
+  if (hood && /^[\x20-\x7E\u00C0-\u024F]+$/.test(hood) && !shortName.toLowerCase().includes(hood.toLowerCase())) {
+    return `${shortName} · ${hood}`;
+  }
+  return shortName;
 }
 
 const SUB_SECTION_SYNTHESIS_PROMPT = `You write concise section titles and quiet travel journal narrations for a single stop or single day within a trip.
@@ -1000,8 +1027,8 @@ export async function generateSubSectionSynthesis(
 
   const api = globalThis.LanguageModel;
   try {
-    if (!signal?.aborted && typeof api?.create === 'function' && typeof api.availability === 'function') {
-      const availability = await api.availability();
+    if (!signal?.aborted) {
+      const availability = await checkChromeAiAvailability(api);
       if (availability === 'available' || availability === 'readily') {
         const session = await api.create({
           initialPrompts: [{ role: 'system', content: SUB_SECTION_SYNTHESIS_PROMPT }],

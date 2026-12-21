@@ -1,4 +1,4 @@
-import { readThumbBlob, saveThumbBlob } from './scan-cache.js';
+import { readThumbEntry, saveThumbBlob } from './scan-cache.js?v=60';
 
 /**
  * Strictly viewport-driven, off-main-thread, IndexedDB-cached thumbnail decoder.
@@ -16,7 +16,28 @@ const WORKER_COUNT =
     : 4;
 
 const thumbUrlCache = new Map();
+const thumbColorCache = new Map();
+const colorListeners = new Set();
 const pendingCallbacks = new Map();
+
+export function getCachedPhotoColor(path) {
+  return thumbColorCache.get(path) || null;
+}
+
+export function onPhotoColorReady(listener) {
+  colorListeners.add(listener);
+  return () => colorListeners.delete(listener);
+}
+
+function notifyPhotoColor(path, color) {
+  if (!path || !color) return;
+  thumbColorCache.set(path, color);
+  for (const fn of colorListeners) {
+    try {
+      fn(path, color);
+    } catch {}
+  }
+}
 const decodeQueue = [];
 const workers = [];
 const idleWorkers = [];
@@ -39,15 +60,15 @@ function initWorkerPool() {
   }
   try {
     for (let i = 0; i < WORKER_COUNT; i += 1) {
-      const w = new Worker(new URL('./thumb-worker.js', import.meta.url), { type: 'module' });
+      const w = new Worker(new URL('./thumb-worker.js?v=60', import.meta.url), { type: 'module' });
       w.onmessage = (event) => {
-        const { id, ok, blob, error } = event.data;
+        const { id, ok, blob, color, error } = event.data;
         const job = inFlightJobs.get(id);
         inFlightJobs.delete(id);
         releaseWorker(w);
         if (job) {
           if (ok && blob) {
-            job.resolve(blob);
+            job.resolve({ blob, color: color || null });
           } else {
             job.reject(new Error(error || 'Thumbnail decode failed'));
           }
@@ -120,10 +141,11 @@ function pumpQueue() {
       try {
         const file = await resolveFileHandle(job.fileOrHandle, job.path);
         handedToWorker = true;
-        const blob = await dispatchToWorker(worker, file, job.path);
+        const { blob, color } = await dispatchToWorker(worker, file, job.path);
         const url = URL.createObjectURL(blob);
         thumbUrlCache.set(job.path, url);
-        saveThumbBlob(job.path, blob).catch(() => {});
+        if (color) notifyPhotoColor(job.path, color);
+        saveThumbBlob(job.path, blob, color).catch(() => {});
         finishCallbacks(job.path, null, url);
       } catch (err) {
         if (!handedToWorker) {
@@ -157,12 +179,13 @@ export function requestPhotoThumb(path, fileOrHandle, callback) {
   }
   pendingCallbacks.set(path, [callback]);
 
-  readThumbBlob(path)
-    .then((cachedBlob) => {
+  readThumbEntry(path)
+    .then((cached) => {
       if (!pendingCallbacks.has(path)) return; // cancelled while checking IDB
-      if (cachedBlob instanceof Blob) {
-        const url = URL.createObjectURL(cachedBlob);
+      if (cached?.blob instanceof Blob) {
+        const url = URL.createObjectURL(cached.blob);
         thumbUrlCache.set(path, url);
+        if (cached.color) notifyPhotoColor(path, cached.color);
         finishCallbacks(path, null, url);
         return;
       }
@@ -191,6 +214,7 @@ export function clearPhotoThumbCache() {
     } catch {}
   }
   thumbUrlCache.clear();
+  thumbColorCache.clear();
   pendingCallbacks.clear();
   decodeQueue.length = 0;
 }

@@ -5,11 +5,15 @@
 
 :root,
 [data-theme="japanese-glass"] {
+  color-scheme: light;
   --bg: oklch(97% 0.006 85);
   --surface: oklch(94.5% 0.008 82);
   --surface-2: oklch(91.5% 0.010 80);
   --glass: oklch(97.5% 0.006 85 / 0.78);
   --glass-opaque: oklch(97% 0.006 85);
+  --glass-highlight: oklch(100% 0 0 / 0.16);
+  --glass-shadow: 0 8px 24px oklch(0% 0 0 / 0.06);
+  --scrim: oklch(10% 0 0 / 0.54);
   --blur: blur(18px) saturate(1.1);
   --text: oklch(23% 0.010 60);
   --muted: oklch(48% 0.010 60);
@@ -19,6 +23,8 @@
   --hairline: oklch(24% 0.010 60 / 0.12);
   --border: oklch(24% 0.010 60 / 0.14);
   --border-strong: oklch(24% 0.010 60 / 0.28);
+  --section-l: 44%;
+  --section-c-max: 0.09;
   --radius: 2px;
   --font-display: "Iowan Old Style", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif;
@@ -38,10 +44,8 @@
   --muted: oklch(46% 0.012 60);
   --accent: oklch(44% 0.09 240);
   --accent-ink: oklch(98% 0.004 240);
-  --danger: oklch(50% 0.14 25);
   --hairline: oklch(22% 0.012 60 / 0.12);
   --border: oklch(22% 0.012 60 / 0.15);
-  --border-strong: oklch(22% 0.012 60 / 0.28);
   --radius: 4px;
   --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
@@ -64,6 +68,8 @@
   --hairline: oklch(14% 0 0 / 0.14);
   --border: oklch(14% 0 0 / 0.18);
   --border-strong: oklch(14% 0 0 / 0.42);
+  --section-l: 14%;
+  --section-c-max: 0;
   --radius: 0px;
   --font-display: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -72,6 +78,7 @@
 }
 
 [data-theme="sumi-dark"] {
+  color-scheme: dark;
   --bg: oklch(14% 0.008 250);
   --surface: oklch(19% 0.009 250);
   --surface-2: oklch(24% 0.010 250);
@@ -80,6 +87,7 @@
   --blur: blur(26px) saturate(1.5);
   --glass-highlight: oklch(98% 0.004 250 / 0.10);
   --glass-shadow: 0 14px 36px oklch(0% 0 0 / 0.38);
+  --scrim: oklch(5% 0 0 / 0.72);
   --text: oklch(93% 0.005 80);
   --muted: oklch(69% 0.008 240);
   --accent: oklch(76% 0.08 70);
@@ -88,11 +96,9 @@
   --hairline: oklch(94% 0.006 250 / 0.13);
   --border: oklch(94% 0.006 250 / 0.16);
   --border-strong: oklch(94% 0.006 250 / 0.30);
+  --section-l: 76%;
+  --section-c-max: 0.08;
   --radius: 10px;
-  --font-display: "Iowan Old Style", "Hiragino Mincho ProN", Georgia, serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --display-weight: 400;
-  --section-gap: clamp(48px, 7vw, 88px);
 }
 
 [data-theme="sumi-dark"] body {
@@ -213,7 +219,7 @@ html, body {
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: var(--accent, #2dd4bf);
+  background: var(--accent);
   flex-shrink: 0;
 }
 
@@ -239,7 +245,7 @@ html, body {
   background: var(--glass);
   backdrop-filter: var(--blur);
   -webkit-backdrop-filter: var(--blur);
-  box-shadow: var(--glass-shadow, 0 8px 24px oklch(0% 0 0 / 0.06)), inset 0 1px 0 var(--glass-highlight, oklch(100% 0 0 / 0.12));
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
 }
 
 .intro-onboarding-copy {
@@ -451,59 +457,7 @@ html, body {
 @keyframes pipeline-progress { to { background-position: right; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .offline-notice {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--hairline);
-  background: var(--glass);
-  color: var(--muted);
-  font-size: 0.74rem;
-  white-space: nowrap;
-}
-
-.local-first-picker {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.lf-pill {
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--muted);
-  font-family: var(--font-sans);
-  font-size: 0.76rem;
-  cursor: pointer;
-  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
-}
-
-.lf-pill:hover {
-  color: var(--text);
-  border-color: var(--accent);
-}
-
-.lf-pill.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  font-weight: 500;
-}
-
-.intro-lf-desc {
-  margin: 8px 0 0;
-  font-size: 0.78rem;
-  color: var(--muted);
-  line-height: 1.45;
-}
-
-.pipeline-progress { animation: none; }
+  .pipeline-progress { animation: none; }
 }
 
 .pipeline-tasks {
@@ -517,7 +471,7 @@ html, body {
   -webkit-backdrop-filter: var(--blur);
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
-  box-shadow: var(--glass-shadow, 0 8px 24px #0002), inset 0 1px 0 var(--glass-highlight, oklch(100% 0 0 / 0.12));
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -773,11 +727,11 @@ main {
 
 .timeline-item.is-active {
   border-color: var(--accent, var(--text));
-  background: color-mix(in srgb, var(--accent, #2dd4bf) 10%, var(--bg));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
 }
 
 .timeline-item.is-active::before {
-  background: var(--accent, #2dd4bf);
+  background: var(--accent);
 }
 
 .timeline-item.is-skeleton {
@@ -1394,35 +1348,19 @@ main {
   to { background-position: -200% 0; }
 }
 
-.mosaic-tile.is-auto-hidden[hidden] {
-  display: none;
-}
-
 .focus-segment-narration {
   margin: 4px 0 12px;
+  min-height: 1.5em;
   font-size: 0.9rem;
   line-height: 1.5;
-  color: var(--text-muted);
+  color: var(--muted);
   max-width: 68ch;
+  transition: opacity 150ms ease;
 }
 
-.mosaic-tile.is-pii-held img {
-  filter: blur(14px) brightness(0.75);
-  transform: scale(1.06);
-}
-
-.mosaic-pii-badge {
-  position: absolute;
-  inset: auto 8px 8px 8px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--glass-opaque) 86%, transparent);
-  backdrop-filter: blur(8px);
-  border: 1px solid var(--hairline);
-  color: var(--text);
-  font-size: 0.7rem;
-  text-align: center;
-  pointer-events: none;
+.focus-segment[data-section-themed="1"] .focus-segment-head {
+  border-left: 2px solid oklch(var(--section-l) min(var(--section-chroma, 0.06), var(--section-c-max)) var(--section-hue, 240));
+  padding-left: 10px;
 }
 
 .mosaic-tile-caption {
@@ -1482,7 +1420,7 @@ main {
 }
 
 .sheet-dialog::backdrop {
-  background: oklch(10% 0 0 / 0.54);
+  background: var(--scrim);
   backdrop-filter: blur(18px) saturate(125%);
   -webkit-backdrop-filter: blur(18px) saturate(125%);
 }
@@ -1907,7 +1845,7 @@ footer {
   background: var(--glass);
   backdrop-filter: var(--blur);
   -webkit-backdrop-filter: var(--blur);
-  box-shadow: var(--glass-shadow, 0 8px 24px oklch(0% 0 0 / 0.06)), inset 0 1px 0 var(--glass-highlight, oklch(100% 0 0 / 0.12));
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
   overflow: hidden;
 }
 
@@ -2017,7 +1955,7 @@ footer {
   background: var(--glass);
   backdrop-filter: var(--blur);
   -webkit-backdrop-filter: var(--blur);
-  box-shadow: var(--glass-shadow, 0 8px 24px oklch(0% 0 0 / 0.06)), inset 0 1px 0 var(--glass-highlight, oklch(100% 0 0 / 0.12));
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
   transition: border-color 180ms ease;
 }
 
@@ -2201,7 +2139,7 @@ footer {
 .narrative-tray-q:hover,
 .narrative-tray-q.is-selected {
   border-color: var(--accent, var(--text));
-  background: color-mix(in srgb, var(--accent, #2dd4bf) 10%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
 }
 
 .reflection-text-input {
@@ -2263,7 +2201,7 @@ footer {
   padding: 2px 7px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--accent, #2dd4bf) 14%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent, var(--text));
   font-size: 0.68rem;
   text-transform: uppercase;
@@ -2321,8 +2259,8 @@ footer {
 
 .narrative-bubble.is-user {
   align-self: flex-end;
-  background: color-mix(in srgb, var(--accent, #2dd4bf) 12%, var(--bg));
-  border-color: color-mix(in srgb, var(--accent, #2dd4bf) 26%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--hairline));
   border-top-right-radius: 4px;
 }
 
@@ -2375,7 +2313,7 @@ footer {
 .narrative-prompt-chip.is-selected {
   color: var(--text);
   border-color: var(--accent, var(--text));
-  background: color-mix(in srgb, var(--accent, #2dd4bf) 14%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .narrative-prompt-ref {
