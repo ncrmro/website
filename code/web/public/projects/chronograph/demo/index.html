@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=34" />
+  <link rel="stylesheet" href="./styles.css?v=35" />
 </head>
 <body>
   <header class="top-bar">
@@ -128,13 +128,16 @@
           </div>
         </div>
 
-        <figure id="scan-map" class="home-map scan-stage-map" aria-label="Live world photo map">
-          <div id="scan-map-viewport" class="scan-map-viewport">
-            <img src="./data/world-land.png" width="960" height="480" alt="World map" />
-            <div id="scan-map-locations" aria-hidden="true"></div>
-            <div id="scan-map-markers" aria-hidden="true"></div>
-          </div>
-        </figure>
+        <div id="map-hero-glass" class="map-hero-glass">
+          <figure id="scan-map" class="home-map scan-stage-map" aria-label="Live world photo map">
+            <div id="scan-map-viewport" class="scan-map-viewport">
+              <img src="./data/world-land.png" width="960" height="480" alt="World map" />
+              <div id="scan-map-locations" aria-hidden="true"></div>
+              <div id="scan-map-markers" aria-hidden="true"></div>
+            </div>
+          </figure>
+          <div id="trip-hero-caption" class="trip-hero-caption" hidden aria-live="polite"></div>
+        </div>
       </section>
 
       <article id="trip-focus" class="trip-focus" hidden aria-live="polite"></article>
@@ -298,6 +301,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=34"></script>
+  <script type="module" src="./app.js?v=35"></script>
 </body>
 </html>

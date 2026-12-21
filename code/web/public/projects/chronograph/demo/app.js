@@ -78,6 +78,7 @@ const els = {
   scanMetrics: document.getElementById('scan-metrics'),
   scanMap: document.getElementById('scan-map'),
   scanMapViewport: document.getElementById('scan-map-viewport'),
+  tripHeroCaption: document.getElementById('trip-hero-caption'),
   scanMapLocations: document.getElementById('scan-map-locations'),
   scanMapMarkers: document.getElementById('scan-map-markers'),
   sidebarCount: document.getElementById('sidebar-count'),
@@ -480,6 +481,10 @@ function showScanProgress(phase, message) {
     els.liveScanStrip.hidden = true;
     if (els.emptyHero) els.emptyHero.hidden = true;
     if (els.scanStepperShell) els.scanStepperShell.hidden = false;
+    if (els.tripHeroCaption) {
+      els.tripHeroCaption.hidden = true;
+      els.tripHeroCaption.replaceChildren();
+    }
     els.tripFocus.hidden = true;
     els.scanStageProgress?.removeAttribute('value');
     setStepperState(els.stepDiscover, els.stepDiscoverMeta, 'active', 'Walking folders…');
@@ -1297,6 +1302,10 @@ function renderFocusedTrip() {
 
   if (trips.length === 0) {
     els.tripFocus.hidden = true;
+    if (els.tripHeroCaption) {
+      els.tripHeroCaption.hidden = true;
+      els.tripHeroCaption.replaceChildren();
+    }
     return;
   }
 
@@ -1366,7 +1375,12 @@ function renderFocusedTrip() {
   addRefBtn.addEventListener('click', () => reflectionCtrl.openComposer());
 
   header.append(eyebrow, title, itinerary, actions, reflectionCtrl.element);
-  els.tripFocus.appendChild(header);
+  if (els.tripHeroCaption) {
+    els.tripHeroCaption.replaceChildren(header);
+    els.tripHeroCaption.hidden = false;
+  } else {
+    els.tripFocus.appendChild(header);
+  }
 
   // Automatically enrich the focused trip with polite OpenStreetMap place/landmark context
   autoEnrichFocusedTrip(trip, reflectionCtrl, { titleEl: title, itineraryEl: itinerary });
