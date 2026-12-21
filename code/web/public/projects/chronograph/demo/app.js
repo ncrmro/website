@@ -79,9 +79,8 @@ const els = {
   scanMap: document.getElementById('scan-map'),
   scanMapLocations: document.getElementById('scan-map-locations'),
   scanMapMarkers: document.getElementById('scan-map-markers'),
-  scanTripsSection: document.getElementById('scan-trips-section'),
-  scanTripsCount: document.getElementById('scan-trips-count'),
-  scanTripsPreview: document.getElementById('scan-trips-preview'),
+  sidebarCount: document.getElementById('sidebar-count'),
+  sidebarTimelineList: document.getElementById('sidebar-timeline-list'),
   emptyHero: document.getElementById('empty-hero'),
   heroOpenBtn: document.getElementById('hero-open-btn'),
   heroReconnectBtn: document.getElementById('hero-reconnect-btn'),
@@ -357,11 +356,12 @@ function setStepperState(stepEl, metaEl, stateName, metaText) {
 }
 
 function resetTripSkeletonSlots() {
-  if (!els.scanTripsPreview) return;
+  if (!els.sidebarTimelineList) return;
+  if (els.sidebarCount) els.sidebarCount.textContent = 'Discovering…';
   const frag = document.createDocumentFragment();
   for (let i = 0; i < 6; i++) {
     const card = document.createElement('div');
-    card.className = 'scan-trip-card is-skeleton';
+    card.className = 'timeline-item is-skeleton';
     card.setAttribute('aria-hidden', 'true');
     const l1 = document.createElement('div');
     l1.className = 'skel-line skel-title';
@@ -370,7 +370,55 @@ function resetTripSkeletonSlots() {
     card.append(l1, l2);
     frag.append(card);
   }
-  els.scanTripsPreview.replaceChildren(frag);
+  els.sidebarTimelineList.replaceChildren(frag);
+}
+
+function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, scanning = false } = {}) {
+  if (!els.sidebarTimelineList) return;
+  if (els.sidebarCount) {
+    els.sidebarCount.textContent = scanning
+      ? `${trips.length} trip${trips.length === 1 ? '' : 's'}…`
+      : `${trips.length} trip${trips.length === 1 ? '' : 's'}`;
+  }
+  const frag = document.createDocumentFragment();
+  trips.forEach((trip, idx) => {
+    const el = document.createElement(interactive ? 'button' : 'div');
+    if (interactive) el.type = 'button';
+    el.className = 'timeline-item' + (interactive && idx === activeIndex ? ' is-active' : '');
+    const title = document.createElement('div');
+    title.className = 'timeline-item-title';
+    title.textContent = trip.destinationLabel || trip.title || 'Journey';
+
+    const photoCount = trip.awayPhotoCount ?? trip.photoCount ?? 0;
+    const dist =
+      typeof trip.medianDistanceKm === 'number'
+        ? ` · ${Math.round(trip.medianDistanceKm).toLocaleString()} km`
+        : '';
+    const meta = document.createElement('div');
+    meta.className = 'timeline-item-meta';
+    meta.textContent = `${trip.startDay} · ${trip.durationDays}d · ${photoCount} photos${dist}`;
+
+    el.append(title, meta);
+    if (interactive) {
+      el.addEventListener('click', () => focusTripAt(idx));
+    }
+    frag.append(el);
+  });
+
+  if (scanning && trips.length < 6) {
+    for (let i = trips.length; i < 6; i++) {
+      const skel = document.createElement('div');
+      skel.className = 'timeline-item is-skeleton';
+      skel.setAttribute('aria-hidden', 'true');
+      const l1 = document.createElement('div');
+      l1.className = 'skel-line skel-title';
+      const l2 = document.createElement('div');
+      l2.className = 'skel-line skel-meta';
+      skel.append(l1, l2);
+      frag.append(skel);
+    }
+  }
+  els.sidebarTimelineList.replaceChildren(frag);
 }
 
 function showScanProgress(phase, message) {
@@ -381,7 +429,6 @@ function showScanProgress(phase, message) {
     els.liveScanStrip.hidden = true;
     els.emptyHero.hidden = true;
     if (els.scanStepperShell) els.scanStepperShell.hidden = false;
-    if (els.scanTripsSection) els.scanTripsSection.hidden = false;
     els.tripFocus.hidden = true;
     els.scanStageProgress?.removeAttribute('value');
     setStepperState(els.stepDiscover, els.stepDiscoverMeta, 'active', 'Walking folders…');
@@ -393,7 +440,6 @@ function showScanProgress(phase, message) {
     if (els.scanHomeBadge) els.scanHomeBadge.textContent = 'Analyzing density…';
     els.scanHomeHeadline.textContent = 'Locating home base…';
     els.scanHomeSub.textContent = 'Separating residential stays from away journeys locally on-device.';
-    els.scanTripsCount.textContent = 'Waiting for away clusters…';
     resetTripSkeletonSlots();
   } else {
     els.liveScanStrip.hidden = false;
@@ -408,7 +454,6 @@ function finishScanProgress() {
   els.liveScanStrip.hidden = true;
   els.scanProgress.hidden = true;
   if (els.scanStepperShell) els.scanStepperShell.hidden = true;
-  if (els.scanTripsSection) els.scanTripsSection.hidden = true;
   if (els.emptyHero) els.emptyHero.hidden = false;
 }
 
@@ -627,9 +672,9 @@ function renderLiveClusterPreview(records, stats) {
     setStepperState(els.stepHomes, els.stepHomesMeta, 'active', `Sampling ${records.length.toLocaleString()} points…`);
   }
 
-  // Step 4: Cluster Trips (in-place update into 6 pre-allocated slots — zero layout shift)
+  // Step 4: Cluster Trips (streams into the left timeline sidebar with zero map shift)
   const distinctTrips = trips.filter((t) => t.category === 'distinct_trip');
-  const displayTrips = (distinctTrips.length > 0 ? distinctTrips : trips).slice(0, 6);
+  const displayTrips = distinctTrips.length > 0 ? distinctTrips : trips;
   const tripSummary = `${distinctTrips.length} distinct trip${distinctTrips.length === 1 ? '' : 's'}`;
   setStepperState(
     els.stepTrips,
@@ -639,33 +684,10 @@ function renderLiveClusterPreview(records, stats) {
   );
 
   if (displayTrips.length > 0) {
-    els.scanTripsCount.textContent = `${tripSummary} (${trips.length} total)`;
-    const slots = [...els.scanTripsPreview.children];
-    for (let i = 0; i < 6; i++) {
-      const card = slots[i];
-      if (!card) break;
-      const trip = displayTrips[i];
-      if (trip) {
-        card.className = 'scan-trip-card';
-        card.removeAttribute('aria-hidden');
-        const dist = typeof trip.medianDistanceKm === 'number' ? ` · ${Math.round(trip.medianDistanceKm).toLocaleString()} km` : '';
-        const title = document.createElement('div');
-        title.className = 'scan-trip-title';
-        title.textContent = trip.title || 'Journey';
-        const meta = document.createElement('div');
-        meta.className = 'scan-trip-meta';
-        meta.textContent = `${trip.startDay} → ${trip.endDay} · ${trip.durationDays}d · ${trip.photoCount} photos${dist}`;
-        card.replaceChildren(title, meta);
-      } else if (!card.classList.contains('is-skeleton')) {
-        card.className = 'scan-trip-card is-skeleton';
-        card.setAttribute('aria-hidden', 'true');
-        const l1 = document.createElement('div');
-        l1.className = 'skel-line skel-title';
-        const l2 = document.createElement('div');
-        l2.className = 'skel-line skel-meta';
-        card.replaceChildren(l1, l2);
-      }
-    }
+    renderSidebarTimeline(displayTrips, {
+      interactive: false,
+      scanning: !stats.final,
+    });
   }
 }
 
@@ -1455,6 +1477,10 @@ function renderTripsIndex() {
       focusTripAt(idx);
     });
     els.tripsListIndex.appendChild(row);
+  });
+  renderSidebarTimeline(state.visibleTrips, {
+    interactive: true,
+    activeIndex: state.focusedIndex,
   });
 }
 
