@@ -1787,7 +1787,7 @@ footer {
 }
 
 .trip-hero-caption {
-  padding: 12px 18px;
+  padding: 9px 16px;
   border-top: 1px solid var(--hairline);
 }
 
@@ -1799,50 +1799,79 @@ footer {
   border: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0;
 }
 
 .trip-hero-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px 18px;
+  gap: 14px;
   width: 100%;
+  min-width: 0;
 }
 
 .trip-hero-identity {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
-  gap: 6px 14px;
+  gap: 12px;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .trip-hero-caption .trip-focus-title {
   margin: 0;
-  font-size: clamp(1.1rem, 1.8vw, 1.35rem);
+  font-size: clamp(1rem, 1.45vw, 1.2rem);
   line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .trip-hero-caption .trip-eyebrow {
   margin: 0;
   font-size: 0.74rem;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: none;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .trip-hero-caption .trip-focus-itinerary {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 2 auto;
+  min-width: 0;
 }
 
 .trip-hero-caption .trip-focus-actions {
   margin: 0;
-  gap: 14px;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 12px;
   flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .trip-hero-row {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .trip-hero-identity {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
 }
 
 .trip-hero-caption .reflections-wrap:empty {
@@ -2254,7 +2283,7 @@ footer {
 
 .scan-stage-map {
   width: 100%;
-  height: var(--scan-map-h, 240px);
+  height: var(--scan-map-h, 320px);
   overflow: hidden;
   transition: height 950ms cubic-bezier(0.22, 1, 0.36, 1);
 }

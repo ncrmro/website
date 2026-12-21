@@ -440,7 +440,7 @@ function updateMapFraming(focusedTrip = undefined) {
     const rawLonSpan = Math.max(0, tripBounds.maxLon - tripBounds.minLon);
     const latSpan = Math.min(120, Math.max(22, rawLatSpan + 16));
     const ratio = Math.min(1, Math.max(0, (latSpan - 22) / 96));
-    H = Math.round(Math.min(VH, 210 + ratio * 95));
+    H = Math.round(Math.min(VH, 280 + ratio * 120));
 
     const vScale = H / (VH * (latSpan / 180));
     const hScale = rawLonSpan < 160 ? 360 / Math.max(48, rawLonSpan + 32) : 1;
@@ -449,7 +449,7 @@ function updateMapFraming(focusedTrip = undefined) {
     midLon = tripBounds.midLon;
   } else if (!b || b.count === 0) {
     // Default inhabited-world band (crops Antarctica & high Arctic)
-    H = Math.round(Math.min(VH, Math.min(260, Math.max(200, VH * 0.54))));
+    H = Math.round(Math.min(VH, Math.min(340, Math.max(260, VH * 0.66))));
     s = 1;
     midLat = 22;
     midLon = 0;
@@ -458,7 +458,7 @@ function updateMapFraming(focusedTrip = undefined) {
     const rawLonSpan = Math.max(0, b.maxLon - b.minLon);
     const latSpan = Math.min(148, Math.max(28, rawLatSpan + 20));
     const ratio = Math.min(1, Math.max(0, (latSpan - 28) / 110));
-    H = Math.round(Math.min(VH, 188 + ratio * 132));
+    H = Math.round(Math.min(VH, 260 + ratio * 140));
 
     const vScale = H / (VH * (latSpan / 180));
     const hScale = rawLonSpan < 180 ? 360 / Math.max(60, rawLonSpan + 36) : 1;
@@ -1884,10 +1884,12 @@ function renderFocusedTrip() {
   const title = document.createElement('h1');
   title.className = 'trip-focus-title';
   title.textContent = formatCleanTripTitle(trip);
+  title.title = title.textContent;
 
   const itinerary = document.createElement('p');
   itinerary.className = 'trip-focus-itinerary';
   itinerary.textContent = trip.itinerary || trip.destinationLabel;
+  itinerary.title = itinerary.textContent;
 
   const actions = document.createElement('div');
   actions.className = 'trip-focus-actions';
