@@ -61,6 +61,7 @@ const els = {
   scanProgress: document.getElementById('scan-progress'),
   scanHint: document.getElementById('scan-hint'),
   liveScanStage: document.getElementById('live-scan-stage'),
+  scanStepperShell: document.getElementById('scan-stepper-shell'),
   stepDiscover: document.getElementById('step-discover'),
   stepDiscoverMeta: document.getElementById('step-discover-meta'),
   stepExif: document.getElementById('step-exif'),
@@ -378,8 +379,9 @@ function showScanProgress(phase, message) {
   els.scanStatus.textContent = message;
   if (els.liveScanStage) {
     els.liveScanStrip.hidden = true;
-    els.liveScanStage.hidden = false;
     els.emptyHero.hidden = true;
+    if (els.scanStepperShell) els.scanStepperShell.hidden = false;
+    if (els.scanTripsSection) els.scanTripsSection.hidden = false;
     els.tripFocus.hidden = true;
     els.scanStageProgress?.removeAttribute('value');
     setStepperState(els.stepDiscover, els.stepDiscoverMeta, 'active', 'Walking folders…');
@@ -405,12 +407,9 @@ function finishScanProgress() {
   els.scanActivity.hidden = true;
   els.liveScanStrip.hidden = true;
   els.scanProgress.hidden = true;
-  if (els.liveScanStage) {
-    els.liveScanStage.hidden = true;
-  }
-  if (state.records.length === 0 && els.emptyHero) {
-    els.emptyHero.hidden = false;
-  }
+  if (els.scanStepperShell) els.scanStepperShell.hidden = true;
+  if (els.scanTripsSection) els.scanTripsSection.hidden = true;
+  if (els.emptyHero) els.emptyHero.hidden = false;
 }
 
 function getPhotoSource(photoPath) {
@@ -1232,11 +1231,9 @@ function renderFocusedTrip() {
 
   if (trips.length === 0) {
     els.tripFocus.hidden = true;
-    els.emptyHero.hidden = false;
     return;
   }
 
-  els.emptyHero.hidden = true;
   els.tripFocus.hidden = false;
   els.tripFocus.replaceChildren();
 
@@ -1478,29 +1475,57 @@ function renderHome(homeBases, opts) {
   els.homeMap.toggleAttribute('data-empty', homeBases.length === 0 && state.mapCells.size === 0);
   els.statHomeSub.hidden = homeBases.length === 0;
   els.homeMapMarkers.replaceChildren();
+  els.scanMapMarkers?.replaceChildren();
   if (homeBases.length === 0) {
     els.statHome.textContent = 'No home set';
     els.statHomeSub.textContent = '';
+    if (els.scanHomeBar) {
+      els.scanHomeBar.classList.add('is-pending');
+      if (els.scanHomeBadge) els.scanHomeBadge.textContent = 'Ready for local folder';
+      els.scanHomeHeadline.textContent = 'Add a photo folder to infer home base & journeys';
+      els.scanHomeSub.textContent = 'No account or cloud upload — EXIF GPS, homes, and trips stay 100% on this device.';
+    }
     return;
   }
 
   const names = homeBases.map(({ shortLabel }) => shortLabel).join(' → ');
   const basis = HOME_BASIS_LABELS[homeBases[0].basis] || homeBases[0].basis;
-  els.statHome.textContent = names;
-  els.statHomeSub.textContent =
+  const subText =
     homeBases.length > 1
       ? homeBases
           .map((hb) => `${hb.shortLabel} (${hb.startDay.slice(0, 7)}–${hb.endDay.slice(0, 7)})`)
           .join(' · ')
       : `${homeBases[0].label} · ${basis}`;
+  els.statHome.textContent = names;
+  els.statHomeSub.textContent = subText;
+
+  if (els.scanHomeBar) {
+    els.scanHomeBar.classList.remove('is-pending');
+    if (els.scanHomeBadge) {
+      els.scanHomeBadge.textContent = `${homeBases.length} home base${homeBases.length === 1 ? '' : 's'} · ${state.records.length.toLocaleString()} geotagged`;
+    }
+    els.scanHomeHeadline.textContent = names;
+    els.scanHomeSub.textContent = subText;
+  }
 
   for (const { lat, lon, label } of homeBases) {
+    const left = `${((lon + 180) / 360) * 100}%`;
+    const top = `${((90 - lat) / 180) * 100}%`;
     const marker = document.createElement('span');
     marker.className = 'home-map-marker';
     marker.title = label;
-    marker.style.left = `${((lon + 180) / 360) * 100}%`;
-    marker.style.top = `${((90 - lat) / 180) * 100}%`;
+    marker.style.left = left;
+    marker.style.top = top;
     els.homeMapMarkers.append(marker);
+
+    if (els.scanMapMarkers) {
+      const scanMarker = document.createElement('span');
+      scanMarker.className = 'home-map-marker';
+      scanMarker.title = `Home: ${label}`;
+      scanMarker.style.left = left;
+      scanMarker.style.top = top;
+      els.scanMapMarkers.append(scanMarker);
+    }
   }
 }
 

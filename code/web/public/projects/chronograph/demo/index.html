@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=28" />
+  <link rel="stylesheet" href="./styles.css?v=29" />
 </head>
 <body>
   <header class="top-bar">
@@ -49,64 +49,81 @@
       <p id="scan-hint" class="scan-hint-line"></p>
     </div>
 
-    <section id="live-scan-stage" class="live-scan-stage" aria-label="Live archive reconstruction" hidden>
-      <div class="scan-stepper-shell">
-        <ol id="scan-stepper" class="scan-stepper" aria-label="Scan progress steps">
-          <li id="step-discover" class="scan-step" data-state="active">
-            <span class="scan-step-dot" aria-hidden="true">1</span>
-            <div class="scan-step-body">
-              <span class="scan-step-label">Discover</span>
-              <span id="step-discover-meta" class="scan-step-meta mono">Walking folders…</span>
+    <section id="live-scan-stage" class="live-scan-stage" aria-label="Archive workspace and world map">
+      <div class="scan-top-slot">
+        <div id="empty-hero" class="library-action-bar" aria-label="Get started">
+          <div class="library-action-copy">
+            <h1 class="library-headline">Your journeys, quiet and in focus.</h1>
+            <div id="hero-init-status" class="hero-init-status" role="status" aria-live="polite">
+              <span class="init-dot is-loading" aria-hidden="true"></span>
+              <span id="hero-init-text">Preparing local LLMs and offline place data…</span>
             </div>
-          </li>
-          <li id="step-exif" class="scan-step" data-state="pending">
-            <span class="scan-step-dot" aria-hidden="true">2</span>
-            <div class="scan-step-body">
-              <span class="scan-step-label">Read EXIF</span>
-              <span id="step-exif-meta" class="scan-step-meta mono">Waiting for files</span>
+          </div>
+          <div class="library-action-buttons">
+            <button id="hero-open-btn" type="button" class="btn btn-primary">Add photo folder</button>
+            <button id="hero-reconnect-btn" type="button" class="btn" hidden>Reconnect folder</button>
+            <button id="hero-demo-btn" type="button" class="text-link">Explore sample trips</button>
+          </div>
+          <p id="hero-cache-note" class="hero-cache-note" hidden></p>
+        </div>
+
+        <div id="scan-stepper-shell" class="scan-stepper-shell" hidden>
+          <ol id="scan-stepper" class="scan-stepper" aria-label="Scan progress steps">
+            <li id="step-discover" class="scan-step" data-state="active">
+              <span class="scan-step-dot" aria-hidden="true">1</span>
+              <div class="scan-step-body">
+                <span class="scan-step-label">Discover</span>
+                <span id="step-discover-meta" class="scan-step-meta mono">Walking folders…</span>
+              </div>
+            </li>
+            <li id="step-exif" class="scan-step" data-state="pending">
+              <span class="scan-step-dot" aria-hidden="true">2</span>
+              <div class="scan-step-body">
+                <span class="scan-step-label">Read EXIF</span>
+                <span id="step-exif-meta" class="scan-step-meta mono">Waiting for files</span>
+              </div>
+            </li>
+            <li id="step-homes" class="scan-step" data-state="pending">
+              <span class="scan-step-dot" aria-hidden="true">3</span>
+              <div class="scan-step-body">
+                <span class="scan-step-label">Separate Homes</span>
+                <span id="step-homes-meta" class="scan-step-meta mono">Inferring home base</span>
+              </div>
+            </li>
+            <li id="step-trips" class="scan-step" data-state="pending">
+              <span class="scan-step-dot" aria-hidden="true">4</span>
+              <div class="scan-step-body">
+                <span class="scan-step-label">Cluster Trips</span>
+                <span id="step-trips-meta" class="scan-step-meta mono">Building journeys</span>
+              </div>
+            </li>
+          </ol>
+          <div class="scan-stepper-track">
+            <progress id="scan-stage-progress" class="scan-progress" aria-label="Overall scan progress"></progress>
+            <div class="scan-stepper-foot">
+              <span id="scan-metrics" class="scan-metrics mono" aria-live="polite">Starting local scan…</span>
+              <span class="scan-checkpoint-note">Keep this tab open — checkpoints automatically</span>
             </div>
-          </li>
-          <li id="step-homes" class="scan-step" data-state="pending">
-            <span class="scan-step-dot" aria-hidden="true">3</span>
-            <div class="scan-step-body">
-              <span class="scan-step-label">Separate Homes</span>
-              <span id="step-homes-meta" class="scan-step-meta mono">Inferring home base</span>
-            </div>
-          </li>
-          <li id="step-trips" class="scan-step" data-state="pending">
-            <span class="scan-step-dot" aria-hidden="true">4</span>
-            <div class="scan-step-body">
-              <span class="scan-step-label">Cluster Trips</span>
-              <span id="step-trips-meta" class="scan-step-meta mono">Building journeys</span>
-            </div>
-          </li>
-        </ol>
-        <div class="scan-stepper-track">
-          <progress id="scan-stage-progress" class="scan-progress" aria-label="Overall scan progress"></progress>
-          <div class="scan-stepper-foot">
-            <span id="scan-metrics" class="scan-metrics mono" aria-live="polite">Starting local scan…</span>
-            <span class="scan-checkpoint-note">Keep this tab open — checkpoints automatically</span>
           </div>
         </div>
       </div>
 
-      <figure id="scan-map" class="home-map scan-stage-map" aria-label="Live world photo map" data-empty>
-        <img src="./data/world-land.png" width="960" height="480" alt="" />
+      <figure id="scan-map" class="home-map scan-stage-map" aria-label="Live world photo map">
+        <img src="./data/world-land.png" width="960" height="480" alt="World map" />
         <div id="scan-map-locations" aria-hidden="true"></div>
         <div id="scan-map-markers" aria-hidden="true"></div>
-        <div class="home-map-skeleton" aria-hidden="true"></div>
       </figure>
 
       <div id="scan-home-bar" class="scan-home-bar is-pending" aria-live="polite">
         <div class="scan-home-bar-top">
           <span class="eyebrow">Home Base Separation</span>
-          <span id="scan-home-badge" class="scan-home-badge mono">Analyzing density…</span>
+          <span id="scan-home-badge" class="scan-home-badge mono">Ready for local folder</span>
         </div>
-        <div id="scan-home-headline" class="scan-home-headline">Locating home base…</div>
-        <div id="scan-home-sub" class="scan-home-sub">Separating residential stays from away journeys locally on-device.</div>
+        <div id="scan-home-headline" class="scan-home-headline">Add a photo folder to infer home base &amp; journeys</div>
+        <div id="scan-home-sub" class="scan-home-sub">No account or cloud upload — EXIF GPS, homes, and trips stay 100% on this device.</div>
       </div>
 
-      <div id="scan-trips-section" class="scan-trips-section">
+      <div id="scan-trips-section" class="scan-trips-section" hidden>
         <div class="scan-trips-head">
           <p class="eyebrow">First High-Confidence Journeys</p>
           <span id="scan-trips-count" class="scan-trips-count mono">Waiting for away clusters…</span>
@@ -120,24 +137,6 @@
           <div class="scan-trip-card is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
         </div>
       </div>
-    </section>
-
-    <section id="empty-hero" class="empty-hero" aria-label="Get started">
-      <p class="eyebrow">Private Photo Archive · On-Device</p>
-      <h1 class="hero-headline">Your journeys, quiet and in focus.</h1>
-      <p class="hero-sub">
-        No account or cloud upload. Add a local photo folder below while on-device models and offline place data prepare in the background.
-      </p>
-      <div id="hero-init-status" class="hero-init-status" role="status" aria-live="polite">
-        <span class="init-dot is-loading" aria-hidden="true"></span>
-        <span id="hero-init-text">Preparing local LLMs and offline place data…</span>
-      </div>
-      <div class="hero-actions">
-        <button id="hero-open-btn" type="button" class="btn btn-primary">Add photo folder</button>
-        <button id="hero-reconnect-btn" type="button" class="btn" hidden>Reconnect folder</button>
-        <button id="hero-demo-btn" type="button" class="text-link">Explore sample trips</button>
-      </div>
-      <p id="hero-cache-note" class="hero-cache-note"></p>
     </section>
 
     <article id="trip-focus" class="trip-focus" hidden aria-live="polite"></article>
@@ -300,6 +299,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=28"></script>
+  <script type="module" src="./app.js?v=29"></script>
 </body>
 </html>
