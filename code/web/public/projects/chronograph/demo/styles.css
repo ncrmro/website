@@ -1741,6 +1741,10 @@ main {
   font-size: 0.8rem;
 }
 
+.reconnect-toast[hidden] {
+  display: none;
+}
+
 .reconnect-toast-close {
   border: 0;
   background: transparent;

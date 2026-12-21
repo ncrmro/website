@@ -26,7 +26,7 @@ import {
   getCachedPhotoColor,
   onPhotoColorReady,
   requestPhotoThumb,
-} from './photo-thumbs.js?v=63';
+} from './photo-thumbs.js?v=72';
 import { createReflectionSection, stableTripKey } from './reflections.js?v=71';
 import {
   clearScanProgress,
@@ -2368,7 +2368,7 @@ function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
 
   const img = document.createElement('img');
   img.alt = `${placeLabel} (${photo.day})`;
-  img.loading = 'lazy';
+  img.decoding = 'async';
   img.addEventListener('load', () => {
     if (onImageLoaded) onImageLoaded(img);
   }, { once: true });
@@ -2684,10 +2684,7 @@ function renderFocusedTrip(previewTrip = null) {
         });
       }
 
-      const availablePhotos =
-        state.fileLookup.size > 0
-          ? rawPhotos.filter((p) => p.path && state.fileLookup.has(p.path))
-          : rawPhotos.filter((p) => Boolean(p.path));
+      const availablePhotos = rawPhotos.filter((p) => Boolean(p.path));
 
       if (availablePhotos.length > 0) {
         const grid = document.createElement('div');

@@ -255,11 +255,19 @@ export function createMosaicObserver(getFileOrHandle) {
             observer.unobserve(tile);
             return;
           }
-          img.onload = () => {
+          const markLoaded = () => {
             tile.classList.add('mosaic-tile-loaded');
             observer.unobserve(tile);
           };
+          img.onload = markLoaded;
+          img.onerror = () => {
+            tile.classList.add('mosaic-tile-unavailable');
+            observer.unobserve(tile);
+          };
           img.src = url;
+          if (img.complete && img.naturalWidth > 0) {
+            markLoaded();
+          }
         });
       }
     },
