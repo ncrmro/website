@@ -1074,6 +1074,16 @@ main {
   padding: 5px 10px;
 }
 
+.timeline-day-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.timeline-day-group[hidden] {
+  display: none;
+}
+
 .timeline-day-item {
   min-height: 28px;
   padding: 5px 10px;

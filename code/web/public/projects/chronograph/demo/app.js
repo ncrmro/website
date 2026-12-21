@@ -249,6 +249,9 @@ const state = {
   interruptedProgress: null,
   fileLookup: new Map(),
   mosaicObserver: null,
+  scrollSpyObserver: null,
+  scrollSpyTimer: null,
+  scrollSpySegIdx: null,
   activeReflectionCleanup: null,
   activeReflectionCtrl: null,
   activeMosaicFilter: null,
@@ -735,7 +738,8 @@ function syncMapLibre(activeTrip, focusBounds) {
 
   state.mapLibreCtrl.update({
     trip: activeTrip,
-    activeFilter: state.activeMosaicFilter,
+    activeFilter: state.activeMosaicFilter
+      || (state.scrollSpySegIdx != null ? { kind: 'stop', segIdx: state.scrollSpySegIdx } : null),
     home: getCurrentHomePoint(),
     bounds: focusBounds || (state.mapBounds.count > 0 ? state.mapBounds : null),
   });
@@ -1386,6 +1390,15 @@ function drillIntoTrip(idx, clickedEl) {
   setTimeout(finish, 210);
 }
 
+function getExpandedSegIdx(activeKey) {
+  if (!activeKey || activeKey === 'trip') return 0;
+  const segMatch = /^seg:(\d+)$/.exec(activeKey);
+  if (segMatch) return Number(segMatch[1]);
+  const dayMatch = /^day:(\d+):/.exec(activeKey);
+  if (dayMatch) return Number(dayMatch[1]);
+  return 0;
+}
+
 function syncSidebarDetailSelection(trip, activeKey = null) {
   if (!els.sidebarTimelineList || !trip) return;
   const key = stableTripKey(trip);
@@ -1394,8 +1407,13 @@ function syncSidebarDetailSelection(trip, activeKey = null) {
     return;
   }
   const targetKey = activeKey || 'trip';
+  const expandedSegIdx = getExpandedSegIdx(targetKey);
   for (const btn of els.sidebarTimelineList.querySelectorAll('.timeline-item[data-sub-key]')) {
     btn.classList.toggle('is-active', btn.dataset.subKey === targetKey);
+  }
+  for (const group of els.sidebarTimelineList.querySelectorAll('.timeline-day-group[data-seg-idx]')) {
+    const isExpanded = Number(group.dataset.segIdx) === expandedSegIdx;
+    group.hidden = !isExpanded;
   }
 }
 
@@ -1544,6 +1562,12 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
     }
 
     const days = [...dayMap.values()].sort((a, b) => a.day.localeCompare(b.day));
+    const expandedSegIdx = getExpandedSegIdx(state.sidebarActiveSubKey);
+    const dayGroup = document.createElement('div');
+    dayGroup.className = 'timeline-day-group';
+    dayGroup.dataset.segIdx = String(segIdx);
+    dayGroup.hidden = multiStop && segIdx !== expandedSegIdx;
+
     for (const bucket of days) {
       const dayKey = `day:${segIdx}:${bucket.day}`;
       const dayFriendly = formatDayLabel(bucket.day);
@@ -1565,8 +1589,9 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
         applySubSelection(trip, { stop: segIdx, day: bucket.day });
         syncUrlState({ push: true });
       });
-      frag.appendChild(dayBtn);
+      dayGroup.appendChild(dayBtn);
     }
+    frag.appendChild(dayGroup);
   });
 
   els.sidebarTimelineList.dataset.detailTripKey = stableTripKey(trip);
@@ -2557,6 +2582,15 @@ function renderFocusedTrip(previewTrip = null) {
   if (state.mosaicObserver) {
     state.mosaicObserver.disconnect();
   }
+  if (state.scrollSpyObserver) {
+    state.scrollSpyObserver.disconnect();
+    state.scrollSpyObserver = null;
+  }
+  if (state.scrollSpyTimer) {
+    clearTimeout(state.scrollSpyTimer);
+    state.scrollSpyTimer = null;
+  }
+  state.scrollSpySegIdx = null;
 
   const trips = state.visibleTrips;
   updatePagerUI();
@@ -2888,6 +2922,68 @@ function renderFocusedTrip(previewTrip = null) {
       }
 
       sectionsWrap.appendChild(sec);
+    }
+
+    // Progressive scroll-spy: when viewing the full trip (!filter), scrolling through
+    // segments auto-selects the active sidebar stop/days and smoothly zooms/filters the map.
+    if (state.scrollSpyObserver) {
+      state.scrollSpyObserver.disconnect();
+      state.scrollSpyObserver = null;
+    }
+    if (!filter && typeof IntersectionObserver !== 'undefined' && (trip.segments?.length || 0) > 1) {
+      const segEls = [...sectionsWrap.querySelectorAll('.focus-segment[data-segment-idx]')];
+      const visibleRatios = new Map();
+      const applyScrollSpy = (segIdx) => {
+        if (state.activeMosaicFilter) return;
+        if (state.scrollSpySegIdx === segIdx) return;
+        state.scrollSpySegIdx = segIdx;
+        if (state.scrollSpyTimer) clearTimeout(state.scrollSpyTimer);
+        state.scrollSpyTimer = setTimeout(() => {
+          if (state.activeMosaicFilter) return;
+          if (segIdx === null) {
+            applyMapDotFilter(null);
+            if (state.sidebarMode === 'trip-detail') syncSidebarDetailSelection(trip, 'trip');
+            return;
+          }
+          const seg = trip.segments?.[segIdx];
+          if (!seg) return;
+          const segKey = `seg:${segIdx}`;
+          if (state.sidebarMode === 'trip-detail') {
+            syncSidebarDetailSelection(trip, segKey);
+          }
+          applyMapDotFilter(seg.photos || [], { lat: seg.centroidLat, lon: seg.centroidLon });
+        }, 160);
+      };
+
+      state.scrollSpyObserver = new IntersectionObserver(
+        (entries) => {
+          if (state.activeMosaicFilter) return;
+          for (const e of entries) {
+            const idx = Number(e.target.dataset.segmentIdx);
+            if (e.isIntersecting) visibleRatios.set(idx, e.intersectionRatio);
+            else visibleRatios.delete(idx);
+          }
+          if (window.scrollY < 100 && visibleRatios.size === 0) {
+            applyScrollSpy(null);
+            return;
+          }
+          let bestIdx = null;
+          let bestRatio = -1;
+          for (const [idx, ratio] of visibleRatios.entries()) {
+            if (ratio > bestRatio) {
+              bestRatio = ratio;
+              bestIdx = idx;
+            }
+          }
+          if (bestIdx !== null && window.scrollY >= 120) {
+            applyScrollSpy(bestIdx);
+          } else if (window.scrollY < 120) {
+            applyScrollSpy(null);
+          }
+        },
+        { rootMargin: '-18% 0px -52% 0px', threshold: [0, 0.25, 0.5, 0.75] },
+      );
+      for (const el of segEls) state.scrollSpyObserver.observe(el);
     }
   };
 
