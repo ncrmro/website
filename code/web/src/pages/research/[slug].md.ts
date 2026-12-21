@@ -3,7 +3,8 @@ import { MARKDOWN_HEADERS, renderPublicMarkdown } from "../../lib/quiescent-md";
 import { reader } from "../../writing/reader";
 
 export const GET: APIRoute = async (context) => {
-  const data = await reader(context, "research", context.params.slug);
+  const headers = new Headers();
+  const data = await reader({ url: context.url, cache: context.cache, response: { headers } }, "research", context.params.slug);
   if (data instanceof Response) return data;
   const doc = data.post?.document;
   if (!doc) return new Response("Not found", { status: 404 });
@@ -21,7 +22,6 @@ export const GET: APIRoute = async (context) => {
     },
     doc.body ?? "",
   );
-  const headers = new Headers(context.response.headers);
   for (const [k, v] of Object.entries(MARKDOWN_HEADERS)) headers.set(k, v);
   return new Response(md, { status: 200, headers });
 };
