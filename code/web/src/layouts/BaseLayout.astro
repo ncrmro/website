@@ -44,5 +44,13 @@ const {
 			<slot />
 			{!fullScreen && <Footer />}
 		</main>
+		<script>
+			import { captureFirstTouchAttribution } from '../lib/attribution';
+
+			captureFirstTouchAttribution();
+			document.addEventListener('astro:page-load', () => {
+				captureFirstTouchAttribution();
+			});
+		</script>
 	</body>
 </html>

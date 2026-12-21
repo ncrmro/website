@@ -56,6 +56,8 @@ const year = new Date().getFullYear();
 </footer>
 
 <script>
+	import { getCurrentAttribution } from "../lib/attribution";
+
 	declare global {
 		interface Window {
 			posthog?: {
@@ -64,61 +66,80 @@ const year = new Date().getFullYear();
 		}
 	}
 
-	document.querySelectorAll<HTMLFormElement>("[data-newsletter-form]").forEach((form) => {
-		const status = form.closest("footer")?.querySelector<HTMLElement>("[data-newsletter-status]");
-		const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+	function bindNewsletterForms() {
+		document.querySelectorAll<HTMLFormElement>("[data-newsletter-form]").forEach((form) => {
+			if (form.dataset.newsletterBound === "true") return;
+			form.dataset.newsletterBound = "true";
 
-		form.addEventListener("submit", async (event) => {
-			event.preventDefault();
-			const data = new FormData(form);
-			const email = String(data.get("email") ?? "").trim();
-			const website = String(data.get("website") ?? "");
-			const surface = String(data.get("surface") ?? "site_newsletter");
-			const segment = String(data.get("segment") ?? "newsletter");
-			const utmSource = new URLSearchParams(window.location.search).get("utm_source");
+			const status = form.closest("footer")?.querySelector<HTMLElement>("[data-newsletter-status]");
+			const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]');
 
-			if (submitButton) submitButton.disabled = true;
-			if (status) status.textContent = "";
+			form.addEventListener("submit", async (event) => {
+				event.preventDefault();
+				const data = new FormData(form);
+				const email = String(data.get("email") ?? "").trim();
+				const website = String(data.get("website") ?? "");
+				const surface = String(data.get("surface") ?? "site_newsletter");
+				const segment = String(data.get("segment") ?? "newsletter");
+				const attribution = getCurrentAttribution();
+				const formReleaseId = String(data.get("release_id") ?? "").trim();
+				const releaseId = formReleaseId || attribution.release_id;
 
-			try {
-				const response = await fetch("/api/subscribe", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						email,
-						segment,
-						surface,
-						website,
-						...(utmSource ? { utm_source: utmSource } : {}),
-					}),
-				});
-				const payload = (await response.json().catch(() => null)) as {
-					ok?: boolean;
-					subscribed?: boolean;
-					error?: string;
-				} | null;
+				if (submitButton) submitButton.disabled = true;
+				if (status) status.textContent = "";
 
-				if (!response.ok || !payload?.ok) {
-					if (status) {
-						status.textContent = payload?.error ?? "Unable to subscribe right now.";
-					}
-					return;
-				}
-
-				if (payload.subscribed) {
-					window.posthog?.capture?.("lead_captured", {
-						surface: "site_newsletter",
-						segment: "newsletter",
+				try {
+					const response = await fetch("/api/subscribe", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({
+							email,
+							segment,
+							surface,
+							website,
+							...(attribution.utm_source ? { utm_source: attribution.utm_source } : {}),
+							...(attribution.utm_medium ? { utm_medium: attribution.utm_medium } : {}),
+							...(attribution.utm_campaign ? { utm_campaign: attribution.utm_campaign } : {}),
+							...(attribution.utm_content ? { utm_content: attribution.utm_content } : {}),
+							...(releaseId ? { release_id: releaseId } : {}),
+						}),
 					});
-				}
+					const payload = (await response.json().catch(() => null)) as {
+						ok?: boolean;
+						subscribed?: boolean;
+						error?: string;
+					} | null;
 
-				form.reset();
-				if (status) status.textContent = "Subscribed.";
-			} catch {
-				if (status) status.textContent = "Unable to subscribe right now.";
-			} finally {
-				if (submitButton) submitButton.disabled = false;
-			}
+					if (!response.ok || !payload?.ok) {
+						if (status) {
+							status.textContent = payload?.error ?? "Unable to subscribe right now.";
+						}
+						return;
+					}
+
+					if (payload.subscribed) {
+						window.posthog?.capture?.("lead_captured", {
+							segment,
+							surface,
+							...(attribution.utm_source ? { utm_source: attribution.utm_source } : {}),
+							...(attribution.utm_medium ? { utm_medium: attribution.utm_medium } : {}),
+							...(attribution.utm_campaign ? { utm_campaign: attribution.utm_campaign } : {}),
+							...(attribution.utm_content ? { utm_content: attribution.utm_content } : {}),
+							...(releaseId ? { release_id: releaseId } : {}),
+						});
+					}
+
+					form.reset();
+					if (status) status.textContent = "Subscribed.";
+				} catch {
+					if (status) status.textContent = "Unable to subscribe right now.";
+				} finally {
+					if (submitButton) submitButton.disabled = false;
+				}
+			});
 		});
-	});
+	}
+
+	bindNewsletterForms();
+	document.addEventListener("astro:page-load", bindNewsletterForms);
 </script>

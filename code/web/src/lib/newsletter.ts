@@ -1,6 +1,7 @@
 export interface NewsletterPreparedStatement {
   bind(...values: unknown[]): {
     run(): Promise<unknown>;
+    first<T = Record<string, unknown>>(): Promise<T | null>;
   };
 }
 
@@ -13,7 +14,40 @@ export interface SubscribePayload {
   segment: string;
   surface: string;
   utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  utmContent: string | null;
+  releaseId: string | null;
   website: string;
+}
+
+export interface UnsubscribeTokenPayload {
+  v: 1;
+  id?: string;
+  email?: string;
+}
+
+export interface UnsubscribeTarget {
+  id?: string;
+  email?: string;
+}
+
+export interface AnalyticsEvent {
+  event: "lead_unsubscribed";
+  properties: {
+    segment: string;
+    surface: string;
+    utm_campaign?: string;
+  };
+}
+
+export interface UnsubscribeOptions {
+  secret?: string;
+  now?: () => Date;
+  posthogKey?: string;
+  posthogHost?: string;
+  fetchImpl?: typeof fetch;
+  onEvent?: (event: AnalyticsEvent) => void | Promise<void>;
 }
 
 const NO_STORE_HEADERS = {
@@ -28,6 +62,12 @@ const MAX_EMAIL_LENGTH = 254;
 const MAX_LOCAL_LENGTH = 64;
 const MAX_FIELD_LENGTH = 64;
 const MAX_UTM_LENGTH = 128;
+const MAX_TOKEN_LENGTH = 1024;
+const UNSUBSCRIBE_DOMAIN_PREFIX = "newsletter-unsubscribe:v1:";
+const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
 export function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
@@ -80,7 +120,119 @@ function sanitizeNullableTag(value: unknown, maxLength: number): string | null {
   return cleaned.length > 0 ? cleaned : null;
 }
 
-async function parseSubscribeBody(request: Request): Promise<Record<string, unknown> | null> {
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlToBytes(input: string): Uint8Array<ArrayBuffer> | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(input)) return null;
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (input.length % 4)) % 4);
+  try {
+    const binary = atob(padded);
+    const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+async function importHmacKey(secret: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
+    "raw",
+    textEncoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+
+export async function createUnsubscribeToken(
+  target: UnsubscribeTarget,
+  secret: string,
+): Promise<string> {
+  if (!secret) {
+    throw new Error("Unsubscribe signing secret is required.");
+  }
+  const id = sanitizeNullableTag(target.id, MAX_UTM_LENGTH);
+  const rawEmail = sanitizeNullableTag(target.email, MAX_EMAIL_LENGTH);
+  const email = rawEmail ? normalizeEmail(rawEmail) : null;
+
+  if (!id && !email) {
+    throw new Error("Unsubscribe token requires subscriber id or email.");
+  }
+
+  const payload: UnsubscribeTokenPayload = {
+    v: 1,
+    ...(id ? { id } : {}),
+    ...(email ? { email } : {}),
+  };
+
+  const encodedPayload = bytesToBase64Url(textEncoder.encode(JSON.stringify(payload)));
+  const key = await importHmacKey(secret);
+  const signatureBuffer = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    textEncoder.encode(`${UNSUBSCRIBE_DOMAIN_PREFIX}${encodedPayload}`),
+  );
+  const encodedSignature = bytesToBase64Url(new Uint8Array(signatureBuffer));
+  return `${encodedPayload}.${encodedSignature}`;
+}
+
+export async function verifyUnsubscribeToken(
+  token: string,
+  secret: string,
+): Promise<UnsubscribeTarget | null> {
+  if (!token || !secret || token.length > MAX_TOKEN_LENGTH) return null;
+  const dotIndex = token.indexOf(".");
+  if (dotIndex <= 0 || dotIndex !== token.lastIndexOf(".")) return null;
+
+  const encodedPayload = token.slice(0, dotIndex);
+  const encodedSignature = token.slice(dotIndex + 1);
+  if (!encodedPayload || !encodedSignature) return null;
+
+  const signatureBytes = base64UrlToBytes(encodedSignature);
+  if (!signatureBytes || signatureBytes.length !== 32) return null;
+
+  const key = await importHmacKey(secret);
+  const valid = await crypto.subtle.verify(
+    "HMAC",
+    key,
+    signatureBytes,
+    textEncoder.encode(`${UNSUBSCRIBE_DOMAIN_PREFIX}${encodedPayload}`),
+  );
+  if (!valid) return null;
+
+  const payloadBytes = base64UrlToBytes(encodedPayload);
+  if (!payloadBytes) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(textDecoder.decode(payloadBytes));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (record.v !== 1) return null;
+
+    const id = sanitizeNullableTag(record.id, MAX_UTM_LENGTH) ?? undefined;
+    const rawEmail = sanitizeNullableTag(record.email, MAX_EMAIL_LENGTH);
+    const email = rawEmail && isValidEmail(rawEmail) ? normalizeEmail(rawEmail) : undefined;
+    if (!id && !email) return null;
+
+    return {
+      ...(id ? { id } : {}),
+      ...(email ? { email } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function parseRequestBody(request: Request): Promise<Record<string, unknown> | null> {
   const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
 
   if (contentType === "application/json" || contentType === "") {
@@ -121,7 +273,7 @@ export async function handleSubscribeRequest(
   db: NewsletterDatabase | undefined,
   options?: { now?: () => Date; createId?: () => string },
 ): Promise<Response> {
-  const rawBody = await parseSubscribeBody(request);
+  const rawBody = await parseRequestBody(request);
   if (!rawBody) {
     return Response.json(
       { ok: false, error: "Invalid request body." },
@@ -152,6 +304,10 @@ export async function handleSubscribeRequest(
   const segment = sanitizeOptionalTag(rawBody.segment, "newsletter", MAX_FIELD_LENGTH);
   const surface = sanitizeOptionalTag(rawBody.surface, "unknown", MAX_FIELD_LENGTH);
   const utmSource = sanitizeNullableTag(rawBody.utm_source, MAX_UTM_LENGTH);
+  const utmMedium = sanitizeNullableTag(rawBody.utm_medium, MAX_UTM_LENGTH);
+  const utmCampaign = sanitizeNullableTag(rawBody.utm_campaign, MAX_UTM_LENGTH);
+  const utmContent = sanitizeNullableTag(rawBody.utm_content, MAX_UTM_LENGTH);
+  const releaseId = sanitizeNullableTag(rawBody.release_id, MAX_UTM_LENGTH);
   const now = (options?.now ?? (() => new Date()))().toISOString();
   const id = (options?.createId ?? (() => crypto.randomUUID()))();
 
@@ -159,17 +315,34 @@ export async function handleSubscribeRequest(
     await db
       .prepare(
         `INSERT INTO newsletter_subscribers (
-          id, email, segment, surface, utm_source, consent, unsubscribed_at, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, 1, NULL, ?6, ?6)
+          id, email, segment, surface,
+          utm_source, utm_medium, utm_campaign, utm_content, release_id,
+          consent, unsubscribed_at, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, NULL, ?10, ?10)
         ON CONFLICT(email) DO UPDATE SET
           segment = excluded.segment,
           surface = excluded.surface,
-          utm_source = COALESCE(excluded.utm_source, newsletter_subscribers.utm_source),
+          utm_source = COALESCE(newsletter_subscribers.utm_source, excluded.utm_source),
+          utm_medium = COALESCE(newsletter_subscribers.utm_medium, excluded.utm_medium),
+          utm_campaign = COALESCE(newsletter_subscribers.utm_campaign, excluded.utm_campaign),
+          utm_content = COALESCE(newsletter_subscribers.utm_content, excluded.utm_content),
+          release_id = COALESCE(newsletter_subscribers.release_id, excluded.release_id),
           consent = 1,
           unsubscribed_at = NULL,
           updated_at = excluded.updated_at`,
       )
-      .bind(id, email, segment, surface, utmSource, now)
+      .bind(
+        id,
+        email,
+        segment,
+        surface,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        utmContent,
+        releaseId,
+        now,
+      )
       .run();
   } catch (error) {
     const name = error instanceof Error ? error.name : "UnknownError";
@@ -182,6 +355,204 @@ export async function handleSubscribeRequest(
 
   return Response.json(
     { ok: true, subscribed: true },
+    { status: 200, headers: NO_STORE_HEADERS },
+  );
+}
+
+async function emitUnsubscribedEvent(
+  event: AnalyticsEvent,
+  options?: UnsubscribeOptions,
+): Promise<void> {
+  if (options?.onEvent) {
+    await options.onEvent(event);
+  }
+
+  const posthogKey = options?.posthogKey?.trim();
+  if (!posthogKey) return;
+
+  const host = (options?.posthogHost?.trim() || DEFAULT_POSTHOG_HOST).replace(/\/+$/, "");
+  const fetchFn = options?.fetchImpl ?? fetch;
+
+  try {
+    await fetchFn(`${host}/capture/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        api_key: posthogKey,
+        event: event.event,
+        distinct_id: crypto.randomUUID(),
+        properties: {
+          ...event.properties,
+          $process_person_profile: false,
+        },
+      }),
+    });
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "UnknownError";
+    console.error(`newsletter unsubscribe analytics emit failed (${name})`);
+  }
+}
+
+function prefersHtml(request: Request): boolean {
+  if (request.method !== "GET") return false;
+  const accept = request.headers.get("accept")?.toLowerCase() ?? "";
+  return accept.includes("text/html") && !accept.includes("application/json");
+}
+
+function unsubscribeHtmlResponse(status: number, heading: string, message: string): Response {
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${heading}</title>
+</head>
+<body style="font-family:system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem;line-height:1.5;">
+  <h1 style="font-size:1.25rem;margin-bottom:0.5rem;">${heading}</h1>
+  <p>${message}</p>
+  <p><a href="/">Return to ncrmro.com</a></p>
+</body>
+</html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      ...NO_STORE_HEADERS,
+      "Content-Type": "text/html; charset=utf-8",
+    },
+  });
+}
+
+async function extractUnsubscribeToken(request: Request): Promise<string> {
+  const url = new URL(request.url);
+  const queryToken = url.searchParams.get("token")?.trim();
+  if (queryToken) return queryToken;
+
+  if (request.method === "POST") {
+    const body = await parseRequestBody(request);
+    if (body) {
+      const bodyToken = readString(body.token).trim();
+      if (bodyToken) return bodyToken;
+    }
+  }
+
+  return "";
+}
+
+interface SubscriberAnalyticsRow {
+  id: string;
+  segment: string;
+  surface: string;
+  utm_campaign: string | null;
+  unsubscribed_at: string | null;
+}
+
+export async function handleUnsubscribeRequest(
+  request: Request,
+  db: NewsletterDatabase | undefined,
+  options?: UnsubscribeOptions,
+): Promise<Response> {
+  const secret = options?.secret?.trim() ?? "";
+  if (!secret || !db) {
+    if (prefersHtml(request)) {
+      return unsubscribeHtmlResponse(
+        503,
+        "Unsubscribe unavailable",
+        "Unsubscribe service is temporarily unavailable. Please try again later.",
+      );
+    }
+    return Response.json(
+      { ok: false, error: "Unsubscribe service is unavailable." },
+      { status: 503, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  const token = await extractUnsubscribeToken(request);
+  const target = await verifyUnsubscribeToken(token, secret);
+  if (!target) {
+    if (prefersHtml(request)) {
+      return unsubscribeHtmlResponse(
+        400,
+        "Invalid unsubscribe link",
+        "This unsubscribe link is invalid or malformed.",
+      );
+    }
+    return Response.json(
+      { ok: false, error: "Invalid unsubscribe token." },
+      { status: 400, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  const now = (options?.now ?? (() => new Date()))().toISOString();
+
+  try {
+    const row = target.id
+      ? await db
+          .prepare(
+            `SELECT id, segment, surface, utm_campaign, unsubscribed_at
+             FROM newsletter_subscribers
+             WHERE id = ?1`,
+          )
+          .bind(target.id)
+          .first<SubscriberAnalyticsRow>()
+      : await db
+          .prepare(
+            `SELECT id, segment, surface, utm_campaign, unsubscribed_at
+             FROM newsletter_subscribers
+             WHERE email = ?1`,
+          )
+          .bind(target.email)
+          .first<SubscriberAnalyticsRow>();
+
+    if (row) {
+      await db
+        .prepare(
+          `UPDATE newsletter_subscribers
+           SET consent = 0, unsubscribed_at = ?1, updated_at = ?1
+           WHERE id = ?2`,
+        )
+        .bind(now, row.id)
+        .run();
+
+      if (row.unsubscribed_at === null) {
+        await emitUnsubscribedEvent(
+          {
+            event: "lead_unsubscribed",
+            properties: {
+              segment: row.segment,
+              surface: row.surface,
+              ...(row.utm_campaign ? { utm_campaign: row.utm_campaign } : {}),
+            },
+          },
+          options,
+        );
+      }
+    }
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "UnknownError";
+    console.error(`newsletter unsubscribe write failed (${name})`);
+    if (prefersHtml(request)) {
+      return unsubscribeHtmlResponse(
+        500,
+        "Unable to unsubscribe",
+        "Unable to process your unsubscribe request right now.",
+      );
+    }
+    return Response.json(
+      { ok: false, error: "Unable to unsubscribe right now." },
+      { status: 500, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  if (prefersHtml(request)) {
+    return unsubscribeHtmlResponse(
+      200,
+      "Unsubscribed",
+      "You have been unsubscribed from future newsletter emails.",
+    );
+  }
+
+  return Response.json(
+    { ok: true, unsubscribed: true },
     { status: 200, headers: NO_STORE_HEADERS },
   );
 }
