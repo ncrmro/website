@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=56" />
+  <link rel="stylesheet" href="./styles.css?v=57" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -28,6 +28,7 @@
       </div>
 
       <div class="header-right">
+        <span id="offline-notice" class="offline-notice" role="status" hidden>Offline — saved archive ready</span>
         <button id="scan-activity" type="button" class="scan-pill" aria-controls="pipeline-tasks" aria-expanded="false" hidden></button>
         <label class="sr-only" for="theme-select">Appearance theme</label>
         <select id="theme-select" class="theme-select" aria-label="Appearance theme">
@@ -67,14 +68,7 @@
         </div>
       </div>
 
-      <div id="sidebar-timeline-list" class="sidebar-timeline-list" aria-live="polite">
-        <div class="timeline-item is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
-        <div class="timeline-item is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
-        <div class="timeline-item is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
-        <div class="timeline-item is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
-        <div class="timeline-item is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
-        <div class="timeline-item is-skeleton" aria-hidden="true"><div class="skel-line skel-title"></div><div class="skel-line skel-meta"></div></div>
-      </div>
+      <div id="sidebar-timeline-list" class="sidebar-timeline-list" aria-live="polite"></div>
     </aside>
 
     <div class="workspace-canvas">
@@ -93,14 +87,23 @@
 
       <section id="intro-onboarding" class="intro-onboarding" aria-label="Connect your photo archive">
         <div class="intro-onboarding-copy">
-          <p class="eyebrow">Private · On-Device</p>
+          <p class="eyebrow">Local-First · On-Device</p>
           <h1 class="intro-onboarding-title">Connect your photo folder to infer home &amp; journeys.</h1>
           <p class="intro-onboarding-sub">
-            Scans EXIF coordinates and dates locally in your browser—separating your home base from trips with zero cloud upload.
+            Your photos and EXIF metadata never leave this device. Choose how much optional network enrichment to allow:
+          </p>
+          <div class="local-first-picker" role="radiogroup" aria-label="Local-first privacy level">
+            <button type="button" class="lf-pill" data-local-first="strict" role="radio" aria-checked="false">Strict offline</button>
+            <button type="button" class="lf-pill active" data-local-first="places" role="radio" aria-checked="true">Place names (OSM)</button>
+            <button type="button" class="lf-pill" data-local-first="full" role="radio" aria-checked="false">Place names + Local AI</button>
+          </div>
+          <p id="intro-lf-desc" class="intro-lf-desc">
+            Sends only rounded ~1 km stop coordinates to OpenStreetMap Nominatim (cached locally). No model downloads.
           </p>
         </div>
         <div class="intro-onboarding-actions">
           <button id="hero-open-btn" type="button" class="btn btn-primary">Connect photo folder</button>
+          <a class="text-link" href="./about.html">How offline &amp; privacy work →</a>
         </div>
       </section>
 
@@ -251,12 +254,23 @@
       </section>
 
       <section class="sheet-section">
-        <h3>About &amp; Privacy</h3>
+        <h3>Local-First &amp; Privacy</h3>
         <p class="sheet-sub" style="margin-top: 0;">
-          All EXIF scanning, home-base inference, thumbnails, and reflections stay strictly on your device in local browser storage—zero photo uploads and zero accounts. City names resolve offline via GeoNames (CC-BY 4.0); optional landmark enrichment uses polite OpenStreetMap Nominatim (<code>zoom=14</code>, ≤ 1 req/s, © OpenStreetMap contributors) cached locally.
+          Your photos never leave this device, and the app works offline after the first visit. Choose which optional network features are allowed:
         </p>
-        <div class="sheet-actions" style="margin-top: 8px;">
-          <a class="text-link" href="./about.html">Full technical notes →</a>
+        <div class="local-first-picker" role="radiogroup" aria-label="Local-first privacy level in settings" style="margin-top: 10px;">
+          <button type="button" class="lf-pill" data-local-first="strict" role="radio" aria-checked="false">Strict offline</button>
+          <button type="button" class="lf-pill active" data-local-first="places" role="radio" aria-checked="true">Place names (OSM)</button>
+          <button type="button" class="lf-pill" data-local-first="full" role="radio" aria-checked="false">Place names + Local AI</button>
+        </div>
+        <p id="settings-lf-desc" class="sheet-sub" style="margin-top: 8px;">
+          Sends only rounded ~1 km stop coordinates to OpenStreetMap Nominatim (cached locally). No model downloads.
+        </p>
+        <div class="sheet-actions" style="margin-top: 10px; flex-wrap: wrap;">
+          <a class="text-link" href="./about.html">Network ledger &amp; offline proof →</a>
+          <a class="text-link" href="https://ncrmro.com/projects/chronograph" target="_blank" rel="noopener">Chronograph overview</a>
+          <a class="text-link" href="https://ncrmro.com/research/offline-semantic-photo-indexes" target="_blank" rel="noopener">Paper: Offline Photo Indexes</a>
+          <a class="text-link" href="https://ncrmro.com/research/data-grounded-elicitation-studios" target="_blank" rel="noopener">Paper: Elicitation Studios</a>
         </div>
       </section>
     </div>
@@ -275,6 +289,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=56"></script>
+  <script type="module" src="./app.js?v=57"></script>
 </body>
 </html>

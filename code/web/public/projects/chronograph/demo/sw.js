@@ -1,11 +1,11 @@
 const CACHE_PREFIX = 'offline-trip-clustering-';
-const CACHE_NAME = CACHE_PREFIX + 'v56';
+const CACHE_NAME = CACHE_PREFIX + 'v57';
 
 const APP_SHELL_ASSETS = [
   './index.html',
   './about.html',
-  './styles.css?v=56',
-  './app.js?v=56',
+  './styles.css?v=57',
+  './app.js?v=57',
   './scan-cache.js?v=56',
   './atif-recorder.js?v=56',
   './url-state.js?v=49',
@@ -13,7 +13,7 @@ const APP_SHELL_ASSETS = [
   './photo-thumbs.js',
   './thumb-worker.js',
   './theme-engine.js',
-  './prompt-suggester.js?v=56',
+  './prompt-suggester.js?v=57',
   './reflections.js?v=51',
   './exif.js',
   './cluster.js',
@@ -53,11 +53,13 @@ self.addEventListener('activate', (event) => {
 async function loadAppResource(request) {
   const cache = await caches.open(CACHE_NAME);
   if (request.mode === 'navigate') {
+    const reqUrl = new URL(request.url);
+    const fallbackPath = reqUrl.pathname.endsWith('/about.html') ? './about.html' : './index.html';
     try {
       // Fetch the current shell online so reloads discover deployed updates.
       return await fetch(request, { cache: 'reload' });
     } catch {
-      return await cache.match('./index.html') ?? Response.error();
+      return await cache.match(fallbackPath) ?? await cache.match('./index.html') ?? Response.error();
     }
   }
   const cached = await cache.match(request);

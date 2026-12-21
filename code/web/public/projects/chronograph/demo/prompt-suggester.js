@@ -830,7 +830,7 @@ export function buildTripPreview(trip, osmCache = null) {
     .filter(Boolean).join(' ');
 }
 
-export async function generateTripSynthesis(trip, { osmCache, online = true, signal, onProgress } = {}) {
+export async function generateTripSynthesis(trip, { osmCache, online = true, allowOnnxDownload = false, signal, onProgress } = {}) {
   const opts = { osmCache };
   const fallback = {
     title: formatCleanTripTitle(trip),
@@ -877,7 +877,7 @@ export async function generateTripSynthesis(trip, { osmCache, online = true, sig
     // Try the browser's local ONNX runtime when model assets are reachable.
   }
 
-  if (!online || signal?.aborted) return fallback;
+  if (!allowOnnxDownload || !online || signal?.aborted) return fallback;
   const spec = selectLocalModel();
   try {
     const generator = await getTransformersPipeline(spec, onProgress);

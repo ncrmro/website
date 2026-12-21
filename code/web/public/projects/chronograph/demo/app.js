@@ -7,7 +7,7 @@ import {
   formatCleanTripTitle,
   generateHeuristicQuestions,
   generateTripSynthesis,
-} from './prompt-suggester.js?v=56';
+} from './prompt-suggester.js?v=57';
 import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
 import { createReflectionSection, stableTripKey } from './reflections.js?v=51';
 import {
@@ -36,6 +36,12 @@ import {
 import { parseUrlState, serializeUrlState } from './url-state.js?v=49';
 
 const HOME_STORAGE_KEY = 'browser-trip-clustering.home';
+const LOCAL_FIRST_STORAGE_KEY = 'browser-trip-clustering.localFirstMode';
+const LOCAL_FIRST_DESCRIPTIONS = {
+  strict: 'Zero external requests. Uses only the bundled offline 31,857-city gazetteer and local device storage.',
+  places: 'Sends only rounded ~1 km stop coordinates to OpenStreetMap Nominatim (cached locally). No model downloads.',
+  full: 'Uses OpenStreetMap Nominatim plus opt-in one-time download of a local Qwen3 ONNX model (jsDelivr + Hugging Face).',
+};
 const HW_CORES = Math.max(4, Number(navigator.hardwareConcurrency) || 8);
 const WALK_CONCURRENCY = Math.min(48, Math.max(24, HW_CORES * 3));
 const SCAN_CONCURRENCY = Math.min(64, Math.max(32, HW_CORES * 4));
@@ -62,6 +68,9 @@ const els = {
   navHomeBase: document.getElementById('nav-home-base'),
   navHomeLabel: document.getElementById('nav-home-label'),
   navHomeSince: document.getElementById('nav-home-since'),
+  offlineNotice: document.getElementById('offline-notice'),
+  introLfDesc: document.getElementById('intro-lf-desc'),
+  settingsLfDesc: document.getElementById('settings-lf-desc'),
   scanActivity: document.getElementById('scan-activity'),
   pipelineProgress: document.getElementById('pipeline-progress'),
   pipelineSidebarProgress: document.getElementById('pipeline-sidebar-progress'),
@@ -161,7 +170,36 @@ const state = {
   reflectionCounts: new Map(),
   pendingUrlState: null,
   restoringFromUrl: false,
+  localFirstMode: 'places',
 };
+
+function readLocalFirstMode() {
+  try {
+    const saved = localStorage.getItem(LOCAL_FIRST_STORAGE_KEY);
+    if (saved && Object.prototype.hasOwnProperty.call(LOCAL_FIRST_DESCRIPTIONS, saved)) return saved;
+  } catch {}
+  return 'places';
+}
+
+function setLocalFirstMode(mode) {
+  const next = Object.prototype.hasOwnProperty.call(LOCAL_FIRST_DESCRIPTIONS, mode) ? mode : 'places';
+  state.localFirstMode = next;
+  try { localStorage.setItem(LOCAL_FIRST_STORAGE_KEY, next); } catch {}
+  for (const btn of document.querySelectorAll('.lf-pill[data-local-first]')) {
+    const active = btn.dataset.localFirst === next;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', String(active));
+  }
+  const desc = LOCAL_FIRST_DESCRIPTIONS[next];
+  if (els.introLfDesc) els.introLfDesc.textContent = desc;
+  if (els.settingsLfDesc) els.settingsLfDesc.textContent = desc;
+}
+
+function syncConnectivityUI() {
+  if (els.offlineNotice) {
+    els.offlineNotice.hidden = navigator.onLine;
+  }
+}
 
 function syncUrlState({ push = false } = {}) {
   if (state.restoringFromUrl) return;
@@ -796,7 +834,8 @@ function renderPipelineActivity() {
     (hadActivity && pipelinePanelState.userToggled === true);
   if (els.pipelineTasks) els.pipelineTasks.hidden = !showPanel;
 
-  els.scanActivity.hidden = !active && !showPanel;
+  // Avoid duplicate activity indicators: only show the top-nav pill when tasks are active and the sidebar card is hidden.
+  els.scanActivity.hidden = !active || showPanel;
   els.scanActivity.setAttribute('aria-expanded', String(showPanel));
 
   const announcement = active ? `Doing: ${active.doing}` : '';
@@ -1647,8 +1686,9 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
   try {
     if (records.length > 0) {
       const savedAt = await saveScan(scan);
+      navigator.storage?.persist?.().catch(() => {});
       els.forgetScanBtn.hidden = false;
-      els.cacheStatus.textContent = `Saved in this browser · ${new Date(savedAt).toLocaleString()}`;
+      els.cacheStatus.textContent = `Works offline · saved in this browser · ${new Date(savedAt).toLocaleDateString()}`;
     } else {
       await clearScanProgress().catch(() => {});
     }
@@ -2334,7 +2374,9 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
   const { signal } = controller;
   if (state.osmResolving) return;
   const online = navigator.onLine;
-  const targets = online ? collectFocusedTripTargets(trip, state.osmCache, 3) : [];
+  const allowOsm = state.localFirstMode !== 'strict' && online;
+  const allowOnnxDownload = state.localFirstMode === 'full' && online;
+  const targets = allowOsm ? collectFocusedTripTargets(trip, state.osmCache, 3) : [];
 
   if (targets.length > 0) {
     updateTask('llm', 'pending', 'Waiting for place context');
@@ -2377,7 +2419,13 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
     const outcome = deadline.aborted ? ' · Timed out' : result?.rateLimited ? ' · Rate limited' : '';
     updateTask('osm', result ? 'done' : 'failed', `${result?.resolved ?? 0} / ${targets.length} places resolved${outcome}`);
   } else {
-    updateTask('osm', online ? 'done' : 'skipped', online ? 'Place context available' : 'Offline · using local geography');
+    const osmReason =
+      state.localFirstMode === 'strict'
+        ? 'Strict offline mode · using bundled gazetteer'
+        : online
+        ? 'Place context cached locally'
+        : 'Offline · using bundled gazetteer';
+    updateTask('osm', allowOsm ? 'done' : 'skipped', osmReason);
   }
 
   const key = `${stableTripKey(trip)}\n${buildTripSummary(trip, state.osmCache)}`;
@@ -2387,6 +2435,7 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
     synthesis = await generateTripSynthesis(trip, {
       osmCache: state.osmCache,
       online,
+      allowOnnxDownload,
       signal,
       onProgress: ({ message, progress }) => {
         if (!signal.aborted) updateTask('llm', 'active', message, progress);
@@ -2579,6 +2628,18 @@ async function init() {
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
   }
+
+  setLocalFirstMode(readLocalFirstMode());
+  for (const btn of document.querySelectorAll('.lf-pill[data-local-first]')) {
+    btn.addEventListener('click', () => {
+      setLocalFirstMode(btn.dataset.localFirst);
+      const activeTrip = state.visibleTrips[state.focusedIndex];
+      if (activeTrip && !state.busy) renderFocusedTrip();
+    });
+  }
+  syncConnectivityUI();
+  window.addEventListener('online', syncConnectivityUI);
+  window.addEventListener('offline', syncConnectivityUI);
 
   const initialTheme = getSavedTheme();
   els.themeSelect.value = initialTheme;
