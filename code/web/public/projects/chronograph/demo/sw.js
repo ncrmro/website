@@ -1,11 +1,11 @@
 const CACHE_PREFIX = 'offline-trip-clustering-';
-const CACHE_NAME = CACHE_PREFIX + 'v35';
+const CACHE_NAME = CACHE_PREFIX + 'v36';
 
 const APP_SHELL_ASSETS = [
   './index.html',
   './about.html',
-  './styles.css?v=35',
-  './app.js?v=35',
+  './styles.css?v=36',
+  './app.js?v=36',
   './scan-cache.js',
   './geocode.js',
   './photo-thumbs.js',

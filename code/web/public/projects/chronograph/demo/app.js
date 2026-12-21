@@ -161,18 +161,96 @@ const state = {
   reflectionCounts: new Map(),
 };
 
-function updateMapFraming() {
+function computeTripBounds(trip) {
+  if (!trip) return null;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  const pts = [];
+
+  for (const seg of trip.segments || []) {
+    if (isValidCoord(seg.centroidLat, seg.centroidLon)) {
+      pts.push({
+        lat: seg.centroidLat,
+        lon: seg.centroidLon,
+        label: seg.place?.shortLabel || trip.destinationLabel || 'Stop',
+      });
+    }
+  }
+  if (pts.length === 0) {
+    for (const p of trip.photos || []) {
+      if (isValidCoord(p.lat, p.lon)) {
+        pts.push({ lat: p.lat, lon: p.lon, label: trip.destinationLabel || 'Trip' });
+      }
+    }
+  }
+  if (pts.length === 0) return null;
+
+  for (const { lat, lon } of pts) {
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+  }
+  return {
+    minLat,
+    maxLat,
+    minLon,
+    maxLon,
+    midLat: (minLat + maxLat) / 2,
+    midLon: (minLon + maxLon) / 2,
+    pts,
+  };
+}
+
+function renderFocusedTripPins(tripBounds) {
+  if (!els.scanMapMarkers) return;
+  for (const old of els.scanMapMarkers.querySelectorAll('.scan-map-trip-pin')) {
+    old.remove();
+  }
+  if (!tripBounds) return;
+  for (const { lat, lon, label } of tripBounds.pts) {
+    const pin = document.createElement('span');
+    pin.className = 'scan-map-trip-pin';
+    pin.title = label;
+    pin.style.left = `${((lon + 180) / 360) * 100}%`;
+    pin.style.top = `${((90 - lat) / 180) * 100}%`;
+    els.scanMapMarkers.append(pin);
+  }
+}
+
+function updateMapFraming(focusedTrip = undefined) {
   if (!els.scanMap || !els.scanMapViewport) return;
+  if (focusedTrip !== undefined) {
+    state.mapFocusedTrip = focusedTrip;
+  }
+  const activeTrip = state.busy ? null : state.mapFocusedTrip || null;
   const W = els.scanMap.clientWidth || 960;
   const VH = W / 2;
   const b = state.mapBounds;
+  const tripBounds = computeTripBounds(activeTrip);
+
+  renderFocusedTripPins(tripBounds);
 
   let H;
   let s;
   let midLat;
   let midLon;
 
-  if (!b || b.count === 0) {
+  if (tripBounds) {
+    const rawLatSpan = Math.max(0, tripBounds.maxLat - tripBounds.minLat);
+    const rawLonSpan = Math.max(0, tripBounds.maxLon - tripBounds.minLon);
+    const latSpan = Math.min(120, Math.max(22, rawLatSpan + 16));
+    const ratio = Math.min(1, Math.max(0, (latSpan - 22) / 96));
+    H = Math.round(Math.min(VH, 210 + ratio * 95));
+
+    const vScale = H / (VH * (latSpan / 180));
+    const hScale = rawLonSpan < 160 ? 360 / Math.max(48, rawLonSpan + 32) : 1;
+    s = Math.max(1.35, Math.min(3.2, Math.min(vScale, hScale)));
+    midLat = tripBounds.midLat;
+    midLon = tripBounds.midLon;
+  } else if (!b || b.count === 0) {
     // Default inhabited-world band (crops Antarctica & high Arctic)
     H = Math.round(Math.min(VH, Math.min(260, Math.max(200, VH * 0.54))));
     s = 1;
@@ -1306,6 +1384,7 @@ function renderFocusedTrip() {
       els.tripHeroCaption.hidden = true;
       els.tripHeroCaption.replaceChildren();
     }
+    updateMapFraming(null);
     return;
   }
 
@@ -1315,6 +1394,7 @@ function renderFocusedTrip() {
   const trip = trips[state.focusedIndex] || trips[0];
   const tripKey = stableTripKey(trip);
   setTheme(els.themeSelect.value, tripKey);
+  updateMapFraming(trip);
 
   const header = document.createElement('header');
   header.className = 'trip-focus-header';
@@ -1606,6 +1686,9 @@ function renderHome(homeBases, opts) {
     scanMarker.style.left = left;
     scanMarker.style.top = top;
     els.scanMapMarkers.append(scanMarker);
+    if (!state.busy && state.mapFocusedTrip) {
+      renderFocusedTripPins(computeTripBounds(state.mapFocusedTrip));
+    }
   }
 }
 

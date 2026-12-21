@@ -1667,8 +1667,21 @@ footer {
 }
 
 .scan-map-viewport .home-map-photo-dot,
-.scan-map-viewport .home-map-marker {
+.scan-map-viewport .home-map-marker,
+.scan-map-viewport .scan-map-trip-pin {
   transform: translate(-50%, -50%) scale(calc(1 / var(--map-scale, 1)));
+}
+
+.scan-map-trip-pin {
+  position: absolute;
+  z-index: 3;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--bg);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 30%, transparent);
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
