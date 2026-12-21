@@ -1769,104 +1769,148 @@ function renderFocusedTrip() {
     }
   };
 
-  state.mosaicObserver = createMosaicObserver((p) => getPhotoSource(p));
+  state.activeMosaicFilter = null;
+  applyMapDotFilter(null);
 
   const sectionsWrap = document.createElement('div');
   sectionsWrap.className = 'focus-sections';
 
-  if (!hasLivePhotoAccess() && state.sourceLabel !== 'Sample Archive') {
-    const note = document.createElement('div');
-    note.className = 'mosaic-reconnect-note';
-    const text = document.createElement('span');
-    text.textContent = state.savedFolderHandle
-      ? `Reconnect "${state.savedFolderHandle.name}" to load full photo thumbnails.`
-      : 'Open your photo folder in Library to display photo thumbnails.';
-    note.appendChild(text);
-    if (state.savedFolderHandle) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'text-link';
-      btn.textContent = `Reconnect "${state.savedFolderHandle.name}"`;
-      btn.addEventListener('click', handleReconnectFolder);
-      note.appendChild(btn);
-    }
-    sectionsWrap.appendChild(note);
-  }
+  const renderSections = (filter = null) => {
+    if (state.mosaicObserver) state.mosaicObserver.disconnect();
+    state.mosaicObserver = createMosaicObserver((p) => getPhotoSource(p));
+    sectionsWrap.replaceChildren();
 
-  for (let segIdx = 0; segIdx < trip.segments.length; segIdx++) {
-    const seg = trip.segments[segIdx];
-    const sec = document.createElement('section');
-    sec.className = 'focus-segment';
-    sec.dataset.segmentIdx = String(segIdx);
-
-    const head = document.createElement('div');
-    head.className = 'focus-segment-head';
-
-    const segTitle = document.createElement('h2');
-    segTitle.className = 'focus-segment-title';
-    segTitle.textContent = seg.place.label;
-
-    const segMeta = document.createElement('span');
-    segMeta.className = 'focus-segment-meta';
-    const segDates = seg.startDay === seg.endDay ? seg.startDay : `${seg.startDay} → ${seg.endDay}`;
-    segMeta.textContent = `${segDates} · ${seg.observedDays}d · ${seg.photoCount} photo${seg.photoCount === 1 ? '' : 's'}`;
-
-    head.append(segTitle, segMeta);
-    sec.appendChild(head);
-
-    const availablePhotos =
-      state.fileLookup.size > 0
-        ? (seg.photos || []).filter((p) => p.path && state.fileLookup.has(p.path))
-        : (seg.photos || []).filter((p) => Boolean(p.path));
-
-    if (availablePhotos.length > 0) {
-      const grid = document.createElement('div');
-      grid.className = 'mosaic-grid';
-
-      const INITIAL_COUNT = 6;
-      const BATCH_SIZE = 12;
-      const shown = new Set();
-      const initial = samplePhotosEvenly(availablePhotos, INITIAL_COUNT);
-      initial.forEach((p, idx) => {
-        shown.add(p.path);
-        grid.appendChild(buildMosaicTile(p, idx, seg.place.shortLabel, onTileImageLoaded));
-      });
-      sec.appendChild(grid);
-
-      const remaining = availablePhotos.filter((p) => !shown.has(p.path));
-      if (remaining.length > 0) {
-        let cursor = 0;
-        const moreRow = document.createElement('div');
-        moreRow.className = 'mosaic-more-row';
-        const moreBtn = document.createElement('button');
-        moreBtn.type = 'button';
-        moreBtn.className = 'text-link';
-        const updateLabel = () => {
-          const left = remaining.length - cursor;
-          if (left <= 0) {
-            moreRow.remove();
-            return;
-          }
-          moreBtn.textContent = `Show ${Math.min(BATCH_SIZE, left)} more (${left} remaining)`;
-        };
-        updateLabel();
-        moreBtn.addEventListener('click', () => {
-          const slice = remaining.slice(cursor, cursor + BATCH_SIZE);
-          const baseIdx = grid.children.length;
-          slice.forEach((p, i) => {
-            grid.appendChild(buildMosaicTile(p, baseIdx + i, seg.place.shortLabel, onTileImageLoaded));
-          });
-          cursor += slice.length;
-          updateLabel();
-        });
-        moreRow.appendChild(moreBtn);
-        sec.appendChild(moreRow);
+    if (!hasLivePhotoAccess() && state.sourceLabel !== 'Sample Archive') {
+      const note = document.createElement('div');
+      note.className = 'mosaic-reconnect-note';
+      const text = document.createElement('span');
+      text.textContent = state.savedFolderHandle
+        ? `Reconnect "${state.savedFolderHandle.name}" to load full photo thumbnails.`
+        : 'Open your photo folder in Library to display photo thumbnails.';
+      note.appendChild(text);
+      if (state.savedFolderHandle) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'text-link';
+        btn.textContent = `Reconnect "${state.savedFolderHandle.name}"`;
+        btn.addEventListener('click', handleReconnectFolder);
+        note.appendChild(btn);
       }
+      sectionsWrap.appendChild(note);
     }
 
-    sectionsWrap.appendChild(sec);
-  }
+    for (let segIdx = 0; segIdx < trip.segments.length; segIdx++) {
+      if (filter && filter.segIdx !== segIdx) continue;
+      const seg = trip.segments[segIdx];
+      const sec = document.createElement('section');
+      sec.className = 'focus-segment';
+      sec.dataset.segmentIdx = String(segIdx);
 
+      const head = document.createElement('div');
+      head.className = 'focus-segment-head';
+
+      const segTitle = document.createElement('h2');
+      segTitle.className = 'focus-segment-title';
+      segTitle.textContent =
+        filter?.kind === 'day'
+          ? `${seg.place.shortLabel || seg.place.label} · ${filter.dayLabel}`
+          : seg.place.label;
+
+      const segMeta = document.createElement('span');
+      segMeta.className = 'focus-segment-meta';
+
+      const rawPhotos =
+        filter?.kind === 'day'
+          ? (seg.photos || []).filter(
+              (p) => (p.day || (p.timestamp ? String(p.timestamp).slice(0, 10) : seg.startDay)) === filter.day,
+            )
+          : seg.photos || [];
+
+      const segDates =
+        filter?.kind === 'day'
+          ? filter.day
+          : seg.startDay === seg.endDay
+          ? seg.startDay
+          : `${seg.startDay} → ${seg.endDay}`;
+      const countLabel = `${rawPhotos.length} photo${rawPhotos.length === 1 ? '' : 's'}`;
+      segMeta.textContent =
+        filter?.kind === 'day' ? `${segDates} · ${countLabel}` : `${segDates} · ${seg.observedDays}d · ${countLabel}`;
+
+      if (filter) {
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'text-link';
+        resetBtn.textContent = 'Show all';
+        resetBtn.style.marginLeft = '12px';
+        resetBtn.addEventListener('click', () => {
+          state.sidebarActiveSubKey = null;
+          state.activeMosaicFilter = null;
+          applyMapDotFilter(null);
+          renderSections(null);
+          if (state.sidebarMode === 'trip-detail') renderSidebarTripDetail(trip);
+        });
+        segMeta.appendChild(resetBtn);
+      }
+
+      head.append(segTitle, segMeta);
+      sec.appendChild(head);
+
+      const availablePhotos =
+        state.fileLookup.size > 0
+          ? rawPhotos.filter((p) => p.path && state.fileLookup.has(p.path))
+          : rawPhotos.filter((p) => Boolean(p.path));
+
+      if (availablePhotos.length > 0) {
+        const grid = document.createElement('div');
+        grid.className = 'mosaic-grid';
+
+        const INITIAL_COUNT = filter ? 12 : 6;
+        const BATCH_SIZE = 12;
+        const shown = new Set();
+        const initial = samplePhotosEvenly(availablePhotos, INITIAL_COUNT);
+        initial.forEach((p, idx) => {
+          shown.add(p.path);
+          grid.appendChild(buildMosaicTile(p, idx, seg.place.shortLabel, onTileImageLoaded));
+        });
+        sec.appendChild(grid);
+
+        const remaining = availablePhotos.filter((p) => !shown.has(p.path));
+        if (remaining.length > 0) {
+          let cursor = 0;
+          const moreRow = document.createElement('div');
+          moreRow.className = 'mosaic-more-row';
+          const moreBtn = document.createElement('button');
+          moreBtn.type = 'button';
+          moreBtn.className = 'text-link';
+          const updateLabel = () => {
+            const left = remaining.length - cursor;
+            if (left <= 0) {
+              moreRow.remove();
+              return;
+            }
+            moreBtn.textContent = `Show ${Math.min(BATCH_SIZE, left)} more (${left} remaining)`;
+          };
+          updateLabel();
+          moreBtn.addEventListener('click', () => {
+            const slice = remaining.slice(cursor, cursor + BATCH_SIZE);
+            const baseIdx = grid.children.length;
+            slice.forEach((p, i) => {
+              grid.appendChild(buildMosaicTile(p, baseIdx + i, seg.place.shortLabel, onTileImageLoaded));
+            });
+            cursor += slice.length;
+            updateLabel();
+          });
+          moreRow.appendChild(moreBtn);
+          sec.appendChild(moreRow);
+        }
+      }
+
+      sectionsWrap.appendChild(sec);
+    }
+  };
+
+  state.rerenderMosaic = renderSections;
+  renderSections(null);
   els.tripFocus.appendChild(sectionsWrap);
 }
 
