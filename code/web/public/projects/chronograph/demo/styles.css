@@ -441,6 +441,78 @@ main {
   opacity: 0.48;
 }
 
+.timeline-item.is-exiting {
+  opacity: 0;
+  transform: translateX(-12px) scale(0.97);
+  pointer-events: none;
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.timeline-item.is-entering {
+  animation: timelineSlideIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--stagger, 0ms);
+}
+
+@keyframes timelineSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.timeline-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 5px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease;
+}
+
+.timeline-back-btn:hover {
+  color: var(--text);
+  border-color: var(--accent, var(--text));
+}
+
+.timeline-subtrip-item {
+  min-height: 54px;
+  padding: 9px 12px;
+}
+
+.timeline-day-item {
+  min-height: 44px;
+  padding: 7px 12px;
+  margin-left: 10px;
+  width: calc(100% - 10px);
+}
+
+.timeline-day-item::before {
+  left: -24px;
+  width: 5px;
+  height: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-item.is-exiting,
+  .timeline-item.is-entering {
+    animation: none;
+    transition: none;
+  }
+}
+
 .timeline-item-title {
   font-family: var(--font-display);
   font-size: 0.92rem;

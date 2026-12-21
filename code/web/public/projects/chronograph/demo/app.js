@@ -148,6 +148,8 @@ const state = {
   tripFilter: 'distinct_trip',
   visibleTrips: [],
   focusedIndex: 0,
+  sidebarMode: 'trips',
+  sidebarActiveSubKey: null,
   lastClusterResult: null,
   osmResolving: false,
   savedFolderHandle: null,
@@ -503,8 +505,187 @@ function resetTripSkeletonSlots() {
   els.sidebarTimelineList.replaceChildren(frag);
 }
 
-function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, scanning = false } = {}) {
+function formatDayLabel(dayStr) {
+  if (!dayStr) return '';
+  const dt = new Date(`${dayStr}T12:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return dayStr;
+  return dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+function exitTripDrilldown() {
+  state.sidebarMode = 'trips';
+  state.sidebarActiveSubKey = null;
+  const activeTrip = state.visibleTrips[state.focusedIndex] || null;
+  if (activeTrip) updateMapFraming(activeTrip);
+  renderSidebarTimeline(state.visibleTrips, {
+    interactive: true,
+    activeIndex: state.focusedIndex,
+    animateIn: true,
+  });
+}
+
+function drillIntoTrip(idx, clickedEl) {
+  if (state.navLocked || state.visibleTrips.length === 0) return;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const items = els.sidebarTimelineList ? [...els.sidebarTimelineList.querySelectorAll('.timeline-item')] : [];
+
+  const finish = () => {
+    state.sidebarMode = 'trip-detail';
+    state.sidebarActiveSubKey = null;
+    focusTripAt(idx);
+  };
+
+  if (reduced || items.length <= 1 || !clickedEl) {
+    finish();
+    return;
+  }
+
+  for (const item of items) {
+    if (item === clickedEl) {
+      item.classList.add('is-active');
+    } else {
+      item.classList.add('is-exiting');
+    }
+  }
+  setTimeout(finish, 210);
+}
+
+function renderSidebarTripDetail(trip) {
+  if (!els.sidebarTimelineList || !trip) return;
+  const segments = trip.segments || [];
+  const multiStop = segments.length > 1;
+  const totalDays = trip.durationDays || 1;
+  if (els.sidebarCount) {
+    els.sidebarCount.textContent = multiStop
+      ? `${segments.length} stops · ${totalDays}d`
+      : `${totalDays} day${totalDays === 1 ? '' : 's'}`;
+  }
+
+  const frag = document.createDocumentFragment();
+  let staggerIdx = 0;
+
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'timeline-back-btn is-entering';
+  backBtn.style.setProperty('--stagger', '0ms');
+  backBtn.textContent = `← All trips (${state.visibleTrips.length})`;
+  backBtn.addEventListener('click', exitTripDrilldown);
+  frag.appendChild(backBtn);
+
+  // Pinned focused trip header card
+  const tripBtn = document.createElement('button');
+  tripBtn.type = 'button';
+  tripBtn.className = 'timeline-item is-active is-entering';
+  tripBtn.style.setProperty('--stagger', `${++staggerIdx * 28}ms`);
+  const tripTitle = document.createElement('div');
+  tripTitle.className = 'timeline-item-title';
+  tripTitle.textContent = trip.destinationLabel || trip.title || 'Journey';
+  const tripMeta = document.createElement('div');
+  tripMeta.className = 'timeline-item-meta';
+  const dateStr = trip.startDay === trip.endDay ? trip.startDay : `${trip.startDay} → ${trip.endDay}`;
+  tripMeta.textContent = `${dateStr} · ${trip.awayPhotoCount ?? trip.photoCount ?? 0} photos`;
+  tripBtn.append(tripTitle, tripMeta);
+  tripBtn.addEventListener('click', () => {
+    state.sidebarActiveSubKey = null;
+    updateMapFraming(trip);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderSidebarTripDetail(trip);
+  });
+  frag.appendChild(tripBtn);
+
+  // Subtrips / Stops and Days
+  segments.forEach((seg, segIdx) => {
+    const segKey = `seg:${segIdx}`;
+    if (multiStop) {
+      const segBtn = document.createElement('button');
+      segBtn.type = 'button';
+      segBtn.className =
+        'timeline-item timeline-subtrip-item is-entering' +
+        (state.sidebarActiveSubKey === segKey ? ' is-active' : '');
+      segBtn.style.setProperty('--stagger', `${Math.min(12, ++staggerIdx) * 32}ms`);
+
+      const t = document.createElement('div');
+      t.className = 'timeline-item-title';
+      t.textContent = seg.place?.shortLabel || seg.place?.label || `Stop ${segIdx + 1}`;
+      const m = document.createElement('div');
+      m.className = 'timeline-item-meta';
+      const sDates = seg.startDay === seg.endDay ? seg.startDay : `${seg.startDay} → ${seg.endDay}`;
+      m.textContent = `${sDates} · ${seg.observedDays}d · ${seg.photoCount} photos`;
+      segBtn.append(t, m);
+
+      segBtn.addEventListener('click', () => {
+        state.sidebarActiveSubKey = segKey;
+        updateMapFraming({ destinationLabel: seg.place?.shortLabel, segments: [seg], photos: seg.photos });
+        const targetSec = els.tripFocus.querySelector(`section[data-segment-idx="${segIdx}"]`);
+        targetSec?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        renderSidebarTripDetail(trip);
+      });
+      frag.appendChild(segBtn);
+    }
+
+    // Group photos in this segment by day
+    const dayMap = new Map();
+    for (const p of seg.photos || []) {
+      const d = p.day || (p.timestamp ? String(p.timestamp).slice(0, 10) : seg.startDay);
+      if (!d) continue;
+      let bucket = dayMap.get(d);
+      if (!bucket) {
+        bucket = { day: d, count: 0, latSum: 0, lonSum: 0, geoCount: 0, photos: [] };
+        dayMap.set(d, bucket);
+      }
+      bucket.count += 1;
+      bucket.photos.push(p);
+      if (isValidCoord(p.lat, p.lon)) {
+        bucket.latSum += p.lat;
+        bucket.lonSum += p.lon;
+        bucket.geoCount += 1;
+      }
+    }
+
+    const days = [...dayMap.values()].sort((a, b) => a.day.localeCompare(b.day));
+    for (const bucket of days) {
+      const dayKey = `day:${segIdx}:${bucket.day}`;
+      const dayBtn = document.createElement('button');
+      dayBtn.type = 'button';
+      dayBtn.className =
+        'timeline-item timeline-day-item is-entering' +
+        (state.sidebarActiveSubKey === dayKey ? ' is-active' : '');
+      dayBtn.style.setProperty('--stagger', `${Math.min(14, ++staggerIdx) * 30}ms`);
+
+      const t = document.createElement('div');
+      t.className = 'timeline-item-title';
+      t.textContent = formatDayLabel(bucket.day);
+      const m = document.createElement('div');
+      m.className = 'timeline-item-meta';
+      m.textContent = `${bucket.day} · ${bucket.count} photo${bucket.count === 1 ? '' : 's'}`;
+      dayBtn.append(t, m);
+
+      dayBtn.addEventListener('click', () => {
+        state.sidebarActiveSubKey = dayKey;
+        const dayLat = bucket.geoCount > 0 ? bucket.latSum / bucket.geoCount : seg.centroidLat;
+        const dayLon = bucket.geoCount > 0 ? bucket.lonSum / bucket.geoCount : seg.centroidLon;
+        updateMapFraming({
+          destinationLabel: `${seg.place?.shortLabel || trip.destinationLabel} · ${bucket.day}`,
+          segments: [{ centroidLat: dayLat, centroidLon: dayLon, place: seg.place }],
+          photos: bucket.photos,
+        });
+        const targetSec = els.tripFocus.querySelector(`section[data-segment-idx="${segIdx}"]`);
+        targetSec?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        renderSidebarTripDetail(trip);
+      });
+      frag.appendChild(dayBtn);
+    }
+  });
+
+  els.sidebarTimelineList.replaceChildren(frag);
+}
+
+function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, scanning = false, animateIn = false } = {}) {
   if (!els.sidebarTimelineList) return;
+  if (interactive && state.sidebarMode === 'trip-detail' && trips[activeIndex]) {
+    renderSidebarTripDetail(trips[activeIndex]);
+    return;
+  }
   if (els.sidebarCount) {
     els.sidebarCount.textContent = scanning
       ? `${trips.length} trip${trips.length === 1 ? '' : 's'}…`
@@ -514,7 +695,11 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
   trips.forEach((trip, idx) => {
     const el = document.createElement(interactive ? 'button' : 'div');
     if (interactive) el.type = 'button';
-    el.className = 'timeline-item' + (interactive && idx === activeIndex ? ' is-active' : '');
+    el.className =
+      'timeline-item' +
+      (interactive && idx === activeIndex ? ' is-active' : '') +
+      (animateIn ? ' is-entering' : '');
+    if (animateIn) el.style.setProperty('--stagger', `${Math.min(10, idx) * 24}ms`);
     const title = document.createElement('div');
     title.className = 'timeline-item-title';
     title.textContent = trip.destinationLabel || trip.title || 'Journey';
@@ -532,7 +717,7 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
 
     el.append(title, meta);
     if (interactive) {
-      el.addEventListener('click', () => focusTripAt(idx));
+      el.addEventListener('click', () => drillIntoTrip(idx, el));
     }
     frag.append(el);
   });
@@ -1233,7 +1418,7 @@ async function forgetSavedScan() {
 }
 
 function showFolderScan({ records, sourceLabel, scanMeta }) {
-  Object.assign(state, { records, sourceLabel, scanMeta });
+  Object.assign(state, { records, sourceLabel, scanMeta, sidebarMode: 'trips', sidebarActiveSubKey: null });
   state.focusedIndex = 0;
   renderMapLocations(records);
   renderClustering();
@@ -1527,9 +1712,11 @@ function renderFocusedTrip() {
     sectionsWrap.appendChild(note);
   }
 
-  for (const seg of trip.segments) {
+  for (let segIdx = 0; segIdx < trip.segments.length; segIdx++) {
+    const seg = trip.segments[segIdx];
     const sec = document.createElement('section');
     sec.className = 'focus-segment';
+    sec.dataset.segmentIdx = String(segIdx);
 
     const head = document.createElement('div');
     head.className = 'focus-segment-head';
@@ -1944,6 +2131,7 @@ async function init() {
     if (els.tripsDrawer.open || els.libraryDrawer.open || els.photoLightbox.open) return;
     if (e.key === 'ArrowLeft') focusTripAt(state.focusedIndex - 1);
     else if (e.key === 'ArrowRight') focusTripAt(state.focusedIndex + 1);
+    else if (e.key === 'Escape' && state.sidebarMode === 'trip-detail') exitTripDrilldown();
   });
 
   const savedHome = readSavedHome();
