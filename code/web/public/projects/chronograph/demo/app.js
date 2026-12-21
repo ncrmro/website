@@ -1454,7 +1454,18 @@ function renderFocusedTrip() {
   state.activeReflectionCleanup = reflectionCtrl.destroy;
   addRefBtn.addEventListener('click', () => reflectionCtrl.openComposer());
 
-  header.append(eyebrow, title, itinerary, actions, reflectionCtrl.element);
+  const row = document.createElement('div');
+  row.className = 'trip-hero-row';
+
+  const identity = document.createElement('div');
+  identity.className = 'trip-hero-identity';
+  identity.append(title, eyebrow);
+  if (trip.itinerary && trip.itinerary !== trip.destinationLabel) {
+    identity.append(itinerary);
+  }
+
+  row.append(identity, actions);
+  header.append(row, reflectionCtrl.element);
   if (els.tripHeroCaption) {
     els.tripHeroCaption.replaceChildren(header);
     els.tripHeroCaption.hidden = false;

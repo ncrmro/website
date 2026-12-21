@@ -1632,14 +1632,66 @@ footer {
 }
 
 .trip-hero-caption {
-  padding: 20px 24px 22px;
+  padding: 12px 18px;
   border-top: 1px solid var(--hairline);
 }
 
 .trip-hero-caption .trip-focus-header {
-  margin-bottom: 0;
-  padding-bottom: 0;
-  border-bottom: none;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.trip-hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 18px;
+  width: 100%;
+}
+
+.trip-hero-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  min-width: 0;
+}
+
+.trip-hero-caption .trip-focus-title {
+  margin: 0;
+  font-size: clamp(1.1rem, 1.8vw, 1.35rem);
+  line-height: 1.2;
+}
+
+.trip-hero-caption .trip-eyebrow {
+  margin: 0;
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.trip-hero-caption .trip-focus-itinerary {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.trip-hero-caption .trip-focus-actions {
+  margin: 0;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.trip-hero-caption .reflections-wrap:empty {
+  display: none;
 }
 
 .scan-stage-map {
