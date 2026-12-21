@@ -57,6 +57,7 @@ import { evaluatePublishGate } from './semantic-index.js?v=63';
 import { createManifestWatcher } from './manifest-watcher.js?v=64';
 import { extractTopoPolygons, renderVectorMapCanvas } from './vector-map.js?v=69';
 import { createMapLibreController } from './maplibre-map.js?v=81';
+import { layoutTiledMosaic } from './tiled-mosaic.js?v=86';
 import {
   aggregateColorProfile,
   getSavedTheme,
@@ -217,6 +218,7 @@ const els = {
   resetOptsBtn: document.getElementById('reset-opts-btn'),
   photoLightbox: document.getElementById('photo-lightbox'),
   lightboxImg: document.getElementById('lightbox-img'),
+  lightboxVideo: document.getElementById('lightbox-video'),
   lightboxCaption: document.getElementById('lightbox-caption'),
   lightboxClose: document.getElementById('lightbox-close'),
 };
@@ -248,6 +250,12 @@ const state = {
   savedFolderPerm: 'prompt',
   interruptedProgress: null,
   fileLookup: new Map(),
+  liveVideoLookup: new Map(),
+  liveVideoUrlCache: new Map(),
+  liveVideoMisses: new Set(),
+  liveFocusObserver: null,
+  activeLiveTile: null,
+  hoveredLiveTile: null,
   mosaicObserver: null,
   scrollSpyObserver: null,
   scrollSpyTimer: null,
@@ -1967,6 +1975,7 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
     clearPhotoThumbCache();
   }
   state.fileLookup.clear();
+  clearLiveVideoCache();
 
   const fileQueue = staticEntries
     ? [...staticEntries].sort((a, b) => entryPriorityScore(b) - entryPriorityScore(a))
@@ -1975,7 +1984,13 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
 
   if (staticEntries) {
     for (const item of fileQueue) {
-      if (item.path) state.fileLookup.set(item.path, item.file || item.handle);
+      if (item.path) {
+        const ref = item.file || item.handle;
+        state.fileLookup.set(item.path, ref);
+        if (isLiveVideoPath(item.path)) {
+          state.liveVideoLookup.set(photoStemKey(item.path), ref);
+        }
+      }
     }
   }
 
@@ -2077,6 +2092,9 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
                       discovered += 1;
                       const item = { handle, path: relPath };
                       state.fileLookup.set(relPath, handle);
+                      if (isLiveVideoPath(relPath)) {
+                        state.liveVideoLookup.set(photoStemKey(relPath), handle);
+                      }
                       fileQueue.push(item);
                       notifyScanners();
                     }
@@ -2499,14 +2517,250 @@ function showReconnectToastIfNeeded() {
   els.reconnectToast.hidden = false;
 }
 
+function photoStemKey(filePath) {
+  if (!filePath || typeof filePath !== 'string') return '';
+  const dot = filePath.lastIndexOf('.');
+  const slash = filePath.lastIndexOf('/');
+  const stem = dot > slash ? filePath.slice(0, dot) : filePath;
+  return stem.toLowerCase();
+}
+
+function isLiveVideoPath(filePath) {
+  return typeof filePath === 'string' && /\.(mov|mp4|m4v)$/i.test(filePath);
+}
+
+function clearLiveVideoCache() {
+  stopActiveLiveTile();
+  for (const url of state.liveVideoUrlCache.values()) {
+    try { URL.revokeObjectURL(url); } catch {}
+  }
+  state.liveVideoUrlCache.clear();
+  state.liveVideoLookup.clear();
+  state.liveVideoMisses.clear();
+}
+
+async function resolveLiveVideoFile(photoPath) {
+  const stem = photoStemKey(photoPath);
+  if (!stem || state.liveVideoMisses.has(stem)) return null;
+  const direct = state.liveVideoLookup.get(stem);
+  if (direct) {
+    try {
+      return typeof direct.getFile === 'function' ? await direct.getFile() : direct;
+    } catch {
+      return null;
+    }
+  }
+  if (!state.savedFolderHandle || state.savedFolderPerm !== 'granted') return null;
+  // Probe sibling .MOV / .mov / .MP4 / .mp4 beside the photo in the granted folder
+  const parts = String(photoPath).split('/').filter(Boolean);
+  if (parts.length === 0) return null;
+  const filename = parts.pop();
+  const dot = filename.lastIndexOf('.');
+  const base = dot > 0 ? filename.slice(0, dot) : filename;
+  try {
+    let dir = state.savedFolderHandle;
+    for (const seg of parts) {
+      dir = await dir.getDirectoryHandle(seg);
+    }
+    for (const ext of ['.MOV', '.mov', '.MP4', '.mp4']) {
+      try {
+        const fh = await dir.getFileHandle(base + ext);
+        state.liveVideoLookup.set(stem, fh);
+        return await fh.getFile();
+      } catch {}
+    }
+  } catch {}
+  state.liveVideoMisses.add(stem);
+  return null;
+}
+
+async function getLiveVideoUrl(photoPath) {
+  const stem = photoStemKey(photoPath);
+  if (!stem) return null;
+  if (state.liveVideoUrlCache.has(stem)) {
+    return state.liveVideoUrlCache.get(stem);
+  }
+  const file = await resolveLiveVideoFile(photoPath);
+  if (!file) return null;
+  if (state.liveVideoUrlCache.size >= 24) {
+    const oldestKey = state.liveVideoUrlCache.keys().next().value;
+    if (oldestKey) {
+      try { URL.revokeObjectURL(state.liveVideoUrlCache.get(oldestKey)); } catch {}
+      state.liveVideoUrlCache.delete(oldestKey);
+    }
+  }
+  const url = URL.createObjectURL(file);
+  state.liveVideoUrlCache.set(stem, url);
+  return url;
+}
+
+function attachLiveMediaElements(tile) {
+  if (tile.dataset.hasLive === '1') return;
+  tile.dataset.hasLive = '1';
+  if (!tile.querySelector('.mosaic-tile-video')) {
+    const video = document.createElement('video');
+    video.className = 'mosaic-tile-video';
+    video.muted = true;
+    video.playsInline = true;
+    video.loop = true;
+    video.preload = 'none';
+    video.setAttribute('aria-hidden', 'true');
+    tile.appendChild(video);
+  }
+  if (!tile.querySelector('.mosaic-live-badge')) {
+    const badge = document.createElement('span');
+    badge.className = 'mosaic-live-badge mono';
+    badge.textContent = 'LIVE';
+    tile.appendChild(badge);
+  }
+}
+
+function stopActiveLiveTile() {
+  const prev = state.activeLiveTile;
+  if (!prev) return;
+  state.activeLiveTile = null;
+  prev.classList.remove('is-live-playing');
+  const v = prev.querySelector('.mosaic-tile-video');
+  if (v) {
+    try { v.pause(); } catch {}
+  }
+}
+
+async function activateLiveTile(tile) {
+  if (!tile || tile.dataset.hasLive !== '1') return;
+  if (state.activeLiveTile === tile) return;
+  stopActiveLiveTile();
+  state.activeLiveTile = tile;
+  const photoPath = tile.dataset.photoPath;
+  const url = await getLiveVideoUrl(photoPath);
+  if (!url || state.activeLiveTile !== tile || !tile.isConnected) return;
+  const video = tile.querySelector('.mosaic-tile-video');
+  if (!video) return;
+  if (video.src !== url) {
+    video.src = url;
+  }
+  try {
+    await video.play();
+    if (state.activeLiveTile === tile) {
+      tile.classList.add('is-live-playing');
+    } else {
+      video.pause();
+    }
+  } catch {
+    tile.classList.remove('is-live-playing');
+  }
+}
+
+function setupLiveFocusObserver(container) {
+  stopActiveLiveTile();
+  state.hoveredLiveTile = null;
+  if (state.liveFocusObserver) {
+    state.liveFocusObserver.disconnect();
+    state.liveFocusObserver = null;
+  }
+  if (typeof IntersectionObserver === 'undefined') return;
+
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  const visibleTiles = new Set();
+
+  const pickFocusLiveTile = () => {
+    if (state.hoveredLiveTile && state.hoveredLiveTile.isConnected && state.hoveredLiveTile.dataset.hasLive === '1') {
+      void activateLiveTile(state.hoveredLiveTile);
+      return;
+    }
+    if (reducedMotion) {
+      stopActiveLiveTile();
+      return;
+    }
+    const vh = window.innerHeight || 900;
+    const stickyTop = Math.min(360, vh * 0.4);
+    const bandCenter = stickyTop + (vh - stickyTop) * 0.45;
+    let bestTile = null;
+    let bestDist = Infinity;
+    for (const tile of visibleTiles) {
+      if (!tile.isConnected || tile.dataset.hasLive !== '1') continue;
+      const rect = tile.getBoundingClientRect();
+      if (rect.bottom <= stickyTop || rect.top >= vh) continue;
+      const center = (rect.top + rect.bottom) / 2;
+      const dist = Math.abs(center - bandCenter);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestTile = tile;
+      }
+    }
+    if (bestTile) {
+      void activateLiveTile(bestTile);
+    } else {
+      stopActiveLiveTile();
+    }
+  };
+
+  let probeCount = 0;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const tile = entry.target;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.35) {
+          visibleTiles.add(tile);
+          // On warm reload (no walk yet), opportunistically probe visible tiles for companion .MOV
+          if (
+            tile.dataset.hasLive !== '1' &&
+            state.liveVideoLookup.size === 0 &&
+            hasLivePhotoAccess() &&
+            probeCount < 16
+          ) {
+            const p = tile.dataset.photoPath;
+            if (p && !state.liveVideoMisses.has(photoStemKey(p))) {
+              probeCount += 1;
+              resolveLiveVideoFile(p).then((file) => {
+                if (file && tile.isConnected) {
+                  attachLiveMediaElements(tile);
+                  pickFocusLiveTile();
+                }
+              });
+            }
+          }
+        } else {
+          visibleTiles.delete(tile);
+        }
+      }
+      pickFocusLiveTile();
+    },
+    { threshold: [0, 0.35, 0.7] },
+  );
+
+  for (const tile of container.querySelectorAll('.mosaic-tile')) {
+    observer.observe(tile);
+  }
+  state.liveFocusObserver = observer;
+  container._pickFocusLiveTile = pickFocusLiveTile;
+}
+
 function openLightbox(photoPath, caption) {
   const handle = getPhotoSource(photoPath);
   els.lightboxCaption.textContent = caption;
   els.lightboxImg.removeAttribute('src');
+  els.lightboxImg.hidden = false;
+  if (els.lightboxVideo) {
+    els.lightboxVideo.pause();
+    els.lightboxVideo.removeAttribute('src');
+    els.lightboxVideo.hidden = true;
+  }
   els.photoLightbox.showModal();
   requestPhotoThumb(photoPath, handle, (err, url) => {
     if (!err && url) els.lightboxImg.src = url;
   });
+  if (els.lightboxVideo && (state.liveVideoLookup.has(photoStemKey(photoPath)) || hasLivePhotoAccess())) {
+    getLiveVideoUrl(photoPath).then((videoUrl) => {
+      if (!videoUrl || !els.photoLightbox.open) return;
+      els.lightboxVideo.src = videoUrl;
+      els.lightboxVideo.hidden = false;
+      els.lightboxImg.hidden = true;
+      els.lightboxVideo.play().catch(() => {});
+    });
+  }
 }
 
 function samplePhotosEvenly(photos, count) {
@@ -2519,13 +2773,10 @@ function samplePhotosEvenly(photos, count) {
   return out;
 }
 
-function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
+function buildMosaicTile(photo, placeLabel, onImageLoaded, { isHero = false } = {}) {
   const tile = document.createElement('button');
   tile.type = 'button';
-  tile.className = 'mosaic-tile';
-  if (tileIndex === 0) tile.classList.add('hero');
-  else if (tileIndex % 7 === 0) tile.classList.add('wide');
-  else if (tileIndex % 11 === 0) tile.classList.add('tall');
+  tile.className = 'mosaic-tile' + (isHero ? ' is-hero' : '');
 
   tile.dataset.photoPath = photo.path;
   const captionText = `${photo.timestamp || photo.day} · ${placeLabel}${photo.filename ? ` · ${photo.filename}` : ''}`;
@@ -2539,10 +2790,28 @@ function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
   }, { once: true });
   tile.appendChild(img);
 
+  if (state.liveVideoLookup.has(photoStemKey(photo.path))) {
+    attachLiveMediaElements(tile);
+  }
+
   const cap = document.createElement('span');
   cap.className = 'mosaic-tile-caption';
   cap.textContent = photo.day;
   tile.appendChild(cap);
+
+  tile.addEventListener('mouseenter', () => {
+    if (tile.dataset.hasLive === '1') {
+      state.hoveredLiveTile = tile;
+      void activateLiveTile(tile);
+    }
+  });
+  tile.addEventListener('mouseleave', () => {
+    if (state.hoveredLiveTile === tile) {
+      state.hoveredLiveTile = null;
+      const wrap = tile.closest('.focus-sections');
+      wrap?._pickFocusLiveTile?.();
+    }
+  });
 
   tile.addEventListener('click', () => {
     if (tile.dataset.thumbNeedsReconnect === '1' && !hasLivePhotoAccess()) {
@@ -2889,21 +3158,45 @@ function renderFocusedTrip(previewTrip = null) {
       const availablePhotos = rawPhotos.filter((p) => Boolean(p.path));
 
       if (availablePhotos.length > 0) {
-        const grid = document.createElement('div');
-        grid.className = 'mosaic-grid';
+        const tiledWrap = document.createElement('div');
+        tiledWrap.className = 'mosaic-tiled-wrap';
 
-        const INITIAL_COUNT = filter ? 12 : 6;
-        const BATCH_SIZE = 12;
+        const appendTiledRows = (photosSlice, rowOffset) => {
+          const rows = layoutTiledMosaic(photosSlice, { rowOffset });
+          for (const row of rows) {
+            const rowEl = document.createElement('div');
+            rowEl.className = `mosaic-row is-${row.heightTier}`;
+            for (const col of row.columns) {
+              const colEl = document.createElement('div');
+              colEl.className = 'mosaic-col';
+              colEl.style.flex = `${col.weight} 1 0%`;
+              for (const p of col.items) {
+                const tileEl = buildMosaicTile(
+                  p,
+                  seg.place.shortLabel,
+                  (img) => {
+                    onTileImageLoaded(img);
+                    applySectionColor();
+                  },
+                  { isHero: col.isHero },
+                );
+                colEl.appendChild(tileEl);
+                state.liveFocusObserver?.observe(tileEl);
+              }
+              rowEl.appendChild(colEl);
+            }
+            tiledWrap.appendChild(rowEl);
+          }
+          return rows.length;
+        };
+
+        const INITIAL_COUNT = filter ? 14 : 9;
+        const BATCH_SIZE = 14;
         const shown = new Set();
         const initial = samplePhotosEvenly(availablePhotos, INITIAL_COUNT);
-        initial.forEach((p, idx) => {
-          shown.add(p.path);
-          grid.appendChild(buildMosaicTile(p, idx, seg.place.shortLabel, (img) => {
-            onTileImageLoaded(img);
-            applySectionColor();
-          }));
-        });
-        sec.appendChild(grid);
+        initial.forEach((p) => shown.add(p.path));
+        let renderedRows = appendTiledRows(initial, 0);
+        sec.appendChild(tiledWrap);
 
         const remaining = availablePhotos.filter((p) => !shown.has(p.path));
         if (remaining.length > 0) {
@@ -2925,13 +3218,7 @@ function renderFocusedTrip(previewTrip = null) {
           updateLabel();
           moreBtn.addEventListener('click', () => {
             const slice = remaining.slice(cursor, cursor + BATCH_SIZE);
-            const baseIdx = grid.children.length;
-            slice.forEach((p, i) => {
-              grid.appendChild(buildMosaicTile(p, baseIdx + i, seg.place.shortLabel, (img) => {
-                onTileImageLoaded(img);
-                applySectionColor();
-              }));
-            });
+            renderedRows += appendTiledRows(slice, renderedRows);
             cursor += slice.length;
             updateLabel();
           });
@@ -2942,6 +3229,8 @@ function renderFocusedTrip(previewTrip = null) {
 
       sectionsWrap.appendChild(sec);
     }
+
+    setupLiveFocusObserver(sectionsWrap);
 
     // Progressive scroll-spy: when viewing the full trip (!filter), scrolling through
     // segments auto-selects the active sidebar stop/days and smoothly zooms/filters the map.
@@ -3735,6 +4024,14 @@ async function init() {
   });
   els.closeLibraryBtn.addEventListener('click', () => els.libraryDrawer.close());
   els.lightboxClose.addEventListener('click', () => els.photoLightbox.close());
+  els.photoLightbox.addEventListener('close', () => {
+    if (els.lightboxVideo) {
+      els.lightboxVideo.pause();
+      els.lightboxVideo.removeAttribute('src');
+      els.lightboxVideo.hidden = true;
+    }
+    els.lightboxImg.hidden = false;
+  });
 
   for (const dlg of [els.tripsDrawer, els.libraryDrawer]) {
     dlg.addEventListener('close', () => {
