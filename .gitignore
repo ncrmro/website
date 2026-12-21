@@ -33,3 +33,4 @@ yarn-error.log*
 # Agent and workflow scratch
 .claude/worktrees/
 .deepwork/
+TASK.md
