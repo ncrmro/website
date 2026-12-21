@@ -552,13 +552,15 @@ function updateMapFraming(focusedTrip = undefined) {
     const lonSpan = isSub
       ? Math.max(3.2, rawLonSpan * 1.4 + 1.4)
       : Math.max(8.0, rawLonSpan * 1.35 + 3.2);
-    const ratio = Math.min(1, Math.max(0, (latSpan - 4) / 80));
-    H = Math.round(Math.min(VH, 360 + ratio * 110));
+    // Cap map height by viewport (~34vh, 240-320px) and keep constant between trip & sub-trip
+    // so day clicks zoom smoothly without reflowing content below.
+    const maxMapH = Math.max(240, Math.min(320, Math.round((window.innerHeight || 900) * 0.34)));
+    H = Math.round(Math.min(VH, maxMapH));
 
-    const vScale = H / (VH * (latSpan / 180));
-    const hScale = rawLonSpan < 160 ? 360 / lonSpan : 1;
+    const vScale = Math.max(1, H - 32) / (VH * (latSpan / 180));
+    const hScale = rawLonSpan < 160 ? Math.max(1, W - 32) / (W * (lonSpan / 360)) : 1;
     const maxScale = isSub ? 28.0 : 24.0;
-    s = Math.max(1.8, Math.min(maxScale, Math.min(vScale, hScale)));
+    s = Math.max(1.0, Math.min(maxScale, Math.min(vScale, hScale)));
     midLat = focusBounds.midLat;
     midLon = focusBounds.midLon;
   } else if (!b || b.count === 0) {
@@ -834,7 +836,7 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
-let atifRecorder = createAtifRecorder({ appVersion: 'v66', runKind: 'warm-restore' });
+let atifRecorder = createAtifRecorder({ appVersion: 'v67', runKind: 'warm-restore' });
 const computeGraph = createComputeGraph({
   concurrency: 2,
   onAttempt(attempt) {
@@ -961,7 +963,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
-    atifRecorder = createAtifRecorder({ appVersion: 'v66', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
+    atifRecorder = createAtifRecorder({ appVersion: 'v67', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
   }
   const stateChanged = task.state !== nextState;
   if (stateChanged) {
@@ -1099,9 +1101,8 @@ function renderSidebarTripDetail(trip, { animate = true } = {}) {
   if (els.navJourneysBtn) els.navJourneysBtn.hidden = false;
   if (els.navJourneysLabel) els.navJourneysLabel.textContent = `← All trips (${state.visibleTrips.length})`;
   if (els.sidebarCount) {
-    els.sidebarCount.textContent = multiStop
-      ? `${segments.length} stops · ${totalDays}d`
-      : `${totalDays} day${totalDays === 1 ? '' : 's'}`;
+    els.sidebarCount.textContent = '';
+    els.sidebarCount.hidden = true;
   }
 
   const animClass = animate ? ' is-entering' : '';
@@ -1233,6 +1234,7 @@ function renderSidebarTimeline(trips, { interactive = false, activeIndex = -1, s
   if (els.navJourneysBtn) els.navJourneysBtn.hidden = trips.length === 0 && !scanning;
   if (els.navJourneysLabel) els.navJourneysLabel.textContent = 'Journeys';
   if (els.sidebarCount) {
+    els.sidebarCount.hidden = false;
     els.sidebarCount.textContent = scanning
       ? `${trips.length} trip${trips.length === 1 ? '' : 's'}…`
       : `${trips.length} trip${trips.length === 1 ? '' : 's'}`;
@@ -2235,12 +2237,8 @@ function renderFocusedTrip(previewTrip = null) {
   const identity = document.createElement('div');
   identity.className = 'trip-hero-identity';
   identity.append(title, eyebrow);
-  if (trip.itinerary && trip.itinerary !== trip.destinationLabel) {
-    identity.append(itinerary);
-  }
 
   row.append(identity);
-  if (!previewTrip) row.append(actions);
   header.append(row);
   if (els.tripHeroCaption) {
     els.tripHeroCaption.replaceChildren(header);
@@ -2257,7 +2255,11 @@ function renderFocusedTrip(previewTrip = null) {
   narrative.textContent = buildTripPreview(trip, state.osmCache);
   narrative.hidden = !narrative.textContent;
   reflectionsCard.appendChild(narrative);
-  if (reflectionCtrl) reflectionsCard.appendChild(reflectionCtrl.element);
+  if (reflectionCtrl) {
+    const footerActions = reflectionCtrl.element.querySelector('.narrative-editor-footer, .reflection-actions');
+    if (footerActions) footerActions.appendChild(copyBtn);
+    reflectionsCard.appendChild(reflectionCtrl.element);
+  }
   els.tripFocus.appendChild(reflectionsCard);
 
   void synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, narrative });
@@ -2397,13 +2399,9 @@ function renderFocusedTrip(previewTrip = null) {
 
       const segNarration = document.createElement('p');
       segNarration.className = 'focus-segment-narration';
-      const initialNarration = cachedSub?.narration
-        || buildSubSectionOfflineDraft(trip, seg, {
-          day: filter?.kind === 'day' ? filter.day : null,
-          dayLabel: filter?.kind === 'day' ? filter.dayLabel : null,
-          photos: rawPhotos,
-          osmCache: state.osmCache,
-        });
+      // Only show section narration when synthesized LLM prose exists (don't restate segment meta)
+      const initialNarration =
+        cachedSub?.source && cachedSub.source !== 'offline-geo' ? cachedSub.narration : '';
       segNarration.textContent = initialNarration;
       segNarration.hidden = !initialNarration;
       sec.appendChild(segNarration);
@@ -2775,7 +2773,7 @@ async function synthesizeFocusedSubSection(trip, segment, segIdx, filter, photos
       sidebarTitleEl.textContent = result.title;
     }
   }
-  if (result.narration) {
+  if (result.narration && result.source !== 'offline-geo') {
     segNarration.textContent = result.narration;
     segNarration.hidden = false;
   }
