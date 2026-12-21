@@ -9,6 +9,7 @@ import {
   deleteScan,
   loadCachedFiles,
   loadGeocodeCache,
+  loadLatestCachedScan,
   loadPartialScanFromCache,
   loadReflectionCounts,
   readFolderHandle,
@@ -17,7 +18,7 @@ import {
   saveFolderHandle,
   saveScan,
   saveScanProgressBatch,
-} from './scan-cache.js';
+} from './scan-cache.js?v=48';
 import {
   getSavedTheme,
   setTheme,
@@ -1095,15 +1096,46 @@ function renderLiveClusterPreview(records, stats) {
   }
 }
 
-async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = null }) {
+async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = null, background = false }) {
   setBusy(true);
   if (els.libraryDrawer?.open) els.libraryDrawer.close();
+
+  const cachedFiles = await loadCachedFiles(sourceLabel).catch(() => new Map());
+
+  // Fast-load from IndexedDB before walking the folder so trips & map appear immediately.
+  if (cachedFiles.size > 0 && (state.records.length === 0 || state.sourceLabel !== sourceLabel)) {
+    const cachedRecords = [];
+    const cachedSkipReasons = {};
+    let cachedSkipped = 0;
+    for (const entry of cachedFiles.values()) {
+      if (entry.ok && entry.record) {
+        cachedRecords.push(entry.record);
+      } else {
+        cachedSkipped += 1;
+        const reason = entry.reason || 'no_exif';
+        cachedSkipReasons[reason] = (cachedSkipReasons[reason] || 0) + 1;
+      }
+    }
+    if (cachedRecords.length > 0) {
+      showFolderScan({
+        records: cachedRecords,
+        sourceLabel,
+        scanMeta: { scanned: cachedFiles.size, skipped: cachedSkipped, skipReasons: cachedSkipReasons },
+      });
+    }
+  }
+
+  const preserveView =
+    (background || cachedFiles.size > 0) &&
+    state.records.length > 0 &&
+    state.sourceLabel === sourceLabel;
 
   const records = [];
   const skipReasons = {};
   let scanned = 0;
   let skipped = 0;
   let resumed = 0;
+  let newRecordsFound = 0;
   let discovered = staticEntries ? staticEntries.length : 0;
   let foldersWalked = 0;
   let walkDone = !dirHandle;
@@ -1115,8 +1147,10 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
   let lastClusterUpdate = startedAt;
   let lastCheckpoint = startedAt;
 
-  resetMapLocations();
-  clearPhotoThumbCache();
+  if (!preserveView) {
+    resetMapLocations();
+    clearPhotoThumbCache();
+  }
   state.fileLookup.clear();
 
   const fileQueue = staticEntries
@@ -1135,18 +1169,22 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
     skipReasons[reason] = (skipReasons[reason] || 0) + 1;
   };
 
-  showScanProgress(
-    dirHandle ? 'Streaming…' : 'Scanning · 0%',
-    dirHandle
-      ? `Streaming "${sourceLabel}" — walking folders & reading EXIF in parallel…`
-      : `Scanning "${sourceLabel}" — 0 of ${discovered.toLocaleString()} files`,
-  );
-  if (staticEntries) {
-    els.scanProgress.max = Math.max(1, discovered);
-    els.scanProgress.value = 0;
+  if (preserveView) {
+    els.scanActivity.textContent = `Syncing "${sourceLabel}"…`;
+    els.scanActivity.hidden = false;
+  } else {
+    showScanProgress(
+      dirHandle ? 'Streaming…' : 'Scanning · 0%',
+      dirHandle
+        ? `Streaming "${sourceLabel}" — walking folders & reading EXIF in parallel…`
+        : `Scanning "${sourceLabel}" — 0 of ${discovered.toLocaleString()} files`,
+    );
+    if (staticEntries) {
+      els.scanProgress.max = Math.max(1, discovered);
+      els.scanProgress.value = 0;
+    }
   }
 
-  const cachedFiles = await loadCachedFiles(sourceLabel).catch(() => new Map());
   let pendingBatch = [];
   let checkpointChain = Promise.resolve();
 
@@ -1291,6 +1329,7 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
             } else {
               const res = await extractExifFromFile(file, item.path);
               if (res.ok) {
+                newRecordsFound += 1;
                 records.push(res.record);
                 queueMapLocation(res.record.lat, res.record.lon);
                 pendingBatch.push({
@@ -1324,7 +1363,7 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
       flushCheckpoint(false);
 
       const now = performance.now();
-      if (state.pendingMapPoints.length > 0 && now - lastMapFlush >= 200) {
+      if (!preserveView && state.pendingMapPoints.length > 0 && now - lastMapFlush >= 200) {
         lastMapFlush = now;
         flushMapLocations();
       }
@@ -1332,39 +1371,46 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
         lastUpdate = now;
         const denom = Math.max(1, discovered);
         const pct = Math.min(99, Math.floor((100 * scanned) / denom));
-        els.scanActivity.textContent = walkDone ? `Scanning · ${pct}%` : `Streaming · ${scanned.toLocaleString()}`;
-        if (walkDone) {
-          els.scanProgress.max = denom;
-          els.scanProgress.value = scanned;
-        }
-        const resumedNote = resumed > 0 ? ` · ${resumed.toLocaleString()} cached` : '';
-        const folderNote = foldersWalked > 0 ? ` · ${foldersWalked.toLocaleString()} folders` : '';
-        els.scanStatus.textContent = walkDone
-          ? `Scanning "${sourceLabel}" — ${scanned.toLocaleString()} of ${discovered.toLocaleString()} (${pct}%) · ${records.length.toLocaleString()} geotagged${resumedNote}`
-          : `Streaming "${sourceLabel}" — ${scanned.toLocaleString()} scanned of ${discovered.toLocaleString()} found${folderNote} · ${records.length.toLocaleString()} geotagged${resumedNote}`;
+        if (preserveView) {
+          const newNote = newRecordsFound > 0 ? ` · +${newRecordsFound.toLocaleString()} new` : '';
+          els.scanActivity.textContent = walkDone
+            ? `Syncing · ${pct}%${newNote}`
+            : `Syncing · ${scanned.toLocaleString()}${newNote}`;
+        } else {
+          els.scanActivity.textContent = walkDone ? `Scanning · ${pct}%` : `Streaming · ${scanned.toLocaleString()}`;
+          if (walkDone) {
+            els.scanProgress.max = denom;
+            els.scanProgress.value = scanned;
+          }
+          const resumedNote = resumed > 0 ? ` · ${resumed.toLocaleString()} cached` : '';
+          const folderNote = foldersWalked > 0 ? ` · ${foldersWalked.toLocaleString()} folders` : '';
+          els.scanStatus.textContent = walkDone
+            ? `Scanning "${sourceLabel}" — ${scanned.toLocaleString()} of ${discovered.toLocaleString()} (${pct}%) · ${records.length.toLocaleString()} geotagged${resumedNote}`
+            : `Streaming "${sourceLabel}" — ${scanned.toLocaleString()} scanned of ${discovered.toLocaleString()} found${folderNote} · ${records.length.toLocaleString()} geotagged${resumedNote}`;
 
-        updateStepperProgress({
-          scanned,
-          discovered,
-          geotagged: records.length,
-          foldersWalked,
-          walkDone,
-          elapsedMs: now - startedAt,
-        });
-
-        if (
-          now - lastClusterUpdate >= LIVE_CLUSTER_INTERVAL_MS &&
-          records.length !== lastClusteredCount
-        ) {
-          lastClusterUpdate = now;
-          lastClusteredCount = records.length;
-          renderLiveClusterPreview(records, {
+          updateStepperProgress({
             scanned,
             discovered,
+            geotagged: records.length,
             foldersWalked,
             walkDone,
             elapsedMs: now - startedAt,
           });
+
+          if (
+            now - lastClusterUpdate >= LIVE_CLUSTER_INTERVAL_MS &&
+            records.length !== lastClusteredCount
+          ) {
+            lastClusterUpdate = now;
+            lastClusteredCount = records.length;
+            renderLiveClusterPreview(records, {
+              scanned,
+              discovered,
+              foldersWalked,
+              walkDone,
+              elapsedMs: now - startedAt,
+            });
+          }
         }
         await new Promise((r) => setTimeout(r, 0));
       }
@@ -1372,21 +1418,23 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
   };
 
   await Promise.all([walkPromise, ...Array.from({ length: workerCount }, () => scanWorker())]);
-  flushMapLocations();
-  renderLiveClusterPreview(records, {
-    scanned,
-    discovered,
-    foldersWalked,
-    walkDone: true,
-    elapsedMs: performance.now() - startedAt,
-    final: true,
-  });
+  if (!preserveView) {
+    flushMapLocations();
+    renderLiveClusterPreview(records, {
+      scanned,
+      discovered,
+      foldersWalked,
+      walkDone: true,
+      elapsedMs: performance.now() - startedAt,
+      final: true,
+    });
+  }
   flushCheckpoint(true);
   await checkpointChain;
 
   const scan = { records, sourceLabel, scanMeta: { scanned, skipped, skipReasons } };
   try {
-    if (scanned > 0 && !skipReasons.read_error) {
+    if (records.length > 0) {
       const savedAt = await saveScan(scan);
       els.forgetScanBtn.hidden = false;
       els.cacheStatus.textContent = `Saved in this browser · ${new Date(savedAt).toLocaleString()}`;
@@ -1397,15 +1445,17 @@ async function runScanPipeline({ sourceLabel, staticEntries = null, dirHandle = 
     finishScanProgress();
     setBusy(false);
   }
-  showFolderScan(scan);
+  if (!preserveView || newRecordsFound > 0 || records.length !== state.records.length) {
+    showFolderScan(scan);
+  }
 }
 
 async function processEntries(entries, sourceLabel) {
   await runScanPipeline({ sourceLabel, staticEntries: entries });
 }
 
-async function scanDirectoryHandle(dirHandle) {
-  await runScanPipeline({ sourceLabel: dirHandle.name, dirHandle });
+async function scanDirectoryHandle(dirHandle, { background = false } = {}) {
+  await runScanPipeline({ sourceLabel: dirHandle.name, dirHandle, background });
   await updateReconnectButton(dirHandle, null);
 }
 
@@ -1418,8 +1468,23 @@ async function handleOpenFolder() {
   try {
     const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
     await saveFolderHandle(dirHandle).catch(() => {});
+    state.savedFolderHandle = dirHandle;
+    state.savedFolderPerm = 'granted';
     await updateReconnectButton(dirHandle, null);
-    await scanDirectoryHandle(dirHandle);
+
+    // Fast-load saved scan for this folder from IndexedDB before incremental sync.
+    if (state.records.length === 0 || state.sourceLabel !== dirHandle.name) {
+      const saved = await readScan().catch(() => null);
+      if (saved && saved.sourceLabel === dirHandle.name && saved.records?.length > 0) {
+        showFolderScan(saved);
+      } else {
+        const partial = await loadPartialScanFromCache(dirHandle.name).catch(() => null);
+        if (partial && partial.records?.length > 0) showFolderScan(partial);
+      }
+    }
+
+    const useBackground = state.records.length > 0 && state.sourceLabel === dirHandle.name;
+    await scanDirectoryHandle(dirHandle, { background: useBackground });
   } catch (err) {
     setBusy(false);
     finishScanProgress();
@@ -1445,14 +1510,18 @@ async function handleReconnectFolder() {
       return;
     }
     state.savedFolderPerm = 'granted';
-    // If we already have a complete scan (no newer interrupted progress) and user
-    // clicked Reconnect from the focus view or hero, just refresh thumbnails!
+    // Fast-load from IndexedDB if nothing is rendered yet.
+    if (state.records.length === 0) {
+      const partial = await loadPartialScanFromCache(dirHandle.name).catch(() => null);
+      if (partial && partial.records?.length > 0) showFolderScan(partial);
+    }
     const needsScan =
       Boolean(state.interruptedProgress) ||
       state.records.length === 0 ||
       els.libraryDrawer?.open;
     if (needsScan) {
-      await scanDirectoryHandle(dirHandle);
+      const useBackground = state.records.length > 0 && state.sourceLabel === dirHandle.name;
+      await scanDirectoryHandle(dirHandle, { background: useBackground });
     } else {
       setBusy(false);
       await updateReconnectButton(dirHandle, null);
@@ -2291,15 +2360,25 @@ async function init() {
       showFolderScan(scan);
       els.forgetScanBtn.hidden = false;
       els.cacheStatus.textContent = `Saved in this browser · ${new Date(scan.savedAt).toLocaleString()}`;
-    } else if (state.manualHome) {
-      renderHome([], readClusteringOptions());
+    } else {
+      const cachedFallback = await loadLatestCachedScan(savedHandle?.name || null).catch(() => null);
+      if (cachedFallback && cachedFallback.records.length > 0) {
+        showFolderScan(cachedFallback);
+        els.forgetScanBtn.hidden = false;
+        els.cacheStatus.textContent = `Loaded ${cachedFallback.records.length.toLocaleString()} geotagged photos from IndexedDB cache.`;
+        if (savedHandle && state.savedFolderPerm === 'granted') {
+          autoResumeHandle = savedHandle;
+        }
+      } else if (state.manualHome) {
+        renderHome([], readClusteringOptions());
+      }
     }
   } finally {
     setBusy(false);
     syncIntroOnboarding();
   }
   if (autoResumeHandle) {
-    scanDirectoryHandle(autoResumeHandle);
+    scanDirectoryHandle(autoResumeHandle, { background: state.records.length > 0 });
   }
 }
 

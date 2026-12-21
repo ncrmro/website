@@ -182,6 +182,23 @@ export async function loadPartialScanFromCache(sourceLabel) {
   };
 }
 
+export async function loadLatestCachedScan(preferredSourceLabel = null) {
+  if (preferredSourceLabel) {
+    const preferred = await loadPartialScanFromCache(preferredSourceLabel);
+    if (preferred && preferred.records.length > 0) return preferred;
+  }
+  const sourceLabel = await withDb(FILE_STORE, 'readonly', (tx, setResult) => {
+    const req = tx.objectStore(FILE_STORE).openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      setResult(cursor?.value?.sourceLabel || null);
+    };
+    return req;
+  });
+  if (!sourceLabel || sourceLabel === preferredSourceLabel) return null;
+  return loadPartialScanFromCache(sourceLabel);
+}
+
 export function loadCachedFiles(sourceLabel) {
   return withDb(FILE_STORE, 'readonly', (tx, setResult) => {
     const map = new Map();
