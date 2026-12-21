@@ -2,12 +2,14 @@ import { DEFAULT_OPTIONS, clusterPhotos, formatCoords, isValidCoord, lookupPlace
 import { classifyFileExtension, extractExifFromFile } from './exif.js';
 import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js';
 import {
+  buildSubSectionOfflineDraft,
   buildTripPreview,
   buildTripSummary,
   formatCleanTripTitle,
   generateHeuristicQuestions,
+  generateSubSectionSynthesis,
   generateTripSynthesis,
-} from './prompt-suggester.js?v=57';
+} from './prompt-suggester.js?v=59';
 import { clearPhotoThumbCache, createMosaicObserver, requestPhotoThumb } from './photo-thumbs.js';
 import { createReflectionSection, stableTripKey } from './reflections.js?v=51';
 import {
@@ -28,7 +30,7 @@ import {
   saveScanProgressBatch,
 } from './scan-cache.js?v=56';
 import { createAtifRecorder, formatDurationCompact } from './atif-recorder.js?v=56';
-import { formatCleanSubTripTitle, screenImageForPii } from './pii-ocr-gate.js?v=58';
+import { formatCleanSubTripTitle, screenImageSafety } from './pii-ocr-gate.js?v=59';
 import {
   getSavedTheme,
   setTheme,
@@ -165,8 +167,10 @@ const state = {
   activeMosaicFilter: null,
   rerenderMosaic: null,
   focusedTripWork: null,
+  subSectionWork: null,
   previewTrip: null,
   synthesisCache: new Map(),
+  subSynthesisCache: new Map(),
   navLocked: false,
   reflectionCounts: new Map(),
   pendingUrlState: null,
@@ -1965,7 +1969,7 @@ function samplePhotosEvenly(photos, count) {
   return out;
 }
 
-function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
+function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded, onAutoHidden) {
   const tile = document.createElement('button');
   tile.type = 'button';
   tile.className = 'mosaic-tile';
@@ -1982,8 +1986,14 @@ function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
   img.loading = 'lazy';
   img.addEventListener('load', () => {
     if (onImageLoaded) onImageLoaded(img);
-    screenImageForPii(img, photo.path).then((verdict) => {
-      if (verdict?.hold && !tile.dataset.piiRevealed) {
+    screenImageSafety(img, photo.path).then((verdict) => {
+      if (verdict?.autoHide && !tile.dataset.sensitiveRevealed) {
+        tile.classList.add('is-auto-hidden');
+        tile.hidden = true;
+        onAutoHidden?.(tile, verdict);
+        return;
+      }
+      if (verdict?.holdPii && !tile.dataset.piiRevealed) {
         tile.classList.add('is-pii-held');
         if (!tile.querySelector('.mosaic-pii-badge')) {
           const badge = document.createElement('span');
@@ -2187,6 +2197,8 @@ function renderFocusedTrip(previewTrip = null) {
   sectionsWrap.className = 'focus-sections';
 
   const renderSections = (filter = null) => {
+    state.subSectionWork?.abort();
+    state.subSectionWork = null;
     if (state.mosaicObserver) state.mosaicObserver.disconnect();
     state.mosaicObserver = createMosaicObserver((p) => getPhotoSource(p));
     sectionsWrap.replaceChildren();
@@ -2220,12 +2232,17 @@ function renderFocusedTrip(previewTrip = null) {
       const head = document.createElement('div');
       head.className = 'focus-segment-head';
 
+      const subKey = filter?.kind === 'day'
+        ? `${tripKey}|day|${segIdx}|${filter.day}`
+        : `${tripKey}|stop|${segIdx}`;
+      const cachedSub = state.subSynthesisCache.get(subKey);
+
       const segTitle = document.createElement('h2');
       segTitle.className = 'focus-segment-title';
-      segTitle.textContent =
-        filter?.kind === 'day'
+      segTitle.textContent = cachedSub?.title
+        || (filter?.kind === 'day'
           ? `${seg.place.shortLabel || seg.place.label} · ${filter.dayLabel}`
-          : seg.place.label;
+          : formatCleanSubTripTitle(seg, state.osmCache));
 
       const segMeta = document.createElement('span');
       segMeta.className = 'focus-segment-meta';
@@ -2247,6 +2264,33 @@ function renderFocusedTrip(previewTrip = null) {
       segMeta.textContent =
         filter?.kind === 'day' ? `${segDates} · ${countLabel}` : `${segDates} · ${seg.observedDays}d · ${countLabel}`;
 
+      const hiddenTiles = [];
+      let showingHidden = false;
+      const hiddenToggleBtn = document.createElement('button');
+      hiddenToggleBtn.type = 'button';
+      hiddenToggleBtn.className = 'text-link';
+      hiddenToggleBtn.style.marginLeft = '12px';
+      hiddenToggleBtn.hidden = true;
+      hiddenToggleBtn.addEventListener('click', () => {
+        showingHidden = !showingHidden;
+        for (const t of hiddenTiles) {
+          t.hidden = !showingHidden;
+          if (showingHidden) t.dataset.sensitiveRevealed = '1';
+          else delete t.dataset.sensitiveRevealed;
+        }
+        hiddenToggleBtn.textContent = showingHidden
+          ? `Hide ${hiddenTiles.length} sensitive`
+          : `${hiddenTiles.length} hidden`;
+      });
+      const onTileAutoHidden = (tile) => {
+        if (!hiddenTiles.includes(tile)) hiddenTiles.push(tile);
+        hiddenToggleBtn.hidden = false;
+        hiddenToggleBtn.textContent = showingHidden
+          ? `Hide ${hiddenTiles.length} sensitive`
+          : `${hiddenTiles.length} hidden`;
+      };
+      segMeta.appendChild(hiddenToggleBtn);
+
       if (filter) {
         const resetBtn = document.createElement('button');
         resetBtn.type = 'button';
@@ -2266,6 +2310,29 @@ function renderFocusedTrip(previewTrip = null) {
       head.append(segTitle, segMeta);
       sec.appendChild(head);
 
+      const segNarration = document.createElement('p');
+      segNarration.className = 'focus-segment-narration';
+      const initialNarration = cachedSub?.narration
+        || (filter
+          ? buildSubSectionOfflineDraft(trip, seg, {
+              day: filter.kind === 'day' ? filter.day : null,
+              dayLabel: filter.kind === 'day' ? filter.dayLabel : null,
+              photos: rawPhotos,
+              osmCache: state.osmCache,
+            })
+          : '');
+      segNarration.textContent = initialNarration;
+      segNarration.hidden = !initialNarration;
+      sec.appendChild(segNarration);
+
+      if (filter) {
+        void synthesizeFocusedSubSection(trip, seg, segIdx, filter, rawPhotos, {
+          subKey,
+          segTitle,
+          segNarration,
+        });
+      }
+
       const availablePhotos =
         state.fileLookup.size > 0
           ? rawPhotos.filter((p) => p.path && state.fileLookup.has(p.path))
@@ -2281,7 +2348,7 @@ function renderFocusedTrip(previewTrip = null) {
         const initial = samplePhotosEvenly(availablePhotos, INITIAL_COUNT);
         initial.forEach((p, idx) => {
           shown.add(p.path);
-          grid.appendChild(buildMosaicTile(p, idx, seg.place.shortLabel, onTileImageLoaded));
+          grid.appendChild(buildMosaicTile(p, idx, seg.place.shortLabel, onTileImageLoaded, onTileAutoHidden));
         });
         sec.appendChild(grid);
 
@@ -2306,7 +2373,7 @@ function renderFocusedTrip(previewTrip = null) {
             const slice = remaining.slice(cursor, cursor + BATCH_SIZE);
             const baseIdx = grid.children.length;
             slice.forEach((p, i) => {
-              grid.appendChild(buildMosaicTile(p, baseIdx + i, seg.place.shortLabel, onTileImageLoaded));
+              grid.appendChild(buildMosaicTile(p, baseIdx + i, seg.place.shortLabel, onTileImageLoaded, onTileAutoHidden));
             });
             cursor += slice.length;
             updateLabel();
@@ -2515,6 +2582,66 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
     updateTask('llm', 'done', `${modelLabel}`, null, {
       modelName: modelLabel,
       metrics: { source: synthesis.source, questions: synthesis.questions?.length || 0 },
+    });
+  }
+}
+
+async function synthesizeFocusedSubSection(trip, segment, segIdx, filter, photos, { subKey, segTitle, segNarration }) {
+  const controller = new AbortController();
+  state.subSectionWork = controller;
+  const { signal } = controller;
+
+  let result = state.subSynthesisCache.get(subKey);
+  if (!result) {
+    const online = navigator.onLine;
+    const allowOnnxDownload = state.localFirstMode === 'full' && online;
+    const label = filter.kind === 'day' ? (filter.dayLabel || filter.day) : (segment.place?.shortLabel || 'stop');
+    updateTask('llm', 'active', `Writing ${label}…`);
+    result = await generateSubSectionSynthesis(trip, segment, {
+      day: filter.kind === 'day' ? filter.day : null,
+      dayLabel: filter.kind === 'day' ? filter.dayLabel : null,
+      photos,
+      osmCache: state.osmCache,
+      online,
+      allowOnnxDownload,
+      signal,
+      onProgress: ({ message, progress }) => {
+        if (!signal.aborted) updateTask('llm', 'active', message, progress);
+      },
+    });
+    if (signal.aborted) return;
+    if (state.subSynthesisCache.size >= 60) {
+      state.subSynthesisCache.delete(state.subSynthesisCache.keys().next().value);
+    }
+    state.subSynthesisCache.set(subKey, result);
+  }
+
+  if (signal.aborted) return;
+  if (result.title) {
+    segTitle.textContent = result.title;
+    const sidebarSelector = filter.kind === 'day'
+      ? `[data-sub-key="day:${segIdx}:${filter.day}"] .sidebar-trip-title`
+      : `[data-sub-key="stop:${segIdx}"] .sidebar-trip-title`;
+    const sidebarTitleEl = els.sidebarTimeline?.querySelector(sidebarSelector);
+    if (sidebarTitleEl && result.source !== 'offline-geo') {
+      sidebarTitleEl.textContent = result.title;
+    }
+  }
+  if (result.narration) {
+    segNarration.textContent = result.narration;
+    segNarration.hidden = false;
+  }
+
+  if (result.source === 'offline-geo') {
+    updateTask('llm', 'skipped', 'Local geography fallback (no local LLM)', null, {
+      modelName: 'offline-geo',
+      metrics: { source: result.source, scope: filter.kind },
+    });
+  } else {
+    const modelLabel = result.model || result.source || 'On-device LLM';
+    updateTask('llm', 'done', `${modelLabel} · ${filter.kind === 'day' ? filter.dayLabel : segment.place?.shortLabel || 'stop'}`, null, {
+      modelName: modelLabel,
+      metrics: { source: result.source, scope: filter.kind },
     });
   }
 }

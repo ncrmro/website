@@ -895,3 +895,146 @@ export async function generateTripSynthesis(trip, { osmCache, online = true, all
   }
   return fallback;
 }
+
+const SUB_SECTION_SYNTHESIS_PROMPT = `You write concise section titles and quiet travel journal narrations for a single stop or single day within a trip.
+Return:
+Line 1: Title: <2-5 word grounded title using the place name or local neighborhood>
+Line 2: <1-2 plain, grounded sentences describing this stop or day based ONLY on the facts provided>
+Rules:
+- Never invent people, meals, weather, or events not in the facts.
+- Never use raw coordinates, photo-count stats-speak ("concentrated output"), or AI clichés ("tapestry", "unforgettable", "vibrant", "delve").
+- Keep it calm, specific, and human.`;
+
+function computeTimeSpanNote(photos = []) {
+  const times = photos
+    .map((p) => {
+      const m = String(p.timestamp || '').match(/[T ](\d{2}:\d{2})/);
+      return m ? m[1] : null;
+    })
+    .filter(Boolean)
+    .sort();
+  if (times.length < 2) return null;
+  const first = times[0];
+  const last = times[times.length - 1];
+  if (first === last) return null;
+  return `${first}–${last}`;
+}
+
+export function buildSubSectionSummary(trip, segment, { day = null, dayLabel = null, photos = [], osmCache = null } = {}) {
+  const place = segment?.place?.shortLabel || segment?.place?.label || 'Stop';
+  const region = segment?.place?.label || place;
+  const osmKey =
+    typeof segment?.centroidLat === 'number' && typeof segment?.centroidLon === 'number'
+      ? `${segment.centroidLat.toFixed(2)},${segment.centroidLon.toFixed(2)}`
+      : null;
+  const cached = osmKey && osmCache ? osmCache.get(osmKey) : null;
+  const localArea = [cached?.neighbourhood, cached?.suburb, cached?.tourism, cached?.natural]
+    .filter((v) => v && /^[\x20-\x7E\u00C0-\u024F]+$/.test(v) && !place.toLowerCase().includes(v.toLowerCase()))
+    .slice(0, 2);
+  const timeSpan = computeTimeSpanNote(photos);
+  const lines = [
+    `Trip: ${formatCleanTripTitle(trip)} (${trip.startDay} to ${trip.endDay})`,
+    `Focus: ${day ? `Single day ${dayLabel || day} (${day})` : `Stop ${segment.startDay} to ${segment.endDay} (${segment.observedDays || 1}d)`}`,
+    `Place: ${region}`,
+  ];
+  if (localArea.length) lines.push(`Local context: ${localArea.join(', ')}`);
+  lines.push(`Frames captured: ${photos.length}${timeSpan ? ` (${timeSpan})` : ''}`);
+  return lines.join('\n');
+}
+
+export function buildSubSectionOfflineDraft(trip, segment, { day = null, dayLabel = null, photos = [], osmCache = null } = {}) {
+  const place = segment?.place?.shortLabel || segment?.place?.label || 'this stop';
+  const osmKey =
+    typeof segment?.centroidLat === 'number' && typeof segment?.centroidLon === 'number'
+      ? `${segment.centroidLat.toFixed(2)},${segment.centroidLon.toFixed(2)}`
+      : null;
+  const cached = osmKey && osmCache ? osmCache.get(osmKey) : null;
+  const hood = cached?.neighbourhood || cached?.suburb || cached?.tourism || cached?.natural || null;
+  const cleanHood =
+    hood && /^[\x20-\x7E\u00C0-\u024F]+$/.test(hood) && !place.toLowerCase().includes(hood.toLowerCase())
+      ? hood
+      : null;
+  const timeSpan = computeTimeSpanNote(photos);
+  const where = cleanHood ? `${place}, around ${cleanHood}` : place;
+  if (day) {
+    const spanPart = timeSpan ? ` between ${timeSpan}` : '';
+    return `${dayLabel || day} in ${where}${spanPart}.`;
+  }
+  const daysNote = segment?.observedDays > 1 ? `${segment.observedDays} days in ${where}` : `A stop in ${where}`;
+  return `${daysNote} (${segment.startDay}${segment.endDay && segment.endDay !== segment.startDay ? ` to ${segment.endDay}` : ''}).`;
+}
+
+export async function generateSubSectionSynthesis(
+  trip,
+  segment,
+  { day = null, dayLabel = null, photos = [], osmCache = null, online = true, allowOnnxDownload = false, signal, onProgress } = {},
+) {
+  const place = segment?.place?.shortLabel || segment?.place?.label || 'Stop';
+  const fallbackTitle = day ? `${place} · ${dayLabel || day}` : (segment?.place?.label || place);
+  const fallback = {
+    title: fallbackTitle,
+    narration: buildSubSectionOfflineDraft(trip, segment, { day, dayLabel, photos, osmCache }),
+    source: 'offline-geo',
+  };
+
+  const summary = buildSubSectionSummary(trip, segment, { day, dayLabel, photos, osmCache });
+  const parse = (raw) => {
+    const lines = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) return null;
+    const titleMatch = lines[0].match(/^Title:\s*(.+)$/i);
+    const titleCandidate = (titleMatch?.[1] || '').replace(/^["']|["']$/g, '').trim();
+    if (titleMatch) lines.shift();
+    const prose = lines.filter((l) => !l.endsWith('?')).join(' ').trim();
+    const validNarration =
+      prose.length >= 16 && prose.length <= 280 &&
+      !/[°\[\]]/.test(prose) && !STATS_SPEAK_RE.test(prose) && !AI_SLOP_RE.test(prose);
+    const validTitle =
+      titleCandidate.length >= 3 && titleCandidate.length <= 64 &&
+      !/[°\[\]]/.test(titleCandidate) && !STATS_SPEAK_RE.test(titleCandidate) && !AI_SLOP_RE.test(titleCandidate);
+    if (!validNarration && !validTitle) return null;
+    return {
+      title: validTitle ? titleCandidate : fallback.title,
+      narration: validNarration ? prose : fallback.narration,
+    };
+  };
+
+  const api = globalThis.LanguageModel;
+  try {
+    if (!signal?.aborted && typeof api?.create === 'function' && typeof api.availability === 'function') {
+      const availability = await api.availability();
+      if (availability === 'available' || availability === 'readily') {
+        const session = await api.create({
+          initialPrompts: [{ role: 'system', content: SUB_SECTION_SYNTHESIS_PROMPT }],
+          signal,
+        });
+        try {
+          onProgress?.({ message: `Writing ${dayLabel || place} with Chrome Built-in AI…` });
+          const result = parse(await session.prompt(summary, { signal }));
+          if (result) return { ...result, source: 'chrome-ai', model: 'Chrome Built-in AI' };
+        } finally {
+          session.destroy?.();
+        }
+      }
+    }
+  } catch {
+    // Fall through to ONNX or offline fallback
+  }
+
+  if (!allowOnnxDownload || !online || signal?.aborted) return fallback;
+  const spec = selectLocalModel();
+  try {
+    const generator = await getTransformersPipeline(spec, onProgress);
+    if (signal?.aborted) return fallback;
+    onProgress?.({ message: `Writing ${dayLabel || place} with ${spec.shortName}…` });
+    const output = await generator([
+      { role: 'system', content: SUB_SECTION_SYNTHESIS_PROMPT },
+      { role: 'user', content: `${summary}\n\n/no_think` },
+    ], { max_new_tokens: 140, do_sample: false, return_full_text: false });
+    const generated = output?.[0]?.generated_text;
+    const result = parse(Array.isArray(generated) ? generated.at(-1)?.content : generated);
+    if (result) return { ...result, source: 'transformers-js', model: `${spec.shortName} (${spec.device})` };
+  } catch {
+    // Keep offline fallback
+  }
+  return fallback;
+}
