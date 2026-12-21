@@ -28,6 +28,7 @@ import {
   saveScanProgressBatch,
 } from './scan-cache.js?v=56';
 import { createAtifRecorder, formatDurationCompact } from './atif-recorder.js?v=56';
+import { formatCleanSubTripTitle, screenImageForPii } from './pii-ocr-gate.js?v=58';
 import {
   getSavedTheme,
   setTheme,
@@ -292,14 +293,14 @@ function applySubSelection(trip, { stop = null, day = null } = {}) {
         stopLabel: stopName,
         photoCount: found.photos.length,
       });
-      renderSidebarTripDetail(trip);
+      syncSidebarDetailSelection(trip, dayKey);
       return true;
     }
   }
 
   if (segIdx !== null) {
     const seg = segments[segIdx];
-    const stopName = seg.place?.shortLabel || seg.place?.label || `Stop ${segIdx + 1}`;
+    const stopName = formatCleanSubTripTitle(seg, state.osmCache);
     const segKey = `seg:${segIdx}`;
     state.sidebarActiveSubKey = segKey;
     const filter = { kind: 'stop', segIdx };
@@ -317,7 +318,7 @@ function applySubSelection(trip, { stop = null, day = null } = {}) {
       stopLabel: stopName,
       photoCount: seg.photoCount || 0,
     });
-    renderSidebarTripDetail(trip);
+    syncSidebarDetailSelection(trip, segKey);
     return true;
   }
 
@@ -975,7 +976,33 @@ function drillIntoTrip(idx, clickedEl) {
   setTimeout(finish, 210);
 }
 
-function renderSidebarTripDetail(trip) {
+function syncSidebarDetailSelection(trip, activeKey = null) {
+  if (!els.sidebarTimelineList || !trip) return;
+  const key = stableTripKey(trip);
+  if (els.sidebarTimelineList.dataset.detailTripKey !== key) {
+    renderSidebarTripDetail(trip, { animate: false });
+    return;
+  }
+  const targetKey = activeKey || 'trip';
+  for (const btn of els.sidebarTimelineList.querySelectorAll('.timeline-item[data-sub-key]')) {
+    btn.classList.toggle('is-active', btn.dataset.subKey === targetKey);
+  }
+}
+
+function updateSidebarDetailTitlesInPlace(trip, cleanTripTitle = null) {
+  if (!els.sidebarTimelineList || !trip) return;
+  if (els.sidebarTimelineList.dataset.detailTripKey !== stableTripKey(trip)) return;
+  const tripTitleEl = els.sidebarTimelineList.querySelector('.timeline-item[data-sub-key="trip"] .timeline-item-title');
+  if (tripTitleEl) tripTitleEl.textContent = cleanTripTitle || formatCleanTripTitle(trip);
+  for (const segBtn of els.sidebarTimelineList.querySelectorAll('.timeline-subtrip-item[data-seg-idx]')) {
+    const idx = Number(segBtn.dataset.segIdx);
+    const seg = trip.segments?.[idx];
+    const titleEl = segBtn.querySelector('.timeline-item-title');
+    if (seg && titleEl) titleEl.textContent = formatCleanSubTripTitle(seg, state.osmCache);
+  }
+}
+
+function renderSidebarTripDetail(trip, { animate = true } = {}) {
   if (!els.sidebarTimelineList || !trip) return;
   const segments = trip.segments || [];
   const multiStop = segments.length > 1;
@@ -986,13 +1013,14 @@ function renderSidebarTripDetail(trip) {
       : `${totalDays} day${totalDays === 1 ? '' : 's'}`;
   }
 
+  const animClass = animate ? ' is-entering' : '';
   const frag = document.createDocumentFragment();
   let staggerIdx = 0;
 
   const backBtn = document.createElement('button');
   backBtn.type = 'button';
-  backBtn.className = 'timeline-back-btn is-entering';
-  backBtn.style.setProperty('--stagger', '0ms');
+  backBtn.className = 'timeline-back-btn' + animClass;
+  if (animate) backBtn.style.setProperty('--stagger', '0ms');
   backBtn.textContent = `← All trips (${state.visibleTrips.length})`;
   backBtn.addEventListener('click', exitTripDrilldown);
   frag.appendChild(backBtn);
@@ -1000,8 +1028,9 @@ function renderSidebarTripDetail(trip) {
   // Pinned focused trip header card
   const tripBtn = document.createElement('button');
   tripBtn.type = 'button';
-  tripBtn.className = 'timeline-item is-active is-entering';
-  tripBtn.style.setProperty('--stagger', `${++staggerIdx * 28}ms`);
+  tripBtn.dataset.subKey = 'trip';
+  tripBtn.className = 'timeline-item' + (!state.sidebarActiveSubKey ? ' is-active' : '') + animClass;
+  if (animate) tripBtn.style.setProperty('--stagger', `${++staggerIdx * 28}ms`);
   const tripTitle = document.createElement('div');
   tripTitle.className = 'timeline-item-title';
   tripTitle.textContent = formatCleanTripTitle(trip);
@@ -1026,7 +1055,7 @@ function renderSidebarTripDetail(trip) {
       stopLabel: null,
       photoCount: trip.awayPhotoCount ?? trip.photoCount ?? 0,
     });
-    renderSidebarTripDetail(trip);
+    syncSidebarDetailSelection(trip, 'trip');
     syncUrlState({ push: true });
   });
   frag.appendChild(tripBtn);
@@ -1034,14 +1063,16 @@ function renderSidebarTripDetail(trip) {
   // Subtrips / Stops and Days
   segments.forEach((seg, segIdx) => {
     const segKey = `seg:${segIdx}`;
-    const stopName = seg.place?.shortLabel || seg.place?.label || `Stop ${segIdx + 1}`;
+    const stopName = formatCleanSubTripTitle(seg, state.osmCache);
     if (multiStop) {
       const segBtn = document.createElement('button');
       segBtn.type = 'button';
+      segBtn.dataset.subKey = segKey;
+      segBtn.dataset.segIdx = String(segIdx);
       segBtn.className =
-        'timeline-item timeline-subtrip-item is-entering' +
+        'timeline-item timeline-subtrip-item' + animClass +
         (state.sidebarActiveSubKey === segKey ? ' is-active' : '');
-      segBtn.style.setProperty('--stagger', `${Math.min(12, ++staggerIdx) * 32}ms`);
+      if (animate) segBtn.style.setProperty('--stagger', `${Math.min(12, ++staggerIdx) * 32}ms`);
 
       const t = document.createElement('div');
       t.className = 'timeline-item-title';
@@ -1084,10 +1115,11 @@ function renderSidebarTripDetail(trip) {
       const dayFriendly = formatDayLabel(bucket.day);
       const dayBtn = document.createElement('button');
       dayBtn.type = 'button';
+      dayBtn.dataset.subKey = dayKey;
       dayBtn.className =
-        'timeline-item timeline-day-item is-entering' +
+        'timeline-item timeline-day-item' + animClass +
         (state.sidebarActiveSubKey === dayKey ? ' is-active' : '');
-      dayBtn.style.setProperty('--stagger', `${Math.min(14, ++staggerIdx) * 30}ms`);
+      if (animate) dayBtn.style.setProperty('--stagger', `${Math.min(14, ++staggerIdx) * 30}ms`);
 
       const t = document.createElement('div');
       t.className = 'timeline-item-title';
@@ -1105,6 +1137,7 @@ function renderSidebarTripDetail(trip) {
     }
   });
 
+  els.sidebarTimelineList.dataset.detailTripKey = stableTripKey(trip);
   els.sidebarTimelineList.replaceChildren(frag);
 }
 
@@ -1947,9 +1980,20 @@ function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
   const img = document.createElement('img');
   img.alt = `${placeLabel} (${photo.day})`;
   img.loading = 'lazy';
-  if (onImageLoaded) {
-    img.addEventListener('load', () => onImageLoaded(img), { once: true });
-  }
+  img.addEventListener('load', () => {
+    if (onImageLoaded) onImageLoaded(img);
+    screenImageForPii(img, photo.path).then((verdict) => {
+      if (verdict?.hold && !tile.dataset.piiRevealed) {
+        tile.classList.add('is-pii-held');
+        if (!tile.querySelector('.mosaic-pii-badge')) {
+          const badge = document.createElement('span');
+          badge.className = 'mosaic-pii-badge';
+          badge.textContent = 'Held · possible PII (click to reveal)';
+          tile.appendChild(badge);
+        }
+      }
+    }).catch(() => {});
+  }, { once: true });
   tile.appendChild(img);
 
   const cap = document.createElement('span');
@@ -1957,7 +2001,15 @@ function buildMosaicTile(photo, tileIndex, placeLabel, onImageLoaded) {
   cap.textContent = photo.day;
   tile.appendChild(cap);
 
-  tile.addEventListener('click', () => openLightbox(photo.path, captionText));
+  tile.addEventListener('click', () => {
+    if (tile.classList.contains('is-pii-held')) {
+      tile.classList.remove('is-pii-held');
+      tile.dataset.piiRevealed = '1';
+      tile.querySelector('.mosaic-pii-badge')?.remove();
+      return;
+    }
+    openLightbox(photo.path, captionText);
+  });
   state.mosaicObserver?.observe(tile);
   return tile;
 }
@@ -2206,7 +2258,7 @@ function renderFocusedTrip(previewTrip = null) {
           state.activeMosaicFilter = null;
           applyMapDotFilter(null);
           renderSections(null);
-          if (state.sidebarMode === 'trip-detail') renderSidebarTripDetail(trip);
+          if (state.sidebarMode === 'trip-detail') syncSidebarDetailSelection(trip, null);
         });
         segMeta.appendChild(resetBtn);
       }
@@ -2376,12 +2428,12 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
   const online = navigator.onLine;
   const allowOsm = state.localFirstMode !== 'strict' && online;
   const allowOnnxDownload = state.localFirstMode === 'full' && online;
-  const targets = allowOsm ? collectFocusedTripTargets(trip, state.osmCache, 3) : [];
+  const targets = allowOsm ? collectFocusedTripTargets(trip, state.osmCache, 8) : [];
 
   if (targets.length > 0) {
     updateTask('llm', 'pending', 'Waiting for place context');
     updateTask('osm', 'active', `0 / ${targets.length} places`, 0);
-    const deadline = AbortSignal.timeout(8000);
+    const deadline = AbortSignal.timeout(12000);
     const result = await resolvePlacesWithOsm(targets, state.osmCache, {
       signal: AbortSignal.any([signal, deadline]),
       onProgress: ({ done, total, resolved, entry }) => {
@@ -2408,8 +2460,9 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
             `${segment.place?.shortLabel || 'Stop'} (${segment.observedDays || 1}d)`).join(' → ');
           title.title = title.textContent = formatCleanTripTitle(trip);
           itinerary.title = itinerary.textContent = trip.itinerary;
-          if (reflectionCtrl) renderTripsIndex();
+          if (reflectionCtrl && state.sidebarMode !== 'trip-detail') renderTripsIndex();
         }
+        updateSidebarDetailTitlesInPlace(trip);
         narrative.textContent = buildTripPreview(trip, state.osmCache);
         narrative.hidden = !narrative.textContent;
         reflectionCtrl?.refreshGeoContext(trip, state.osmCache);
@@ -2450,6 +2503,7 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
   title.title = title.textContent = synthesis.title;
   narrative.textContent = synthesis.draft;
   narrative.hidden = !synthesis.draft;
+  updateSidebarDetailTitlesInPlace(trip, synthesis.title);
   reflectionCtrl?.setTripQuestions(synthesis.questions);
   if (synthesis.source === 'offline-geo') {
     updateTask('llm', 'skipped', 'Local geography fallback (no local LLM)', null, {

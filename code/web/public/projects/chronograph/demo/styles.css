@@ -1394,6 +1394,25 @@ main {
   to { background-position: -200% 0; }
 }
 
+.mosaic-tile.is-pii-held img {
+  filter: blur(14px) brightness(0.75);
+  transform: scale(1.06);
+}
+
+.mosaic-pii-badge {
+  position: absolute;
+  inset: auto 8px 8px 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--glass-opaque) 86%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--hairline);
+  color: var(--text);
+  font-size: 0.7rem;
+  text-align: center;
+  pointer-events: none;
+}
+
 .mosaic-tile-caption {
   position: absolute;
   left: 0;
