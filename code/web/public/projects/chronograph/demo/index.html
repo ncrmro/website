@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=51" />
+  <link rel="stylesheet" href="./styles.css?v=52" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -28,7 +28,7 @@
       </div>
 
       <div class="header-right">
-        <button id="scan-activity" type="button" class="scan-pill" popovertarget="pipeline-tasks" hidden></button>
+        <button id="scan-activity" type="button" class="scan-pill" aria-controls="pipeline-tasks" aria-expanded="false" hidden></button>
         <label class="sr-only" for="theme-select">Appearance theme</label>
         <select id="theme-select" class="theme-select" aria-label="Appearance theme">
           <option value="japanese-glass">Japanese Glass</option>
@@ -41,14 +41,22 @@
     </div>
     <progress id="pipeline-progress" class="pipeline-progress" max="100" aria-label="Current task progress" hidden></progress>
     <span id="pipeline-announcement" class="sr-only" role="status"></span>
-    <section id="pipeline-tasks" class="pipeline-tasks" popover aria-label="Archive tasks">
-      <h2>Archive tasks</h2>
-      <ul id="pipeline-task-list"></ul>
-    </section>
   </header>
 
   <main id="app-main" class="workspace-shell">
     <aside id="timeline-sidebar" class="timeline-sidebar" aria-label="Trip timeline">
+      <section id="pipeline-tasks" class="pipeline-tasks" aria-label="Archive tasks" hidden>
+        <div class="pipeline-tasks-head">
+          <div class="pipeline-tasks-title-group">
+            <span class="eyebrow">Archive tasks</span>
+            <span id="pipeline-summary" class="pipeline-summary mono"></span>
+          </div>
+          <button id="pipeline-hide-btn" type="button" class="pipeline-hide-btn" aria-label="Hide archive tasks">Hide</button>
+        </div>
+        <progress id="pipeline-sidebar-progress" class="pipeline-sidebar-progress" max="100" aria-label="Archive task progress"></progress>
+        <ul id="pipeline-task-list"></ul>
+      </section>
+
       <div class="sidebar-head">
         <div class="sidebar-title-row">
           <span class="eyebrow">Journeys</span>
@@ -263,6 +271,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=51"></script>
+  <script type="module" src="./app.js?v=52"></script>
 </body>
 </html>

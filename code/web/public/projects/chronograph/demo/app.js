@@ -61,6 +61,9 @@ const els = {
   navHomeSince: document.getElementById('nav-home-since'),
   scanActivity: document.getElementById('scan-activity'),
   pipelineProgress: document.getElementById('pipeline-progress'),
+  pipelineSidebarProgress: document.getElementById('pipeline-sidebar-progress'),
+  pipelineSummary: document.getElementById('pipeline-summary'),
+  pipelineHideBtn: document.getElementById('pipeline-hide-btn'),
   pipelineTasks: document.getElementById('pipeline-tasks'),
   pipelineTaskList: document.getElementById('pipeline-task-list'),
   pipelineAnnouncement: document.getElementById('pipeline-announcement'),
@@ -713,12 +716,23 @@ for (const task of Object.values(pipeline)) {
   detail.hidden = true;
 }
 
+const pipelinePanelState = { userToggled: null };
+
 function renderPipelineActivity() {
-  const active = [pipeline.connect, pipeline.exif, pipeline.walk, pipeline.home,
-    pipeline.trips, pipeline.osm, pipeline.llm].find((task) => task.state === 'active');
+  const ordered = [pipeline.connect, pipeline.exif, pipeline.walk, pipeline.home,
+    pipeline.trips, pipeline.osm, pipeline.llm];
+  const active = ordered.find((task) => task.state === 'active');
+  const hadActivity = ordered.some((task) => task.state !== 'pending');
   els.pipelineProgress.hidden = !active;
-  const open = els.pipelineTasks.matches(':popover-open');
-  els.scanActivity.hidden = !active && !open;
+
+  // Show prominently above the left sidebar Journeys nav whenever tasks are active,
+  // unless the user explicitly clicked Hide; auto-collapse when idle unless manually opened.
+  const showPanel = (Boolean(active) && pipelinePanelState.userToggled !== false) ||
+    (hadActivity && pipelinePanelState.userToggled === true);
+  if (els.pipelineTasks) els.pipelineTasks.hidden = !showPanel;
+
+  els.scanActivity.hidden = !active && !showPanel;
+  els.scanActivity.setAttribute('aria-expanded', String(showPanel));
 
   const announcement = active ? `Doing: ${active.doing}` : '';
   if (els.pipelineAnnouncement.textContent !== announcement) {
@@ -731,12 +745,29 @@ function renderPipelineActivity() {
   if (els.scanActivity.dataset.compact !== compact) els.scanActivity.dataset.compact = compact;
   if (els.scanActivity.textContent !== label) els.scanActivity.textContent = label;
   els.scanActivity.title = label;
-  if (progress == null) els.pipelineProgress.removeAttribute('value');
-  else els.pipelineProgress.value = progress;
+
+  if (els.pipelineSummary) {
+    const doneCount = ordered.filter((t) => t.state === 'done').length;
+    els.pipelineSummary.textContent = active
+      ? (progress == null ? `${doneCount}/${ordered.length}` : `${progress}%`)
+      : 'Done';
+  }
+  for (const bar of [els.pipelineProgress, els.pipelineSidebarProgress]) {
+    if (!bar) continue;
+    if (progress == null) {
+      if (active) bar.removeAttribute('value');
+      else bar.value = 100;
+    } else {
+      bar.value = progress;
+    }
+  }
 }
 
 function updateTask(key, nextState, detail = '', progress = null) {
   const task = pipeline[key];
+  if (key === 'connect' && nextState === 'active') {
+    pipelinePanelState.userToggled = null;
+  }
   if (task.state !== nextState) {
     task.state = nextState;
     task.row.dataset.state = nextState;
@@ -748,7 +779,14 @@ function updateTask(key, nextState, detail = '', progress = null) {
   renderPipelineActivity();
 }
 
-els.pipelineTasks.addEventListener('toggle', renderPipelineActivity);
+els.scanActivity?.addEventListener('click', () => {
+  pipelinePanelState.userToggled = Boolean(els.pipelineTasks?.hidden);
+  renderPipelineActivity();
+});
+els.pipelineHideBtn?.addEventListener('click', () => {
+  pipelinePanelState.userToggled = false;
+  renderPipelineActivity();
+});
 
 function resetTripSkeletonSlots() {
   if (!els.sidebarTimelineList) return;
@@ -2508,7 +2546,7 @@ async function init() {
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || state.navLocked || els.pipelineTasks.matches(':popover-open')) return;
+    if (e.defaultPrevented || state.navLocked) return;
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     if (els.tripsDrawer.open || els.libraryDrawer.open || els.photoLightbox.open) return;
     if (e.key === 'ArrowLeft') focusTripAt(state.focusedIndex - 1);
