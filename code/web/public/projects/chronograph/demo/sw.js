@@ -1,18 +1,19 @@
 const CACHE_PREFIX = 'offline-trip-clustering-';
-const CACHE_NAME = CACHE_PREFIX + 'v68';
+const CACHE_NAME = CACHE_PREFIX + 'v69';
 
 const APP_SHELL_ASSETS = [
   './index.html',
   './about.html',
-  './styles.css?v=68',
-  './app.js?v=68',
+  './styles.css?v=69',
+  './app.js?v=69',
   './scan-cache.js?v=63',
   './atif-recorder.js?v=56',
   './compute-graph.js?v=63',
   './semantic-index.js?v=63',
   './manifest-watcher.js?v=64',
+  './vector-map.js?v=69',
   './url-state.js?v=49',
-  './geocode.js?v=63',
+  './geocode.js?v=69',
   './photo-thumbs.js?v=63',
   './thumb-worker.js?v=63',
   './theme-engine.js?v=63',
@@ -23,6 +24,8 @@ const APP_SHELL_ASSETS = [
   './manifest.webmanifest',
   './icon.svg',
   './data/gazetteer.json',
+  './data/landmarks.json',
+  './data/countries-50m.json',
   './data/demo-photos.json',
   './data/world-land.png',
 ];

@@ -1,6 +1,14 @@
-import { DEFAULT_OPTIONS, clusterPhotos, formatCoords, isValidCoord, lookupPlace } from './cluster.js';
+import {
+  DEFAULT_OPTIONS,
+  clusterPhotos,
+  formatCoords,
+  geocodeCellKey,
+  isValidCoord,
+  lookupOfflineLandmark,
+  lookupPlace,
+} from './cluster.js';
 import { classifyFileExtension, extractExifFromFile } from './exif.js';
-import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js?v=63';
+import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js?v=69';
 import {
   buildSubSectionOfflineDraft,
   buildTripPreview,
@@ -40,6 +48,7 @@ import { createAtifRecorder, formatDurationCompact } from './atif-recorder.js?v=
 import { createComputeGraph } from './compute-graph.js?v=63';
 import { evaluatePublishGate } from './semantic-index.js?v=63';
 import { createManifestWatcher } from './manifest-watcher.js?v=64';
+import { extractTopoPolygons, renderVectorMapCanvas } from './vector-map.js?v=69';
 import {
   aggregateColorProfile,
   getSavedTheme,
@@ -100,6 +109,7 @@ const els = {
   themeSelect: document.getElementById('theme-select'),
   openLibraryBtn: document.getElementById('open-library-btn'),
   scanMap: document.getElementById('scan-map'),
+  scanMapVector: document.getElementById('scan-map-vector'),
   scanMapViewport: document.getElementById('scan-map-viewport'),
   tripHeroCaption: document.getElementById('trip-hero-caption'),
   scanMapLocations: document.getElementById('scan-map-locations'),
@@ -162,6 +172,8 @@ const els = {
 
 const state = {
   gazetteer: [],
+  landmarks: [],
+  vectorMapRings: null,
   osmCache: new Map(),
   records: [],
   sourceLabel: '',
@@ -591,6 +603,20 @@ function updateMapFraming(focusedTrip = undefined) {
   els.scanMap.style.setProperty('--scan-map-h', `${H}px`);
   els.scanMapViewport.style.setProperty('--map-scale', s.toFixed(3));
   els.scanMapViewport.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${s.toFixed(3)})`;
+
+  if (state.vectorMapRings && els.scanMapVector) {
+    const rendered = renderVectorMapCanvas(els.scanMapVector, state.vectorMapRings, {
+      width: W,
+      height: H,
+      scale: s,
+      midLat,
+      midLon,
+      tx,
+      ty,
+      dark: document.documentElement.dataset.theme === 'sumi-dark',
+    });
+    if (rendered) els.scanMap.classList.add('has-vector');
+  }
 }
 
 function resetMapLocations() {
@@ -836,7 +862,7 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
-let atifRecorder = createAtifRecorder({ appVersion: 'v68', runKind: 'warm-restore' });
+let atifRecorder = createAtifRecorder({ appVersion: 'v69', runKind: 'warm-restore' });
 const computeGraph = createComputeGraph({
   concurrency: 2,
   onAttempt(attempt) {
@@ -963,7 +989,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
-    atifRecorder = createAtifRecorder({ appVersion: 'v68', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
+    atifRecorder = createAtifRecorder({ appVersion: 'v69', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
   }
   const stateChanged = task.state !== nextState;
   if (stateChanged) {
@@ -2598,46 +2624,93 @@ async function synthesizeFocusedTrip(trip, reflectionCtrl, { title, itinerary, n
   const online = navigator.onLine;
   const allowOsm = state.localFirstMode !== 'strict' && online;
   const allowOnnxDownload = state.localFirstMode === 'full' && online;
-  const targets = allowOsm ? collectFocusedTripTargets(trip, state.osmCache, 8) : [];
+
+  // Offline-first public landmarks pack: enrich matching stops immediately with 0 network calls
+  let offlineLandmarkHits = 0;
+  if (state.landmarks.length > 0) {
+    for (const seg of trip.segments || []) {
+      if (!isValidCoord(seg.centroidLat, seg.centroidLon)) continue;
+      const key = geocodeCellKey(seg.centroidLat, seg.centroidLon);
+      if (state.osmCache.get(key)?.enriched) continue;
+      const lm = lookupOfflineLandmark(seg.centroidLat, seg.centroidLon, state.landmarks);
+      if (lm) {
+        state.osmCache.set(key, {
+          key,
+          name: seg.place?.shortLabel || lm.name,
+          region: lm.region || seg.place?.region || null,
+          country: seg.place?.country || null,
+          landmark: lm.name,
+          placeKind: lm.kind,
+          source: 'offline-landmark',
+          enriched: true,
+        });
+        offlineLandmarkHits += 1;
+      }
+    }
+    if (offlineLandmarkHits > 0) {
+      narrative.textContent = buildTripPreview(trip, state.osmCache);
+      narrative.hidden = !narrative.textContent;
+      reflectionCtrl?.refreshGeoContext(trip, state.osmCache);
+      updateSidebarDetailTitlesInPlace(trip);
+    }
+  }
+
+  const activeStop = state.activeMosaicFilter ? state.activeMosaicFilter.segIdx : null;
+  const targets = allowOsm ? collectFocusedTripTargets(trip, state.osmCache, 8, { activeStop }) : [];
 
   if (targets.length > 0) {
     updateTask('llm', 'pending', 'Waiting for place context');
     updateTask('osm', 'active', `0 / ${targets.length} places`, 0);
     const deadline = AbortSignal.timeout(12000);
-    const result = await resolvePlacesWithOsm(targets, state.osmCache, {
-      signal: AbortSignal.any([signal, deadline]),
-      onProgress: ({ done, total, resolved, entry }) => {
-        if (signal.aborted) return;
-        updateTask('osm', 'active', `${done} / ${total} places · ${resolved} resolved`, Math.floor(100 * done / total));
-        if (!entry) return;
-
-        let labelChanged = false;
-        for (const segment of trip.segments || []) {
-          const place = lookupPlace(
-            segment.centroidLat, segment.centroidLon, state.gazetteer,
-            Number(els.gazRadius?.value || 55), state.osmCache,
-          );
-          if (!place) continue;
-          labelChanged ||= !segment.place?.matched && place.matched;
-          segment.place = place;
-        }
-        if (labelChanged) {
-          const stops = trip.segments.filter((segment) => segment.role !== 'transit_or_brief');
-          const route = stops.length ? stops : trip.segments;
-          const primary = route.find((segment) => segment.role === 'primary_destination') || route[0];
-          if (primary?.place?.label) trip.destinationLabel = primary.place.label;
-          trip.itinerary = route.map((segment) =>
-            `${segment.place?.shortLabel || 'Stop'} (${segment.observedDays || 1}d)`).join(' → ');
-          title.title = title.textContent = formatCleanTripTitle(trip);
-          itinerary.title = itinerary.textContent = trip.itinerary;
-          if (reflectionCtrl && state.sidebarMode !== 'trip-detail') renderTripsIndex();
-        }
-        updateSidebarDetailTitlesInPlace(trip);
-        narrative.textContent = buildTripPreview(trip, state.osmCache);
-        narrative.hidden = !narrative.textContent;
-        reflectionCtrl?.refreshGeoContext(trip, state.osmCache);
+    const osmArtifact = await computeGraph.schedule({
+      type: 'osm-place',
+      scopeId: `${stableTripKey(trip)}:${activeStop ?? 'all'}`,
+      scope: {
+        tripKey: stableTripKey(trip),
+        tripIndex: state.focusedIndex,
+        stop: activeStop,
       },
+      inputsHash: targets.map((t) => t.key).join('|'),
+      modelId: 'nominatim',
+      version: 'v69',
+      cacheable: false,
+      run: ({ signal: dagSignal }) =>
+        resolvePlacesWithOsm(targets, state.osmCache, {
+          signal: AbortSignal.any([signal, dagSignal, deadline]),
+          onProgress: ({ done, total, resolved, entry }) => {
+            if (signal.aborted || dagSignal.aborted) return;
+            updateTask('osm', 'active', `${done} / ${total} places · ${resolved} resolved`, Math.floor(100 * done / total));
+            if (!entry) return;
+
+            let labelChanged = false;
+            for (const segment of trip.segments || []) {
+              const place = lookupPlace(
+                segment.centroidLat, segment.centroidLon, state.gazetteer,
+                Number(els.gazRadius?.value || 55), state.osmCache,
+              );
+              if (!place) continue;
+              labelChanged ||= !segment.place?.matched && place.matched;
+              segment.place = place;
+            }
+            if (labelChanged) {
+              const stops = trip.segments.filter((segment) => segment.role !== 'transit_or_brief');
+              const route = stops.length ? stops : trip.segments;
+              const primary = route.find((segment) => segment.role === 'primary_destination') || route[0];
+              if (primary?.place?.label) trip.destinationLabel = primary.place.label;
+              trip.itinerary = route.map((segment) =>
+                `${segment.place?.shortLabel || 'Stop'} (${segment.observedDays || 1}d)`).join(' → ');
+              title.title = title.textContent = formatCleanTripTitle(trip);
+              itinerary.title = itinerary.textContent = trip.itinerary;
+              if (reflectionCtrl && state.sidebarMode !== 'trip-detail') renderTripsIndex();
+            }
+            updateSidebarDetailTitlesInPlace(trip);
+            narrative.textContent = buildTripPreview(trip, state.osmCache);
+            narrative.hidden = !narrative.textContent;
+            reflectionCtrl?.refreshGeoContext(trip, state.osmCache);
+          },
+        }),
     }).catch(() => null);
+    const result = osmArtifact?.value || null;
     if (signal.aborted) return;
     const outcome = deadline.aborted ? ' · Timed out' : result?.rateLimited ? ' · Rate limited' : '';
     updateTask('osm', result ? 'done' : 'failed', `${result?.resolved ?? 0} / ${targets.length} places resolved${outcome}`);
@@ -3152,6 +3225,13 @@ async function init() {
       readAtifTrace('latest').catch(() => null),
       readAtifTrace('cold').catch(() => null),
       loadGazetteer(),
+      fetch('./data/landmarks.json').then((r) => (r.ok ? r.json() : [])).then((d) => { state.landmarks = Array.isArray(d) ? d : []; }).catch(() => {}),
+      fetch('./data/countries-50m.json').then((r) => (r.ok ? r.json() : null)).then((topo) => {
+        if (topo) {
+          state.vectorMapRings = extractTopoPolygons(topo, 'countries');
+          updateMapFraming();
+        }
+      }).catch(() => {}),
     ]);
     if (savedAtif) lastSavedAtif = savedAtif;
     if (savedColdAtif) lastSavedColdAtif = savedColdAtif;

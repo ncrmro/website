@@ -2682,6 +2682,20 @@ footer {
   transition: height 950ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.scan-map-vector {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.scan-stage-map.has-vector .scan-map-viewport > img {
+  opacity: 0;
+}
+
 .scan-map-viewport {
   position: relative;
   width: 100%;
@@ -2737,7 +2751,21 @@ footer {
 
 @media (prefers-reduced-motion: reduce) {
   .scan-stage-map,
-  .scan-map-viewport {
+  .scan-map-vector {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.scan-stage-map.has-vector .scan-map-viewport > img {
+  opacity: 0;
+}
+
+.scan-map-viewport {
     transition: none;
   }
 }

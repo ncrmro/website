@@ -113,15 +113,19 @@ export function parseNominatimPlace(json) {
  * Collect up to `maxTargets` unique centroids for the currently focused trip
  * that have not yet been enriched with zoom=14 OSM place/landmark context.
  */
-export function collectFocusedTripTargets(trip, osmCache, maxTargets = 3) {
+export function collectFocusedTripTargets(trip, osmCache, maxTargets = 3, { activeStop = null } = {}) {
   if (!trip || !Array.isArray(trip.segments) || trip.segments.length === 0) return [];
   const targets = new Map();
   const segments = trip.segments;
+  const activeSeg = Number.isInteger(activeStop) && activeStop >= 0 && activeStop < segments.length
+    ? segments[activeStop]
+    : null;
   const primary = segments.find((s) => s.role === 'primary_destination') || segments[0];
   const ordered = [
-    ...(primary ? [primary] : []),
-    ...segments.filter((s) => s !== primary && s.role !== 'transit_or_brief'),
-    ...segments.filter((s) => s !== primary && s.role === 'transit_or_brief'),
+    ...(activeSeg ? [activeSeg] : []),
+    ...(primary && primary !== activeSeg ? [primary] : []),
+    ...segments.filter((s) => s !== activeSeg && s !== primary && s.role !== 'transit_or_brief'),
+    ...segments.filter((s) => s !== activeSeg && s !== primary && s.role === 'transit_or_brief'),
   ];
 
   for (const seg of ordered) {
@@ -136,6 +140,7 @@ export function collectFocusedTripTargets(trip, osmCache, maxTargets = 3) {
     const [rLat, rLon] = key.split(',').map(Number);
     targets.set(key, {
       key,
+      segIdx: segments.indexOf(seg),
       lat: rLat,
       lon: rLon,
       phase: seg === primary ? 'trip_title' : 'sub_stop',

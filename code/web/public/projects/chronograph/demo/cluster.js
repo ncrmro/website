@@ -173,6 +173,27 @@ function lowerBoundLat(list, targetLat, getLat) {
  * with optional fallback to a cached OpenStreetMap reverse-geocode Map.
  * Uses O(log N) latitude binary search.
  */
+/**
+ * Offline public landmark / national park / mountain lookup from bundled `./data/landmarks.json`.
+ * Tuple format: [lat, lon, name, kind, region, radiusKm]
+ */
+export function lookupOfflineLandmark(lat, lon, landmarks = []) {
+  if (!isValidCoord(lat, lon) || !Array.isArray(landmarks) || landmarks.length === 0) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (let i = 0; i < landmarks.length; i++) {
+    const entry = landmarks[i];
+    if (!Array.isArray(entry) || entry.length < 6) continue;
+    const [eLat, eLon, name, kind, region, radiusKm] = entry;
+    const d = haversineKm(lat, lon, eLat, eLon);
+    if (d <= radiusKm && d < bestDist) {
+      bestDist = d;
+      best = { name, kind, region, distanceKm: Math.round(d * 10) / 10, source: 'offline-landmark' };
+    }
+  }
+  return best;
+}
+
 export function lookupPlace(lat, lon, gazetteer = [], maxRadiusKm = 55, osmCache = null) {
   if (!isValidCoord(lat, lon)) {
     return {

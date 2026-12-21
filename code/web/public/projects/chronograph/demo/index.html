@@ -7,7 +7,7 @@
   <title>Trip Timeline</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./styles.css?v=68" />
+  <link rel="stylesheet" href="./styles.css?v=69" />
 </head>
 <body>
   <header class="top-bar topbar">
@@ -72,6 +72,7 @@
       <section id="live-scan-stage" class="live-scan-stage" aria-label="Archive workspace and world map">
         <div id="map-hero-glass" class="map-hero-glass">
           <figure id="scan-map" class="home-map scan-stage-map" aria-label="Live world photo map">
+            <canvas id="scan-map-vector" class="scan-map-vector" aria-hidden="true"></canvas>
             <div id="scan-map-viewport" class="scan-map-viewport">
               <img src="./data/world-land.png" width="960" height="480" alt="World map" />
               <div id="scan-map-locations" aria-hidden="true"></div>
@@ -324,6 +325,6 @@
     <span>Trip Timeline</span> · <a class="footer-link" href="./about.html">About &amp; privacy</a>
   </footer>
 
-  <script type="module" src="./app.js?v=68"></script>
+  <script type="module" src="./app.js?v=69"></script>
 </body>
 </html>
