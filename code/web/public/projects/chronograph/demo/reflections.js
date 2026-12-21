@@ -2,8 +2,8 @@ import {
   generateHeuristicQuestions,
   generateLocalAiQuestions,
   generateNarrativeDraft,
-} from './prompt-suggester.js?v=51';
-import { deleteReflection, loadReflectionsForTrip, saveReflection } from './scan-cache.js';
+} from './prompt-suggester.js?v=63';
+import { deleteReflection, loadReflectionsForTrip, saveReflection } from './scan-cache.js?v=63';
 
 const aiPromptCache = new Map();
 

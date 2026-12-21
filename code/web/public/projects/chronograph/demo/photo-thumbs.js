@@ -1,4 +1,4 @@
-import { readThumbEntry, saveThumbBlob } from './scan-cache.js?v=60';
+import { readThumbEntry, saveThumbBlob } from './scan-cache.js?v=63';
 
 /**
  * Strictly viewport-driven, off-main-thread, IndexedDB-cached thumbnail decoder.
@@ -60,7 +60,7 @@ function initWorkerPool() {
   }
   try {
     for (let i = 0; i < WORKER_COUNT; i += 1) {
-      const w = new Worker(new URL('./thumb-worker.js?v=60', import.meta.url), { type: 'module' });
+      const w = new Worker(new URL('./thumb-worker.js?v=63', import.meta.url), { type: 'module' });
       w.onmessage = (event) => {
         const { id, ok, blob, color, error } = event.data;
         const job = inFlightJobs.get(id);

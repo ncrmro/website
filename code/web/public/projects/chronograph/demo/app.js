@@ -1,6 +1,6 @@
 import { DEFAULT_OPTIONS, clusterPhotos, formatCoords, isValidCoord, lookupPlace } from './cluster.js';
 import { classifyFileExtension, extractExifFromFile } from './exif.js';
-import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js';
+import { collectFocusedTripTargets, collectUnmatchedTargets, resolvePlacesWithOsm } from './geocode.js?v=63';
 import {
   buildSubSectionOfflineDraft,
   buildTripPreview,
@@ -10,15 +10,15 @@ import {
   generateHeuristicQuestions,
   generateSubSectionSynthesis,
   generateTripSynthesis,
-} from './prompt-suggester.js?v=60';
+} from './prompt-suggester.js?v=63';
 import {
   clearPhotoThumbCache,
   createMosaicObserver,
   getCachedPhotoColor,
   onPhotoColorReady,
   requestPhotoThumb,
-} from './photo-thumbs.js?v=60';
-import { createReflectionSection, stableTripKey } from './reflections.js?v=51';
+} from './photo-thumbs.js?v=63';
+import { createReflectionSection, stableTripKey } from './reflections.js?v=63';
 import {
   clearScanProgress,
   deleteScan,
@@ -35,9 +35,10 @@ import {
   saveFolderHandle,
   saveScan,
   saveScanProgressBatch,
-} from './scan-cache.js?v=60';
+} from './scan-cache.js?v=63';
 import { createAtifRecorder, formatDurationCompact } from './atif-recorder.js?v=56';
-import { createComputeGraph } from './compute-graph.js?v=62';
+import { createComputeGraph } from './compute-graph.js?v=63';
+import { evaluatePublishGate } from './semantic-index.js?v=63';
 import {
   aggregateColorProfile,
   getSavedTheme,
@@ -46,7 +47,7 @@ import {
   setTheme,
   setTripColorProfile,
   updateAdaptiveThemeForTrip,
-} from './theme-engine.js?v=62';
+} from './theme-engine.js?v=63';
 import { parseUrlState, serializeUrlState } from './url-state.js?v=49';
 
 const HOME_STORAGE_KEY = 'browser-trip-clustering.home';
@@ -182,6 +183,7 @@ const state = {
   previewTrip: null,
   synthesisCache: new Map(),
   subSynthesisCache: new Map(),
+  semanticTags: new Map(),
   navLocked: false,
   reflectionCounts: new Map(),
   pendingUrlState: null,
@@ -779,7 +781,7 @@ for (const task of Object.values(pipeline)) {
 }
 
 const pipelinePanelState = { userToggled: null };
-let atifRecorder = createAtifRecorder({ appVersion: 'v62', runKind: 'warm-restore' });
+let atifRecorder = createAtifRecorder({ appVersion: 'v63', runKind: 'warm-restore' });
 const computeGraph = createComputeGraph({
   concurrency: 2,
   onAttempt(attempt) {
@@ -906,7 +908,7 @@ function updateTask(key, nextState, detail = '', progress = null, { modelName = 
   const task = pipeline[key];
   if (key === 'connect' && nextState === 'active') {
     pipelinePanelState.userToggled = null;
-    atifRecorder = createAtifRecorder({ appVersion: 'v62', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
+    atifRecorder = createAtifRecorder({ appVersion: 'v63', runKind: 'cold-scan', sourceLabel: detail || state.sourceLabel || '' });
   }
   const stateChanged = task.state !== nextState;
   if (stateChanged) {
@@ -1928,6 +1930,7 @@ function showFolderScan({ records, sourceLabel, scanMeta }, focusedKey = null) {
 
 function tripToMarkdownDraft(trip) {
   const prompts = generateHeuristicQuestions(trip, state.osmCache);
+  const publishGate = evaluatePublishGate(trip, state.semanticTags);
   const places = [...new Set((trip.segments || []).map((s) => s.place?.country || s.place?.shortLabel).filter(Boolean))];
   const stopLines = (trip.segments || []).flatMap((seg) => [
     `    - name: "${seg.place?.shortLabel || 'Stop'}"`,
@@ -1943,6 +1946,13 @@ function tripToMarkdownDraft(trip) {
     `publish_date: '${trip.startDay}'`,
     'published: false',
     'draft: true',
+    `publish_gate: ${publishGate.status}`,
+    ...(publishGate.flagged.length
+      ? [
+          'publish_warnings:',
+          ...publishGate.flagged.map((f) => `  - "${f.filename}: ${f.reasons.join(', ')}"`),
+        ]
+      : []),
     'tags:',
     '  - travel',
     'places:',

@@ -1,5 +1,5 @@
 import { geocodeCellKey } from './cluster.js';
-import { saveGeocodeEntry } from './scan-cache.js';
+import { saveGeocodeEntry } from './scan-cache.js?v=63';
 
 /**
  * Conservative OpenStreetMap Nominatim reverse geocoder.
