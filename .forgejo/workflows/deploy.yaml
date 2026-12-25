@@ -18,14 +18,13 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
+    runs-on: ${{ vars.CI_RUNNER }}
     enable-openid-connect: true
     timeout-minutes: 30
     env:
       HOME: /tmp
       npm_config_cache: /tmp/.npm
       ASTRO_TELEMETRY_DISABLED: '1'
-      CLOUDFLARE_API_BASE_URL: http://cloudflare-api-proxy.kube-system.svc.cluster.local:8080/client/v4
 
     steps:
       - name: Checkout (LFS resolved via Batch API)
@@ -57,48 +56,15 @@ jobs:
           done
           exit 1
 
-      - name: Mint Forgejo OIDC token for cloudflare-api-proxy
-        id: cf-oidc
-        run: |
-          python3 - <<'PY'
-          import json, os, urllib.request
-
-          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=cloudflare-api-proxy"
-          bearer = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
-          req = urllib.request.Request(url, headers={"Authorization": f"bearer {bearer}"})
-          with urllib.request.urlopen(req, timeout=30) as r:
-              jwt = json.load(r)["value"]
-          print(f"::add-mask::{jwt}")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"jwt={jwt}\n")
-          PY
-
-      - name: Setup Node.js
-        uses: https://github.com/actions/setup-node@v4
+      - name: Build & Deploy Astro to Cloudflare
+        uses: https://git.ncrmro.com/ks/actions/cloudflare-oidc-deploy@4c0bca5b3c8f5fbfdea99f010988d35381ef907c
         with:
-          node-version: 22
-
-      - name: Setup pnpm
-        run: |
-          set -euo pipefail
-          npm install --no-audit --no-fund -g --prefix /tmp/tools pnpm@10.12.4
-          echo /tmp/tools/bin >> "$GITHUB_PATH"
-
-      - name: Install & Build Astro site
-        run: |
-          set -euo pipefail
-          cd code/web
-          pnpm install --frozen-lockfile
-          pnpm run build
-
-      - name: Deploy Astro to Cloudflare
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ steps.cf-oidc.outputs.jwt }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'cd7618208c116e5b6947e6cc0d02b53f' }}
-        run: |
-          set -euo pipefail
-          cd code/web
-          bash scripts/deploy.sh
+          working_directory: code/web
+          account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'cd7618208c116e5b6947e6cc0d02b53f' }}
+          install_command: pnpm install --frozen-lockfile
+          build_command: pnpm run build
+          deploy_command: bash scripts/deploy.sh
+          deploy_retries: "1"
 
   sync-screenshots:
     name: Sync Playwright LFS baselines
