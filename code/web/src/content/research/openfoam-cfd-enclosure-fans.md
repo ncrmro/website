@@ -48,7 +48,7 @@ We tested the pipeline on a generatively authored 2-bay 3.5-inch HDD pedestal fo
 
 Running headless `snappyHexMesh` + `simpleFoam` (1.03M cells, zero GUI) immediately exposed two geometric airflow bugs that visual CAD inspection missed:
 
-![Headless Blender 5.2.3 Cycles cutaway showing 3D OpenFOAM velocity streamlines through the 2-bay ks-modular-nas pedestal](/research/openfoam-cfd-enclosure-fans/blender_cycles_streamlines.png)
+![Headless Blender 5.2.3 Cycles cutaway showing 3D OpenFOAM velocity streamlines through the 2-bay ks-modular-nas pedestal](https://r2.ncrmro.com/research/openfoam-cfd-enclosure-fans/blender_cycles_streamlines.png)
 
 1. **24 decorative side vents blocked by solid caddy rails:** The outer shell had 24 clean ventilation slots, but the generated internal HDD caddies placed solid walls directly behind them. Zero meaningful intake air entered through the side louvers.
 2. **A 1.8 mm lower plenum choke:** Almost all intake flow was forced underneath the drive bays through a `1.8 mm` bottom clearance gap. A one-line Poiseuille channel estimate predicts `~20 Pa` of pressure drop across that gap at laminar Reynolds numbers (`Re ≈ 500`), confirming the bottleneck independently of the mesh.
@@ -61,7 +61,7 @@ This is the exact failure mode generative CAD pipelines hit: every individual pa
 
 A common trap when sizing fans for generated enclosures is trusting free-air datasheet ratings. Each Noctua `NF-A4x20 PWM` is rated for **9.4 m³/h** (`5.53 CFM`) in free air and **22.17 Pa** (`2.26 mmH₂O`) at static stall. Inside the choked pedestal, the simulated operating point collapses onto the steep left shoulder of the fan curve:
 
-![Dual Noctua NF-A4x20 simulated operating point on the P-Q curve](/research/openfoam-cfd-enclosure-fans/fan_pq_operating_point.png)
+![Dual Noctua NF-A4x20 simulated operating point on the P-Q curve](https://r2.ncrmro.com/research/openfoam-cfd-enclosure-fans/fan_pq_operating_point.png)
 
 | Quantity | Datasheet Free-Air Rating | Simulated Pedestal Operating Point | Share of Rating |
 |---|---:|---:|---:|
@@ -69,7 +69,7 @@ A common trap when sizing fans for generated enclosures is trusting free-air dat
 | Combined dual-fan flow | `18.80 m³/h` (`11.06 CFM`) | **`2.78 m³/h`** (`1.64 CFM`) | **14.8%** |
 | Static pressure rise | `0.0 Pa` | **`18.7 Pa`** (`84%` of `22.17 Pa` stall) | — |
 
-![OpenFOAM simpleFoam velocity and pressure cross-section slices through the 2-bay NAS pedestal](/research/openfoam-cfd-enclosure-fans/simpleFoam_slices.png)
+![OpenFOAM simpleFoam velocity and pressure cross-section slices through the 2-bay NAS pedestal](https://r2.ncrmro.com/research/openfoam-cfd-enclosure-fans/simpleFoam_slices.png)
 
 ### Modeling Limits You Should Keep Visible in Automated Loops
 - **Coarse first-pass gap mesh:** This initial run placed `2–3` cells across the `1.8 mm` bottom gap with `addLayers false`, solved with `k-ω SST` wall functions without a mesh-independence study or laminar comparison pass.
@@ -100,12 +100,12 @@ Before kicking off a full OpenFOAM run on a generated enclosure, you can build i
 
 If you are wiring OpenFOAM into an automated generative-CAD pipeline, two fan-modeling traps are easy to misread. We tested both on a standalone 120 mm `NF-A12x25 PWM` box against Noctua datasheet endpoints and **Cybenetics ISO 5801** test data (`Report NC12000004`, which measures **9.22 Pa at 49.4 m³/h**):
 
-![Comparison of Noctua datasheet endpoints, Cybenetics ISO 5801 data, fanPressure BC sanity check, and qualitative MRF points](/research/openfoam-cfd-enclosure-fans/fan120_ground_truth_vs_mrf_vs_pq.png)
+![Comparison of Noctua datasheet endpoints, Cybenetics ISO 5801 data, fanPressure BC sanity check, and qualitative MRF points](https://r2.ncrmro.com/research/openfoam-cfd-enclosure-fans/fan120_ground_truth_vs_mrf_vs_pq.png)
 
 1. **`fanPressure` is a fast BC sanity check, not physical validation:** Feeding an interpolated P–Q table into OpenFOAM's `fanPressure` patch and recovering the same curve within `0.24 Pa` proves your boundary-condition wiring and sign conventions are bug-free—nothing more. It is ideal for fast automated design-iteration loops (A/B comparing generated STL variants), provided you anchor your final candidate to physical measurements.
 2. **Don't confuse synthetic MRF meshes with calibrated aerodynamics:** We also built a parametric 9-blade rotating-frame (`MRFProperties`) mesh to visualize swirl and tip leakage in Blender Cycles. Because the blade twist and chord were synthetically generated (constant thickness, not CAD-scanned Noctua Sterrox blades) and the `0.5 mm` tip gap sat under `1.25 mm` cells, this run is strictly a **qualitative illustration** of rotating-frame flow structure—not a calibrated aero benchmark.
 
-![Qualitative 9-blade MRF spinning fan streamlines rendered in Blender Cycles](/research/openfoam-cfd-enclosure-fans/fan120_mrf_spinning_streamlines.png)
+![Qualitative 9-blade MRF spinning fan streamlines rendered in Blender Cycles](https://r2.ncrmro.com/research/openfoam-cfd-enclosure-fans/fan120_mrf_spinning_streamlines.png)
 
 ---
 
@@ -113,7 +113,7 @@ If you are wiring OpenFOAM into an automated generative-CAD pipeline, two fan-mo
 
 When automating CFD over generated models, it is tempting to bolt on a single-region thermal solver and gate designs on a predicted component temperature. Our `buoyantSimpleFoam` test (`20 W` total heat flux, `10 W` per 3.5-inch HDD) demonstrated why an automated loop **must** include an energy-conservation check:
 
-![Unconverged buoyantSimpleFoam thermal slices showing local wall hot spots and unconserved bulk exhaust temperature](/research/openfoam-cfd-enclosure-fans/buoyantSimpleFoam_thermal_slices.png)
+![Unconverged buoyantSimpleFoam thermal slices showing local wall hot spots and unconserved bulk exhaust temperature](https://r2.ncrmro.com/research/openfoam-cfd-enclosure-fans/buoyantSimpleFoam_thermal_slices.png)
 
 - **First-law check:** At `2.78 m³/h` (`0.000772 m³/s`, `ρ c_p ≈ 1200 J/(m³·K)`), `20 W` of steady heat **must** raise the bulk exhaust air temperature by **`~21.6 °C`** above ambient.
 - **Solver output:** Only **`+0.13 °C`** bulk exhaust rise, while low-velocity boundary cells slammed into the solver's `154 °C` temperature clamp.
