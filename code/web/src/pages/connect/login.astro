@@ -4,21 +4,25 @@ import { buttonVariants } from "../../components/ui/button";
 import { authOrigin, isAuthConfigured } from "../../lib/auth-runtime";
 const target = Astro.url.searchParams.get("returnTo");
 const url = target === null ? null : URL.parse(target, Astro.url.origin);
-const adminPath = url?.origin === Astro.url.origin && (
+const returnPath = url?.origin === Astro.url.origin && (
   url.pathname === "/admin" ||
   url.pathname.startsWith("/admin/") ||
   url.pathname === "/trips" ||
-  url.pathname.startsWith("/trips/")
+  url.pathname.startsWith("/trips/") ||
+  url.pathname === "/lab" ||
+  url.pathname.startsWith("/lab/") ||
+  url.pathname === "/web/lab" ||
+  url.pathname.startsWith("/web/lab/")
 )
-  ? url.pathname + url.search : "/admin";
+  ? url.pathname + url.search : "/lab";
 if (import.meta.env.DEV && !isAuthConfigured()) {
-  return Astro.redirect(adminPath);
+  return Astro.redirect(returnPath);
 }
 if (!authOrigin(Astro.request)) return new Response(null, { status: 404 });
 ---
 <ConnectLayout title="Sign in to NCRMRO">
     <p>Use your Google account to continue.</p>
-    <button class={buttonVariants({ size: "lg" })} type="button" data-admin-path={target === null ? undefined : adminPath}>Sign in with Google</button>
+    <button class={buttonVariants({ size: "lg" })} type="button" data-admin-path={target === null ? undefined : returnPath}>Sign in with Google</button>
     <p role="alert"></p>
 </ConnectLayout>
 <script>

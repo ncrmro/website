@@ -13,6 +13,8 @@ interface Props {
 	bodyClass?: string;
 	fullScreen?: boolean;
 	useClientRouter?: boolean;
+	noAnalytics?: boolean;
+	noindex?: boolean;
 }
 
 const {
@@ -24,6 +26,8 @@ const {
 	bodyClass,
 	fullScreen = false,
 	useClientRouter = false,
+	noAnalytics = false,
+	noindex = false,
 } = Astro.props;
 ---
 <!doctype html>
@@ -35,6 +39,8 @@ const {
 			image={image}
 			type={type}
 			publishedTime={publishedTime}
+			noAnalytics={noAnalytics}
+			noindex={noindex}
 		/>
 		{useClientRouter && <ClientRouter />}
 	</head>

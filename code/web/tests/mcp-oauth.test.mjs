@@ -6,7 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { testUtils } from "better-auth/plugins";
 import { protectPosts } from "../src/mcp/auth.ts";
-import { websiteAuth, hasOwnerSession, issuerPath, ALLOWED_EMAIL } from "../src/lib/auth.ts";
+import { websiteAuth, hasOwnerSession, hasAuthenticatedSession, issuerPath, ALLOWED_EMAIL } from "../src/lib/auth.ts";
 
 test("a registered client needs owner consent and PKCE for a scoped posts token", async () => {
   const origin = "https://website.example";
@@ -156,5 +156,17 @@ test("a registered client needs owner consent and PKCE for a scoped posts token"
   db.exec("UPDATE user SET email = 'other@example.invalid'");
   const other = await ctx.test.getAuthHeaders({ userId: user.id });
   assert.equal(await hasOwnerSession(auth, other), false);
+  assert.equal(await hasAuthenticatedSession(auth, other), true);
+  const guest = await ctx.test.saveUser(
+    ctx.test.createUser({ email: "guest@gmail.com", emailVerified: true }),
+  );
+  assert.ok(guest?.id);
+  const guestHeaders = await ctx.test.getAuthHeaders({ userId: guest.id });
+  assert.equal(await hasAuthenticatedSession(auth, guestHeaders), true);
+  assert.equal(await hasOwnerSession(auth, guestHeaders), false);
+  const unverified = await ctx.test.saveUser(
+    ctx.test.createUser({ email: "unverified@gmail.com", emailVerified: false }),
+  );
+  assert.equal(unverified, null);
   db.close();
 });

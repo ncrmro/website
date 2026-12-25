@@ -3,6 +3,7 @@ import ConnectLayout from "../../layouts/ConnectLayout.astro";
 import { buttonVariants } from "../../components/ui/button";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { authOrigin, provider } from "../../lib/auth-runtime";
+import { hasOwnerSession } from "../../lib/auth";
 const origin = authOrigin(Astro.request);
 if (!origin) return new Response(null, { status: 404 });
 const auth = provider(origin);
@@ -12,6 +13,11 @@ if (!await verifyOAuthQueryParams(query.toString(), (await auth.$context).secret
 const headers = Astro.request.headers;
 if (!await auth.api.getSession({ headers }))
   return Astro.redirect("/connect/login" + Astro.url.search);
+if (!await hasOwnerSession(auth, headers))
+  return new Response("Only the site owner can authorize publishing clients.", {
+    status: 403,
+    headers: { "Cache-Control": "private, no-store" },
+  });
 const client = await auth.api.getOAuthClientPublic({ headers, query: { client_id: query.get("client_id")! } });
 const redirect = new URL(query.get("redirect_uri")!);
 const permissions: Record<string, string> = {

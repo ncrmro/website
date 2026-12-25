@@ -1,0 +1,136 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { getSignedInUser } from "../../writing/auth";
+
+export const prerender = false;
+
+const user = await getSignedInUser(Astro.request);
+const aiaaLoginHref = `/connect/login?returnTo=${encodeURIComponent("/lab/aiaa")}`;
+---
+
+<BaseLayout
+	title="Lab — NCRMRO"
+	description="Interactive prototypes, offline Trip Explorer, and signed-in research previews."
+>
+	<section class="mx-auto w-full max-w-3xl py-8">
+		<div class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 pb-6 dark:border-gray-800">
+			<div>
+				<h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
+					Lab
+				</h1>
+				<p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+					Interactive prototypes, local-first tools, and private research previews.
+				</p>
+			</div>
+			{user ? (
+				<div class="flex items-center gap-3 text-sm">
+					<span class="text-gray-600 dark:text-gray-400">
+						Signed in as <strong class="font-medium text-gray-900 dark:text-white">{user.email}</strong>
+					</span>
+					<button
+						id="lab-sign-out"
+						type="button"
+						class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-500 dark:border-gray-700 dark:text-gray-200 dark:hover:border-gray-500"
+					>
+						Sign out
+					</button>
+				</div>
+			) : (
+				<a
+					href={`/connect/login?returnTo=${encodeURIComponent("/lab")}`}
+					class="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-800 transition-colors hover:border-gray-500 dark:border-gray-700 dark:text-gray-100 dark:hover:border-gray-500"
+				>
+					Sign in with Google
+				</a>
+			)}
+		</div>
+
+		<div class="grid gap-6">
+			<article class="rounded-lg border border-gray-200 p-6 dark:border-gray-800">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+						Trip Explorer (Chronograph)
+					</h2>
+					<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+						Public
+					</span>
+				</div>
+				<p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+					Offline-first photo corpus clustering, EXIF GPS timelines, and local-only trip storytelling. Runs entirely in your browser with zero cloud uploads.
+				</p>
+				<div class="mt-4 flex flex-wrap gap-3">
+					<a
+						href="/projects/chronograph/demo/"
+						class="inline-flex items-center rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
+					>
+						Launch Trip Explorer
+					</a>
+					<a
+						href="/projects/chronograph"
+						class="inline-flex items-center rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-500 dark:border-gray-700 dark:text-gray-100 dark:hover:border-gray-500"
+					>
+						Project Overview
+					</a>
+					<a
+						href="/trips"
+						class="inline-flex items-center rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-500 dark:border-gray-700 dark:text-gray-100 dark:hover:border-gray-500"
+					>
+						Field Notes (/trips)
+					</a>
+				</div>
+			</article>
+
+			<article class="rounded-lg border border-gray-200 p-6 dark:border-gray-800">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+						AIAA 2026 — Autonomous Spacecraft Recovery
+					</h2>
+					<span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+						Signed-in only
+					</span>
+				</div>
+				<p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+					Private pre-publication review package for <em>Autonomous Spacecraft Recovery in High-Latency Missions via Agentic Coding Harnesses</em>, including the interactive presentation deck and extended abstract.
+				</p>
+				<div class="mt-4 flex flex-wrap gap-3">
+					{user ? (
+						<>
+							<a
+								href="/lab/aiaa"
+								class="inline-flex items-center rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
+							>
+								Open AIAA Preview
+							</a>
+							<a
+								href="/lab/aiaa/deck"
+								class="inline-flex items-center rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-500 dark:border-gray-700 dark:text-gray-100 dark:hover:border-gray-500"
+							>
+								Interactive Deck
+							</a>
+						</>
+					) : (
+						<a
+							href={aiaaLoginHref}
+							class="inline-flex items-center rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
+						>
+							Sign in with Google to view
+						</a>
+					)}
+				</div>
+			</article>
+		</div>
+	</section>
+</BaseLayout>
+
+<script>
+	const signOutButton = document.getElementById("lab-sign-out");
+	signOutButton?.addEventListener("click", async () => {
+		await fetch("/api/auth/sign-out", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: "{}",
+			credentials: "same-origin",
+		});
+		window.location.reload();
+	});
+</script>

@@ -9,6 +9,8 @@ interface Props {
 	image?: string;
 	type?: 'website' | 'article';
 	publishedTime?: string;
+	noAnalytics?: boolean;
+	noindex?: boolean;
 }
 
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
@@ -19,6 +21,8 @@ const {
 	image = '/android-chrome-512x512.png',
 	type = 'website',
 	publishedTime,
+	noAnalytics = false,
+	noindex = false,
 } = Astro.props;
 
 const imageURL = new URL(image, Astro.site).toString();
@@ -70,7 +74,9 @@ const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST || 'https://us.i.posthog
 <meta property="twitter:description" content={description} />
 <meta property="twitter:image" content={imageURL} />
 
-{isProd && (
+{noindex && <meta name="robots" content="noindex, nofollow" />}
+
+{isProd && !noAnalytics && (
 	<>
 		<script
 			is:inline

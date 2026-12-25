@@ -2,7 +2,7 @@ import { canPublish } from "./writing/policy";
 import { defineMiddleware } from "astro:middleware";
 import { env } from "cloudflare:workers";
 import { prefersMarkdown } from "./lib/quiescent-md";
-import { localSeedConfigured, writingAuthor } from "./writing/auth";
+import { hasSignedInSession, localSeedConfigured, writingAuthor } from "./writing/auth";
 export const onRequest = defineMiddleware(async (context, next) => {
   const path = context.url.pathname;
   const editor = path === "/admin" || path.startsWith("/admin/");
@@ -10,13 +10,25 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const connector = path === "/mcp" || path.startsWith("/api/auth/") || path.startsWith("/connect/");
   const isTripMedia = path.startsWith("/api/trips/") && path.includes("/media/");
   const trips = (path === "/trips" || path.startsWith("/trips/") || path.startsWith("/api/trips/")) && !isTripMedia;
-  const privateRoute = connector || editor || api || trips || path.startsWith("/_server-islands/");
+  const aiaaPage = path === "/lab/aiaa" || path.startsWith("/lab/aiaa/");
+  const lab = path === "/lab" || path.startsWith("/lab/") || path === "/web/lab" || path.startsWith("/web/lab/");
+  const privateRoute = connector || editor || api || trips || lab || path.startsWith("/_server-islands/");
   if (privateRoute) context.cache.set(false);
+  if (aiaaPage && !(await hasSignedInSession(context.request))) {
+    const response = path.startsWith("/lab/aiaa/assets/")
+      ? new Response("Sign in required", { status: 401 })
+      : context.redirect(`/connect/login?returnTo=${encodeURIComponent(context.url.pathname + context.url.search)}`);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
   const seedMode = localSeedConfigured(env);
   if ((editor || api) && !(await writingAuthor(context.request, env))) {
-    const response = editor
-      ? context.redirect(`/connect/login?returnTo=${encodeURIComponent(context.url.pathname + context.url.search)}`)
-      : new Response("Sign in to write", { status: 401 });
+    const signedIn = editor && (await hasSignedInSession(context.request));
+    const response = signedIn
+      ? new Response("Only the site owner can access admin tools.", { status: 403 })
+      : editor
+        ? context.redirect(`/connect/login?returnTo=${encodeURIComponent(context.url.pathname + context.url.search)}`)
+        : new Response("Sign in to write", { status: 401 });
     response.headers.set("Cache-Control", "private, no-store"); return response;
   }
   if (api && seedMode && !["GET", "HEAD", "OPTIONS"].includes(context.request.method))

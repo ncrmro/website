@@ -32,9 +32,7 @@ export function websiteAuth(
       user: {
         create: {
           before: async (user) =>
-            user.emailVerified && user.email.toLowerCase() === ALLOWED_EMAIL
-              ? { data: user }
-              : false,
+            user.emailVerified ? { data: user } : false,
         },
       },
     },
@@ -58,7 +56,16 @@ export function websiteAuth(
 
 export type WebsiteAuth = ReturnType<typeof websiteAuth>;
 
-export async function hasOwnerSession(auth: WebsiteAuth, headers: Headers) {
+export async function getVerifiedSession(auth: WebsiteAuth, headers: Headers) {
   const session = await auth.api.getSession({ headers });
-  return session?.user.emailVerified === true && session.user.email.toLowerCase() === ALLOWED_EMAIL;
+  return session?.user.emailVerified === true ? session : null;
+}
+
+export async function hasAuthenticatedSession(auth: WebsiteAuth, headers: Headers) {
+  return (await getVerifiedSession(auth, headers)) !== null;
+}
+
+export async function hasOwnerSession(auth: WebsiteAuth, headers: Headers) {
+  const session = await getVerifiedSession(auth, headers);
+  return session !== null && session.user.email.toLowerCase() === ALLOWED_EMAIL;
 }
