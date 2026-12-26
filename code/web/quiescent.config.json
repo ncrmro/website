@@ -149,8 +149,46 @@
             "type": "string",
             "title": "Publication date"
           },
+          "updated_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Last amended date"
+          },
           "published": {
             "type": "boolean"
+          },
+          "supersedes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Superseded path or document"
+          },
+          "amendments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "date",
+                "summary"
+              ],
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "supersedes": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "tags": {
             "type": "array",

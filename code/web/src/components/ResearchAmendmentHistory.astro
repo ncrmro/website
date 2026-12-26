@@ -1,0 +1,64 @@
+---
+import FormattedDate from './FormattedDate.astro';
+import type { ResearchAmendment } from '../lib/research';
+
+interface Props {
+	publishDate: Date;
+	supersedes?: string;
+	amendments: ResearchAmendment[];
+}
+
+const { publishDate, supersedes, amendments } = Astro.props;
+const sorted = [...amendments].sort((a, b) => b.date.valueOf() - a.date.valueOf());
+---
+{(sorted.length > 0 || supersedes) && (
+	<section
+		id="amendments"
+		aria-labelledby="amendments-heading"
+		class="mt-10 rounded-lg border border-amber-200/80 bg-amber-50/50 p-5 dark:border-amber-800/60 dark:bg-amber-950/20"
+	>
+		<div class="flex flex-wrap items-baseline justify-between gap-2 pb-3">
+			<h2
+				id="amendments-heading"
+				class="text-base font-semibold text-gray-900 dark:text-white"
+			>
+				Revision &amp; Amendment History
+			</h2>
+			<span class="text-xs font-medium uppercase tracking-wide text-amber-800 dark:text-amber-300">
+				Amended Research Note
+			</span>
+		</div>
+		<p class="pb-4 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+			Originally published <FormattedDate date={publishDate} />.
+			{supersedes && (
+				<span>
+					{' '}This research note supersedes{' '}
+					<code class="rounded bg-amber-100/80 px-1.5 py-0.5 text-xs dark:bg-amber-900/50">
+						{supersedes}
+					</code>{' '}
+					and redirects the earlier URL here so citations and bookmarks stay intact while preserving
+					what changed in production.
+				</span>
+			)}
+		</p>
+		{sorted.length > 0 && (
+			<ol class="space-y-3 border-l-2 border-amber-300/80 pl-4 dark:border-amber-700/70">
+				{sorted.map((item) => (
+					<li class="text-sm text-gray-800 dark:text-gray-200">
+						<div class="flex flex-wrap items-center gap-2 pb-1 text-xs">
+							<span class="font-mono font-medium text-gray-900 dark:text-white">
+								<FormattedDate date={item.date} />
+							</span>
+							{item.version && (
+								<span class="rounded border border-amber-300 bg-amber-100/80 px-1.5 py-0.5 font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-900/50 dark:text-amber-200">
+									{item.version}
+								</span>
+							)}
+						</div>
+						<p class="leading-relaxed text-gray-700 dark:text-gray-300">{item.summary}</p>
+					</li>
+				))}
+			</ol>
+		)}
+	</section>
+)}

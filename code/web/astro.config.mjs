@@ -25,6 +25,8 @@ export default defineConfig({
 			'/posts/bootstrapping-nixos-secrets-before-first-boot/',
 		'/posts/sops-secrets-with-a-yubikey/':
 			'/posts/bootstrapping-nixos-secrets-before-first-boot/',
+		'/posts/budget-aware-agent-orchestration/':
+			'/research/budget-aware-agent-orchestration/',
 	},
 
 	// Bind every interface, not just loopback — the dev server is reached from

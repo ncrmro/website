@@ -4,6 +4,7 @@ import { documentMediaUrl } from '@quiescent/server/content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import FormattedDate from '../../components/FormattedDate.astro';
 import ResearchAiDisclosure from '../../components/ResearchAiDisclosure.astro';
+import ResearchAmendmentHistory from '../../components/ResearchAmendmentHistory.astro';
 import ResearchCitationBox from '../../components/ResearchCitationBox.astro';
 import { statusMeta } from '../../lib/research';
 import { renderMarkdown } from '../../writing/markdown';
@@ -34,13 +35,17 @@ const {
 	rq_id,
 	status,
 	publish_date,
+	updated_date,
 	tags,
 	pdf,
 	repo_url,
+	supersedes,
+	amendments,
 	authors,
 	ai_assistance,
 } = paper.data;
 const badge = statusMeta(status);
+const hasAmendments = amendments.length > 0 || Boolean(supersedes);
 ---
 <BaseLayout
 	title={title}
@@ -69,6 +74,11 @@ const badge = statusMeta(status);
 				<span class="text-slate-500 dark:text-gray-400">
 					<FormattedDate date={publish_date} />
 				</span>
+				{updated_date && (
+					<span class="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-medium text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200">
+						Amended <FormattedDate date={updated_date} />
+					</span>
+				)}
 			</div>
 
 			<h1 class="text-2xl font-semibold leading-tight tracking-tight text-gray-900 sm:text-3xl dark:text-white">
@@ -118,6 +128,14 @@ const badge = statusMeta(status);
 						class="inline-flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
 					>
 						Source &amp; Experiment Repo ↗
+					</a>
+				)}
+				{hasAmendments && (
+					<a
+						href="#amendments"
+						class="inline-flex items-center rounded-md border border-amber-300 bg-amber-50/70 px-3 py-1.5 text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50"
+					>
+						Amendment History
 					</a>
 				)}
 				{ai_assistance.length > 0 && (
@@ -170,6 +188,12 @@ const badge = statusMeta(status);
 			)}
 		</div>
 
+		<ResearchAmendmentHistory
+			publishDate={publish_date}
+			supersedes={supersedes}
+			amendments={amendments}
+		/>
+
 		<ResearchAiDisclosure authors={authors} entries={ai_assistance} />
 
 		<ResearchCitationBox
@@ -179,6 +203,7 @@ const badge = statusMeta(status);
 				rq_id,
 				status,
 				publish_date,
+				updated_date,
 				authors,
 			}}
 		/>

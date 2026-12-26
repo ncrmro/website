@@ -6,6 +6,7 @@ import {
 	formatApaCitation,
 	formatBibtex,
 	formatIeeeCitation,
+	latestAmendmentDate,
 	statusMeta,
 	summarizeAiAssistance,
 } from '../src/lib/research.ts';
@@ -76,5 +77,33 @@ describe('research citation and metadata helpers', () => {
 		const excerpt = abstractExcerpt(longText, 120);
 		assert.ok(excerpt.length <= 121);
 		assert.equal(excerpt.endsWith('…'), true);
+	});
+
+	test('surfaces latest amendment date and annotates citations for amended research notes', () => {
+		const publishDate = new Date('2026-02-06T00:00:00Z');
+		const amendedDate = new Date('2026-12-26T00:00:00Z');
+		assert.equal(latestAmendmentDate(publishDate, undefined, []), undefined);
+		assert.equal(
+			latestAmendmentDate(publishDate, undefined, [
+				{ date: publishDate, summary: 'Initial note.' },
+				{ date: amendedDate, version: 'v2', summary: 'Production amendment.' },
+			])?.toISOString(),
+			amendedDate.toISOString(),
+		);
+
+		const amendedPaper = {
+			...samplePaper,
+			slug: 'budget-aware-agent-orchestration',
+			rq_id: 'RQ-0100 / RQ-0124',
+			publish_date: publishDate,
+			updated_date: amendedDate,
+		};
+		assert.ok(formatBibtex(amendedPaper).includes('note        = {Working Paper, RQ-0100 / RQ-0124, amended Dec. 2026}'));
+		assert.ok(formatIeeeCitation(amendedPaper).includes('Feb. 2026 (amended Dec. 2026).'));
+		assert.ok(
+			formatApaCitation(amendedPaper).includes(
+				'(Working Paper RQ-0100 / RQ-0124, amended December 26, 2026).',
+			),
+		);
 	});
 });

@@ -3,9 +3,11 @@ import { env } from "quiescent:runtime";
 import type { RouteCache } from "@quiescent/astro";
 import type {
   ResearchAiAssistance,
+  ResearchAmendment,
   ResearchAuthor,
   ResearchStatus,
 } from "../lib/research";
+import { latestAmendmentDate } from "../lib/research";
 import { sanitizeHttpsUrl, sanitizePdfUrl } from "../mcp/publish-core";
 import { collectionApp } from "./pages";
 
@@ -23,10 +25,13 @@ export interface PublicResearchPaper {
     rq_id: string;
     status: ResearchStatus;
     publish_date: Date;
+    updated_date?: Date;
     published: boolean;
     tags: string[];
     pdf?: string;
     repo_url?: string;
+    supersedes?: string;
+    amendments: ResearchAmendment[];
     authors: ResearchAuthor[];
     ai_assistance: ResearchAiAssistance[];
   };
@@ -83,6 +88,36 @@ function asAiAssistance(value: unknown): ResearchAiAssistance[] {
   return result;
 }
 
+function asOptionalDate(value: unknown): Date | undefined {
+  if (typeof value !== "string" && !(value instanceof Date)) return undefined;
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(parsed.valueOf()) ? undefined : parsed;
+}
+
+function asAmendments(value: unknown): ResearchAmendment[] {
+  if (!Array.isArray(value)) return [];
+  const result: ResearchAmendment[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const raw = entry as Record<string, unknown>;
+    const date = asOptionalDate(raw.date);
+    if (!date || typeof raw.summary !== "string" || !raw.summary.trim()) continue;
+    result.push({
+      date,
+      summary: raw.summary,
+      ...(typeof raw.version === "string" && raw.version ? { version: raw.version } : {}),
+      ...(typeof raw.supersedes === "string" && raw.supersedes
+        ? { supersedes: raw.supersedes }
+        : {}),
+    });
+  }
+  return result;
+}
+
+function effectivePaperDate(paper: PublicResearchPaper): number {
+  return (paper.data.updated_date ?? paper.data.publish_date).valueOf();
+}
+
 /**
  * Merge static Astro content papers with published quiescent `research` documents.
  * Dynamically published papers override static entries with the same slug so
@@ -96,6 +131,12 @@ export async function writingResearchPapers(
 
   for (const entry of await getCollection("research")) {
     if (entry.data.published === false) continue;
+    const amendments = entry.data.amendments ?? [];
+    const updatedDate = latestAmendmentDate(
+      entry.data.publish_date,
+      entry.data.updated_date,
+      amendments,
+    );
     bySlug.set(entry.id, {
       slug: entry.id,
       source: "static",
@@ -107,10 +148,13 @@ export async function writingResearchPapers(
         rq_id: entry.data.rq_id,
         status: entry.data.status,
         publish_date: entry.data.publish_date,
+        updated_date: updatedDate,
         published: true,
         tags: entry.data.tags ?? [],
         pdf: sanitizePdfUrl(entry.data.pdf),
         repo_url: sanitizeHttpsUrl(entry.data.repo_url),
+        supersedes: entry.data.supersedes,
+        amendments,
         authors: entry.data.authors,
         ai_assistance: entry.data.ai_assistance ?? [],
       },
@@ -131,8 +175,17 @@ export async function writingResearchPapers(
           continue;
         }
         const slug = String(fm.slug ?? document.id);
-        const publishDate = new Date(
+        const rawPublishDate = new Date(
           String(fm.publish_date ?? document.publishedAt ?? document.createdAt),
+        );
+        const publishDate = Number.isNaN(rawPublishDate.valueOf())
+          ? new Date(document.createdAt)
+          : rawPublishDate;
+        const amendments = asAmendments(fm.amendments);
+        const updatedDate = latestAmendmentDate(
+          publishDate,
+          asOptionalDate(fm.updated_date),
+          amendments,
         );
         bySlug.set(slug, {
           slug,
@@ -146,21 +199,24 @@ export async function writingResearchPapers(
             abstract: String(fm.abstract ?? ""),
             rq_id: String(fm.rq_id ?? ""),
             status: asResearchStatus(fm.status),
-            publish_date: Number.isNaN(publishDate.valueOf())
-              ? new Date(document.createdAt)
-              : publishDate,
+            publish_date: publishDate,
+            updated_date: updatedDate,
             published: true,
             tags: Array.isArray(fm.tags) ? fm.tags.map(String) : [],
             pdf: sanitizePdfUrl(fm.pdf),
             repo_url: sanitizeHttpsUrl(fm.repo_url),
+            supersedes:
+              typeof fm.supersedes === "string" && fm.supersedes
+                ? fm.supersedes
+                : undefined,
+            amendments,
             authors: asAuthors(fm.authors),
             ai_assistance: asAiAssistance(fm.ai_assistance),
           },
         });
       }
       const merged = [...bySlug.values()].sort((a, b) => {
-        const dateDiff =
-          b.data.publish_date.valueOf() - a.data.publish_date.valueOf();
+        const dateDiff = effectivePaperDate(b) - effectivePaperDate(a);
         return dateDiff !== 0 ? dateDiff : a.slug.localeCompare(b.slug);
       });
       lastKnownMergedPapers = merged;
@@ -176,7 +232,7 @@ export async function writingResearchPapers(
   }
 
   return [...bySlug.values()].sort((a, b) => {
-    const dateDiff = b.data.publish_date.valueOf() - a.data.publish_date.valueOf();
+    const dateDiff = effectivePaperDate(b) - effectivePaperDate(a);
     return dateDiff !== 0 ? dateDiff : a.slug.localeCompare(b.slug);
   });
 }

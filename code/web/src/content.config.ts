@@ -30,6 +30,13 @@ const aiAssistanceSchema = z.object({
 	notes: z.string().optional(),
 });
 
+const amendmentSchema = z.object({
+	date: z.coerce.date(),
+	version: z.string().optional(),
+	summary: z.string(),
+	supersedes: z.string().optional(),
+});
+
 const research = defineCollection({
 	loader: glob({ base: './src/content/research', pattern: '**/*.md' }),
 	schema: z.object({
@@ -39,10 +46,13 @@ const research = defineCollection({
 		rq_id: z.string(),
 		status: z.enum(['working-paper', 'preprint', 'concluded']),
 		publish_date: z.coerce.date(),
+		updated_date: z.coerce.date().optional(),
 		published: z.boolean().default(true),
 		tags: z.array(z.string()).default([]),
 		pdf: z.string().optional(),
 		repo_url: z.url().optional(),
+		supersedes: z.string().optional(),
+		amendments: z.array(amendmentSchema).default([]),
 		authors: z.array(authorSchema).min(1),
 		ai_assistance: z.array(aiAssistanceSchema).default([]),
 	}),

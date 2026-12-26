@@ -14,12 +14,20 @@ export interface ResearchAiAssistance {
 	notes?: string;
 }
 
+export interface ResearchAmendment {
+	date: Date;
+	version?: string;
+	summary: string;
+	supersedes?: string;
+}
+
 export interface CitationPaperInput {
 	slug: string;
 	title: string;
 	rq_id: string;
 	status: ResearchStatus;
 	publish_date: Date;
+	updated_date?: Date;
 	authors: ResearchAuthor[];
 }
 
@@ -158,13 +166,34 @@ const LONG_MONTHS = [
 	'December',
 ];
 
+export function latestAmendmentDate(
+	publishDate: Date,
+	updatedDate?: Date,
+	amendments: ResearchAmendment[] = [],
+): Date | undefined {
+	let latest: Date | undefined = updatedDate;
+	for (const entry of amendments) {
+		if (!latest || entry.date.valueOf() > latest.valueOf()) {
+			latest = entry.date;
+		}
+	}
+	if (latest && latest.valueOf() > publishDate.valueOf()) {
+		return latest;
+	}
+	return undefined;
+}
+
 export function formatBibtex(paper: CitationPaperInput): string {
 	const key = makeCiteKey(paper);
 	const authors = paper.authors.map((a) => formatBibtexAuthor(a.name)).join(' and ');
 	const year = paper.publish_date.getUTCFullYear();
 	const month = BIBTEX_MONTHS[paper.publish_date.getUTCMonth()];
 	const url = canonicalPaperUrl(paper.slug);
-	const note = `${STATUS_META[paper.status].bibNote}, ${paper.rq_id}`;
+	const amended =
+		paper.updated_date && paper.updated_date.valueOf() > paper.publish_date.valueOf()
+			? `, amended ${SHORT_MONTHS[paper.updated_date.getUTCMonth()]} ${paper.updated_date.getUTCFullYear()}`
+			: '';
+	const note = `${STATUS_META[paper.status].bibNote}, ${paper.rq_id}${amended}`;
 	return [
 		`@techreport{${key},`,
 		`  author      = {${authors}},`,
@@ -187,8 +216,12 @@ export function formatIeeeCitation(paper: CitationPaperInput): string {
 			: `${formatted.slice(0, -1).join(', ')} and ${formatted[formatted.length - 1]}`;
 	const month = SHORT_MONTHS[paper.publish_date.getUTCMonth()];
 	const year = paper.publish_date.getUTCFullYear();
+	const amended =
+		paper.updated_date && paper.updated_date.valueOf() > paper.publish_date.valueOf()
+			? ` (amended ${SHORT_MONTHS[paper.updated_date.getUTCMonth()]} ${paper.updated_date.getUTCFullYear()})`
+			: '';
 	const url = canonicalPaperUrl(paper.slug);
-	return `${authorStr}, "${paper.title}," ${STATUS_META[paper.status].bibNote}, ${paper.rq_id}, ncrmro.com, ${month} ${year}. [Online]. Available: ${url}`;
+	return `${authorStr}, "${paper.title}," ${STATUS_META[paper.status].bibNote}, ${paper.rq_id}, ncrmro.com, ${month} ${year}${amended}. [Online]. Available: ${url}`;
 }
 
 export function formatApaCitation(paper: CitationPaperInput): string {
@@ -200,6 +233,10 @@ export function formatApaCitation(paper: CitationPaperInput): string {
 	const year = paper.publish_date.getUTCFullYear();
 	const month = LONG_MONTHS[paper.publish_date.getUTCMonth()];
 	const day = paper.publish_date.getUTCDate();
+	const amended =
+		paper.updated_date && paper.updated_date.valueOf() > paper.publish_date.valueOf()
+			? `, amended ${LONG_MONTHS[paper.updated_date.getUTCMonth()]} ${paper.updated_date.getUTCDate()}, ${paper.updated_date.getUTCFullYear()}`
+			: '';
 	const url = canonicalPaperUrl(paper.slug);
-	return `${authorStr} (${year}, ${month} ${day}). ${paper.title} (${STATUS_META[paper.status].bibNote} ${paper.rq_id}). ncrmro.com. ${url}`;
+	return `${authorStr} (${year}, ${month} ${day}). ${paper.title} (${STATUS_META[paper.status].bibNote} ${paper.rq_id}${amended}). ncrmro.com. ${url}`;
 }

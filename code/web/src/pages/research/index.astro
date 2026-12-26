@@ -38,6 +38,11 @@ const papers = await writingResearchPapers(Astro.url.origin, Astro.cache);
 							<span class="text-slate-500 dark:text-gray-400">
 								<FormattedDate date={paper.data.publish_date} />
 							</span>
+							{paper.data.updated_date && (
+								<span class="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-medium text-amber-800 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200">
+									Amended <FormattedDate date={paper.data.updated_date} />
+								</span>
+							)}
 						</div>
 
 						<h2 class="text-lg font-semibold leading-snug text-gray-900 dark:text-white">
