@@ -1,5 +1,6 @@
 // @ts-check
 
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cacheCloudflare } from '@astrojs/cloudflare/cache';
 import { defineDocumentConfig } from '@quiescent/server/documents';
@@ -10,6 +11,26 @@ import tailwindcss from '@tailwindcss/vite';
 
 import cloudflare from '@astrojs/cloudflare';
 import react from '@astrojs/react';
+
+function resolveBuildCommitSha() {
+	const fromEnv =
+		process.env.COMMIT_SHA ||
+		process.env.GITHUB_SHA ||
+		process.env.CF_PAGES_COMMIT_SHA ||
+		'';
+	if (fromEnv.trim()) return fromEnv.trim();
+	try {
+		return execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+			.toString()
+			.trim();
+	} catch {
+		return 'dev';
+	}
+}
+
+const buildCommitSha = resolveBuildCommitSha();
+const buildReleaseId = (process.env.RELEASE_ID || buildCommitSha || 'dev').trim();
+const buildDeployedAt = (process.env.DEPLOYED_AT || new Date().toISOString()).trim();
 
 // https://astro.build/config
 export default defineConfig({
@@ -38,6 +59,11 @@ export default defineConfig({
 	},
 
 	vite: {
+		define: {
+			__BUILD_RELEASE_ID__: JSON.stringify(buildReleaseId),
+			__BUILD_COMMIT_SHA__: JSON.stringify(buildCommitSha),
+			__BUILD_DEPLOYED_AT__: JSON.stringify(buildDeployedAt),
+		},
 		plugins: [tailwindcss()],
 		resolve: { alias: { 'quiescent:runtime': fileURLToPath(new URL('./src/runtime/cloudflare.ts', import.meta.url)) } },
 		// Dev server is reached over the tailnet / LAN by machine

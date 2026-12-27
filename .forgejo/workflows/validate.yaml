@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Astro build
+    name: Astro test, check, build & website audit
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 15
     env:
@@ -38,15 +38,18 @@ jobs:
           lfs: false
           persist-credentials: false
 
-      - name: Resolve Git LFS media via Batch API
+      - name: Resolve Git LFS public assets via Batch API
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 .agents-tools/scripts/fetch-lfs.py --download content/posts code/web/public
+        run: |
+          set -euo pipefail
+          python3 .agents-tools/scripts/fetch-lfs.py --download code/web/public || \
+            (sleep 3 && python3 .agents-tools/scripts/fetch-lfs.py --download code/web/public)
 
       - name: Setup Node.js
         uses: https://github.com/actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Setup pnpm
         run: |
@@ -54,12 +57,34 @@ jobs:
           npm install --no-audit --no-fund -g --prefix /tmp/tools pnpm@10.12.4
           echo /tmp/tools/bin >> "$GITHUB_PATH"
 
-      - name: Install & Build
+      - name: Install, Test, Check & Build
         run: |
           set -euo pipefail
           cd code/web
           pnpm install --frozen-lockfile
+          pnpm test
+          pnpm cf-typegen
+          pnpm check
           pnpm run build
+
+      - name: Website evidence audit (USC-0028)
+        uses: https://git.ncrmro.com/ncrmro/foundry/actions/website-audit@86b60fa784a8affd40f5cf7fa2875e5b92ccea23
+        with:
+          target_type: worker-preview
+          target_url: http://127.0.0.1:4321/
+          start_command: cd code/web && ./node_modules/.bin/astro preview --host 127.0.0.1 --port 4321
+          ready_path: /about
+          routes: '/about,/resume,/projects,/research'
+          max_pages: '25'
+          out_dir: code/web/dist-audit
+          run_playwright: auto
+          run_lighthouse: auto
+          require_sitemap: 'true'
+          require_lastmod: 'true'
+          require_canonical: 'true'
+          require_discovery_files: 'robots.txt,sitemap.xml,rss.xml,llms.txt,index.json,version.json'
+          pr_number: ${{ github.event.pull_request.number || '' }}
+          release_id: ${{ github.sha }}
 
   visual-diff:
     name: Playwright screenshot delta

@@ -21,11 +21,11 @@ const seedMode = localSeedConfigured(env);
     {connect ? <>
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
-      <meta name="robots" content="noindex" />
+      <meta name="robots" content="noindex, nofollow" />
       <link rel="icon" href="/favicon.svg" />
       <Font cssVariable="--font-atkinson" preload />
       <title>{title}</title>
-    </> : <BaseHead title={title} description={description} />}
+    </> : <BaseHead title={title} description={description} noindex noAnalytics />}
     <script is:inline>
       try {
         const preference = localStorage.getItem("admin-theme") ?? "system";

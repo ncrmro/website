@@ -1,6 +1,13 @@
 ---
 import '../styles/global.css';
-import { SITE_TITLE } from '../consts';
+import { SITE_TITLE, SITE_URL } from '../consts';
+import {
+	buildJsonLd,
+	canonicalizeSiteUrl,
+	isNoindexPath,
+	NOINDEX_ROBOTS_VALUE,
+	serializeJsonLd,
+} from '../lib/discovery';
 import { Font } from 'astro:assets';
 
 interface Props {
@@ -9,11 +16,13 @@ interface Props {
 	image?: string;
 	type?: 'website' | 'article';
 	publishedTime?: string;
+	modifiedTime?: string;
 	noAnalytics?: boolean;
 	noindex?: boolean;
 }
 
-const canonicalURL = new URL(Astro.url.pathname, Astro.site);
+const siteOrigin = Astro.site ?? SITE_URL;
+const canonicalURL = canonicalizeSiteUrl(Astro.url.pathname, siteOrigin);
 
 const {
 	title,
@@ -21,11 +30,27 @@ const {
 	image = '/android-chrome-512x512.png',
 	type = 'website',
 	publishedTime,
+	modifiedTime,
 	noAnalytics = false,
 	noindex = false,
 } = Astro.props;
 
-const imageURL = new URL(image, Astro.site).toString();
+const imageURL = new URL(image, siteOrigin).toString();
+const effectiveNoindex = noindex || isNoindexPath(Astro.url.pathname);
+const jsonLd = serializeJsonLd(
+	buildJsonLd({
+		title,
+		description,
+		canonicalUrl: canonicalURL,
+		pathname: Astro.url.pathname,
+		imageUrl: imageURL,
+		type,
+		publishedTime,
+		modifiedTime,
+		siteUrl: String(siteOrigin),
+		siteTitle: SITE_TITLE,
+	}),
+);
 const isProd = import.meta.env.PROD;
 const posthogKey = import.meta.env.PUBLIC_POSTHOG_KEY || 'phc_7PhIDB0fx9Wp0RoUMwkYv37loT9AEWagfhw4zNLsik8';
 const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com';
@@ -41,12 +66,12 @@ const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST || 'https://us.i.posthog
 <link rel="manifest" href="/manifest.json" />
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111827" />
-<link rel="sitemap" href="/sitemap-index.xml" />
+<link rel="sitemap" href="/sitemap.xml" />
 <link
 	rel="alternate"
 	type="application/rss+xml"
 	title={SITE_TITLE}
-	href={new URL('rss.xml', Astro.site)}
+	href={new URL('rss.xml', siteOrigin)}
 />
 <meta name="generator" content={Astro.generator} />
 
@@ -59,22 +84,25 @@ const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST || 'https://us.i.posthog
 <meta name="description" content={description} />
 
 <meta property="og:type" content={type} />
-<meta property="og:url" content={Astro.url} />
+<meta property="og:url" content={canonicalURL} />
 <meta property="og:title" content={title} />
 <meta property="og:description" content={description} />
 <meta property="og:image" content={imageURL} />
 <meta property="og:site_name" content="Nicholas Romero" />
 <meta property="og:locale" content="en_US" />
 {publishedTime && <meta property="article:published_time" content={publishedTime} />}
+{modifiedTime && <meta property="article:modified_time" content={modifiedTime} />}
 {type === 'article' && <meta property="article:author" content="Nicholas Romero" />}
 
-<meta property="twitter:card" content="summary" />
-<meta property="twitter:url" content={Astro.url} />
-<meta property="twitter:title" content={title} />
-<meta property="twitter:description" content={description} />
-<meta property="twitter:image" content={imageURL} />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:url" content={canonicalURL} />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={imageURL} />
 
-{noindex && <meta name="robots" content="noindex, nofollow" />}
+{effectiveNoindex && <meta name="robots" content={NOINDEX_ROBOTS_VALUE} />}
+
+<script is:inline type="application/ld+json" set:html={jsonLd} />
 
 {isProd && !noAnalytics && (
 	<>

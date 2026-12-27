@@ -79,8 +79,8 @@ export const documentPath = (collection: Collection, document: DocumentRecord) =
   `/${collection}/${encodeURIComponent(String(document.frontmatter.slug))}`;
 export const indexPaths = (collection: Collection) =>
   collection === "research"
-    ? ["/", "/research", "/sitemap-0.xml"]
-    : ["/", "/posts", "/rss.xml", "/sitemap-0.xml", "/posts/tech", "/posts/food", "/posts/travel"];
+    ? ["/", "/research", "/sitemap.xml", "/sitemap-0.xml", "/sitemap-index.xml", "/rss.xml", "/llms.txt", "/index.json"]
+    : ["/", "/posts", "/rss.xml", "/sitemap.xml", "/sitemap-0.xml", "/sitemap-index.xml", "/llms.txt", "/index.json", "/posts/tech", "/posts/food", "/posts/travel"];
 
 /** The example chooses title-based slugs; the editor remains schema agnostic. */
 export function titleSlug(title: unknown): string {

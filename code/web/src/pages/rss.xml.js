@@ -1,21 +1,24 @@
-import { publicSlug } from "../writing/policy";
-import { writingPosts } from '../writing/public-posts';
 import rss from '@astrojs/rss';
-import { SITE_DESCRIPTION, SITE_TITLE } from '../consts';
+import { SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from '../consts';
+import { buildRssFeedItems } from '../lib/discovery';
+import { loadSiteDiscovery } from '../writing/discovery';
 
 export async function GET(context) {
-	const posts = (await writingPosts(context.url.origin, context.cache)).sort(
-		(a, b) => (b.data.publish_date?.valueOf() ?? 0) - (a.data.publish_date?.valueOf() ?? 0),
-	);
-	return rss({
+	const { registry, complete } = await loadSiteDiscovery(context.url.origin, context.cache);
+	const response = await rss({
 		title: SITE_TITLE,
 		description: SITE_DESCRIPTION,
-		site: context.site,
-		items: posts.map((post) => ({
-			title: post.data.title,
-			description: post.data.description,
-			pubDate: post.data.publish_date,
-			link: `/posts/${publicSlug(post)}/`,
-		})),
+		site: context.site ?? SITE_URL,
+		items: buildRssFeedItems(registry),
 	});
+	if (!complete) {
+		const headers = new Headers(response.headers);
+		headers.set('Cache-Control', 'no-store');
+		return new Response(response.body, {
+			status: response.status,
+			statusText: response.statusText,
+			headers,
+		});
+	}
+	return response;
 }

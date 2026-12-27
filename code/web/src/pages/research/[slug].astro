@@ -52,6 +52,7 @@ const hasAmendments = amendments.length > 0 || Boolean(supersedes);
 	description={description}
 	type="article"
 	publishedTime={publish_date.toISOString()}
+	modifiedTime={updated_date?.toISOString()}
 >
 	<article class="w-full pt-4 pb-16 md:max-w-4xl">
 		<div class="pb-4">

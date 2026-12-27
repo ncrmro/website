@@ -1,4 +1,8 @@
+# Keep private/noindex routes crawlable so search engines observe the
+# `X-Robots-Tag: noindex, nofollow` and `<meta name="robots" content="noindex, nofollow">`
+# directives and deindex any previously discovered or linked URLs.
 User-agent: *
-Disallow: /drafts/
+Allow: /
 
+Sitemap: https://ncrmro.com/sitemap.xml
 Sitemap: https://ncrmro.com/sitemap-index.xml

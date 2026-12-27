@@ -10,6 +10,7 @@ interface Props {
 	image?: string;
 	type?: 'website' | 'article';
 	publishedTime?: string;
+	modifiedTime?: string;
 	bodyClass?: string;
 	fullScreen?: boolean;
 	useClientRouter?: boolean;
@@ -23,6 +24,7 @@ const {
 	image,
 	type,
 	publishedTime,
+	modifiedTime,
 	bodyClass,
 	fullScreen = false,
 	useClientRouter = false,
@@ -39,6 +41,7 @@ const {
 			image={image}
 			type={type}
 			publishedTime={publishedTime}
+			modifiedTime={modifiedTime}
 			noAnalytics={noAnalytics}
 			noindex={noindex}
 		/>
