@@ -233,6 +233,53 @@ describe("publish-auth (Actions OIDC, Bearer token, and OAuth fallback)", () => 
     assert.equal(rejectedBranch.response.status, 401);
   });
 
+  test("falls back to PUBLISH_OIDC_JWKS when live JWKS discovery fails and still rejects tampered signatures", async () => {
+    clearJwksCache();
+    const { pair, issuer } = await makeOidcFixture();
+    const publicJwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "forgejo-test-key-1" };
+    const now = 1_800_000_000;
+    const env = {
+      PUBLISH_OIDC_ISSUER: issuer,
+      PUBLISH_OIDC_ALLOWED_REPOS: "ncrmro/research=research:read+research:edit+research:publish",
+      PUBLISH_OIDC_JWKS: JSON.stringify({ keys: [publicJwk] }),
+    };
+    const validJwt = await signEs256Jwt(
+      { alg: "ES256", typ: "JWT", kid: "forgejo-test-key-1" },
+      {
+        iss: issuer,
+        aud: "https://ncrmro.com",
+        repository: "ncrmro/research",
+        ref: "refs/heads/main",
+        exp: now + 300,
+      },
+      pair.privateKey,
+    );
+    const failingFetch = async () => new Response("blocked", { status: 522 });
+    const okRes = await authorizePublishRequest(
+      new Request("https://ncrmro.com/api/publish/research", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${validJwt}` },
+      }),
+      env,
+      "https://ncrmro.com",
+      { fetch: failingFetch, nowSeconds: now },
+    );
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.principal.method, "oidc");
+
+    const badRes = await authorizePublishRequest(
+      new Request("https://ncrmro.com/api/publish/research", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${validJwt.slice(0, -4)}AAAA` },
+      }),
+      env,
+      "https://ncrmro.com",
+      { fetch: failingFetch, nowSeconds: now },
+    );
+    assert.equal(badRes.ok, false);
+    assert.equal(badRes.response.status, 401);
+  });
+
   test("falls back to MCP OAuth scopes when provided", async () => {
     const res = await authorizePublishRequest(
       new Request("https://ncrmro.com/api/publish/research", {

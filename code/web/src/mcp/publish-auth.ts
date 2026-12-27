@@ -8,6 +8,7 @@ export interface PublishAuthEnv {
   PUBLISH_OIDC_ALLOWED_REPOS?: string;
   PUBLISH_OIDC_ALLOWED_REFS?: string;
   PUBLISH_OIDC_DEFAULT_SCOPES?: string;
+  PUBLISH_OIDC_JWKS?: string;
   LOCAL_SEED_MODE?: string;
 }
 
@@ -223,6 +224,16 @@ function jwtVerifyAlgorithm(alg: string): AlgorithmIdentifier | EcdsaParams {
   return "RSASSA-PKCS1-v1_5";
 }
 
+function parseStaticJwks(raw: string | undefined): JsonWebKey[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as { keys?: unknown };
+    return Array.isArray(parsed?.keys) ? (parsed.keys as JsonWebKey[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function verifyForgejoOidcToken(
   token: string,
   env: PublishAuthEnv,
@@ -316,25 +327,46 @@ export async function verifyForgejoOidcToken(
     return false;
   };
 
-  let keys: JsonWebKey[];
+  const staticKeys = parseStaticJwks(env.PUBLISH_OIDC_JWKS);
+  let keys: JsonWebKey[] = [];
+  let fetchedLive = false;
   try {
     keys = await fetchJwks(issuerUrl, fetchFn, now * 1000);
-  } catch {
-    return null;
-  }
-
-  let candidates = selectCandidates(keys);
-  // Only refresh JWKS on an unknown `kid` (with cooldown), never on invalid signature for a known key.
-  if (kid && candidates.length === 0) {
-    try {
-      keys = await fetchJwks(issuerUrl, fetchFn, now * 1000, true);
-      candidates = selectCandidates(keys);
-    } catch {
+    fetchedLive = true;
+  } catch (err) {
+    if (staticKeys.length > 0) {
+      console.warn(
+        `[publish-auth] Live JWKS fetch failed (${err instanceof Error ? err.message : "unknown"}); falling back to PUBLISH_OIDC_JWKS`,
+      );
+      keys = staticKeys;
+    } else {
+      console.warn(
+        `[publish-auth] Live JWKS fetch failed (${err instanceof Error ? err.message : "unknown"}) and no PUBLISH_OIDC_JWKS configured`,
+      );
       return null;
     }
   }
 
+  let candidates = selectCandidates(keys);
+  // Only refresh JWKS on an unknown `kid` (with cooldown), never on invalid signature for a known key.
+  if (fetchedLive && kid && candidates.length === 0) {
+    try {
+      keys = await fetchJwks(issuerUrl, fetchFn, now * 1000, true);
+      candidates = selectCandidates(keys);
+    } catch {
+      if (staticKeys.length > 0) {
+        candidates = selectCandidates(staticKeys);
+      } else {
+        return null;
+      }
+    }
+  }
+  if (candidates.length === 0 && staticKeys.length > 0) {
+    candidates = selectCandidates(staticKeys);
+  }
+
   if (candidates.length === 0 || !(await tryVerify(candidates))) {
+    console.warn(`[publish-auth] OIDC signature verification failed (kid=${kid ?? "none"}, candidates=${candidates.length})`);
     return null;
   }
 
