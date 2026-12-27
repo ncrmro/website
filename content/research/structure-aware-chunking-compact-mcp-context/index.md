@@ -33,6 +33,7 @@ data_boundary: sanitized-external-ok
 history_mode: git+frontmatter
 source_revision: RQ-0226@0b9399f126e6
 amendments: []
+updated_date: 2026-12-27
 id: 584e4f7d-16cd-4d3b-90ac-3507a37a4ed6
 createdAt: 2026-12-27
 ---
