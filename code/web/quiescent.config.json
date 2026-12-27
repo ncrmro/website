@@ -186,9 +186,39 @@
                 },
                 "supersedes": {
                   "type": "string"
+                },
+                "commit_sha": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{40}$"
+                },
+                "source_ref": {
+                  "type": "string"
                 }
               }
             }
+          },
+          "history_mode": {
+            "type": "string",
+            "enum": [
+              "git+frontmatter",
+              "frontmatter-only",
+              "off"
+            ]
+          },
+          "source_revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data_boundary": {
+            "type": "string",
+            "enum": [
+              "sanitized-external-ok",
+              "upstream-ok",
+              "self-hosted-only",
+              "local-only"
+            ]
           },
           "tags": {
             "type": "array",
@@ -197,6 +227,12 @@
             }
           },
           "pdf": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lab_url": {
             "type": [
               "string",
               "null"

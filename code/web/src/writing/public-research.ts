@@ -1,6 +1,7 @@
 import { getCollection, type CollectionEntry } from "astro:content";
 import { env } from "quiescent:runtime";
 import type { RouteCache } from "@quiescent/astro";
+import configuration from "../../quiescent.config.json" with { type: "json" };
 import type {
   ResearchAiAssistance,
   ResearchAmendment,
@@ -8,6 +9,17 @@ import type {
   ResearchStatus,
 } from "../lib/research";
 import { latestAmendmentDate } from "../lib/research";
+import {
+  fetchGitFileAtRef,
+  fetchGitFileCommits,
+  isAllowedRevisionSha,
+  isPubliclyDisclosableResearch,
+  mergeHistoryWithAmendments,
+  parseHistoricalMarkdownDocument,
+  type GitFileCommit,
+  type MergedRevisionEntry,
+  type ResearchHistoryMode,
+} from "../lib/research-history";
 import { sanitizeHttpsUrl, sanitizePdfUrl } from "../mcp/publish-core";
 import { collectionApp } from "./pages";
 
@@ -16,6 +28,7 @@ export interface PublicResearchPaper {
   source: "static" | "quiescent";
   entry?: CollectionEntry<"research">;
   documentId?: string;
+  directory?: string;
   headSha?: string;
   markdownBody?: string;
   data: {
@@ -29,8 +42,11 @@ export interface PublicResearchPaper {
     published: boolean;
     tags: string[];
     pdf?: string;
+    lab_url?: string;
     repo_url?: string;
     supersedes?: string;
+    history_mode: ResearchHistoryMode;
+    source_revision?: string;
     amendments: ResearchAmendment[];
     authors: ResearchAuthor[];
     ai_assistance: ResearchAiAssistance[];
@@ -94,6 +110,11 @@ function asOptionalDate(value: unknown): Date | undefined {
   return Number.isNaN(parsed.valueOf()) ? undefined : parsed;
 }
 
+function asHistoryMode(value: unknown): ResearchHistoryMode {
+  if (value === "frontmatter-only" || value === "off") return value;
+  return "git+frontmatter";
+}
+
 function asAmendments(value: unknown): ResearchAmendment[] {
   if (!Array.isArray(value)) return [];
   const result: ResearchAmendment[] = [];
@@ -108,6 +129,12 @@ function asAmendments(value: unknown): ResearchAmendment[] {
       ...(typeof raw.version === "string" && raw.version ? { version: raw.version } : {}),
       ...(typeof raw.supersedes === "string" && raw.supersedes
         ? { supersedes: raw.supersedes }
+        : {}),
+      ...(typeof raw.commit_sha === "string" && /^[a-f0-9]{40}$/i.test(raw.commit_sha)
+        ? { commit_sha: raw.commit_sha.toLowerCase() }
+        : {}),
+      ...(typeof raw.source_ref === "string" && raw.source_ref
+        ? { source_ref: raw.source_ref }
         : {}),
     });
   }
@@ -130,7 +157,7 @@ export async function writingResearchPapers(
   const bySlug = new Map<string, PublicResearchPaper>();
 
   for (const entry of await getCollection("research")) {
-    if (entry.data.published === false) continue;
+    if (!isPubliclyDisclosableResearch(entry.data as unknown as Record<string, unknown>)) continue;
     const amendments = entry.data.amendments ?? [];
     const updatedDate = latestAmendmentDate(
       entry.data.publish_date,
@@ -152,8 +179,11 @@ export async function writingResearchPapers(
         published: true,
         tags: entry.data.tags ?? [],
         pdf: sanitizePdfUrl(entry.data.pdf),
+        lab_url: sanitizePdfUrl(entry.data.lab_url),
         repo_url: sanitizeHttpsUrl(entry.data.repo_url),
         supersedes: entry.data.supersedes,
+        history_mode: asHistoryMode(entry.data.history_mode),
+        source_revision: entry.data.source_revision,
         amendments,
         authors: entry.data.authors,
         ai_assistance: entry.data.ai_assistance ?? [],
@@ -169,12 +199,19 @@ export async function writingResearchPapers(
       for (const item of result.documents) {
         const { document, headSha } = item;
         const fm = document.frontmatter as Record<string, unknown>;
-        if (fm.published === false) {
+        if (!isPubliclyDisclosableResearch(fm)) {
           const hiddenSlug = String(fm.slug ?? "");
           if (hiddenSlug) bySlug.delete(hiddenSlug);
           continue;
         }
         const slug = String(fm.slug ?? document.id);
+        const itemDirectory =
+          (item as { directory?: unknown }).directory ??
+          (document as { directory?: unknown }).directory;
+        const resolvedDirectory =
+          typeof itemDirectory === "string" && itemDirectory.trim()
+            ? itemDirectory.replace(/\/+$/, "")
+            : `${configuration.collections.research.directory.replace(/\/+$/, "")}/${encodeURIComponent(slug)}`;
         const rawPublishDate = new Date(
           String(fm.publish_date ?? document.publishedAt ?? document.createdAt),
         );
@@ -191,6 +228,7 @@ export async function writingResearchPapers(
           slug,
           source: "quiescent",
           documentId: document.id,
+          directory: resolvedDirectory,
           headSha,
           markdownBody: document.body,
           data: {
@@ -204,10 +242,16 @@ export async function writingResearchPapers(
             published: true,
             tags: Array.isArray(fm.tags) ? fm.tags.map(String) : [],
             pdf: sanitizePdfUrl(fm.pdf),
+            lab_url: sanitizePdfUrl(fm.lab_url),
             repo_url: sanitizeHttpsUrl(fm.repo_url),
             supersedes:
               typeof fm.supersedes === "string" && fm.supersedes
                 ? fm.supersedes
+                : undefined,
+            history_mode: asHistoryMode(fm.history_mode),
+            source_revision:
+              typeof fm.source_revision === "string" && fm.source_revision
+                ? fm.source_revision
                 : undefined,
             amendments,
             authors: asAuthors(fm.authors),
@@ -235,4 +279,124 @@ export async function writingResearchPapers(
     const dateDiff = effectivePaperDate(b) - effectivePaperDate(a);
     return dateDiff !== 0 ? dateDiff : a.slug.localeCompare(b.slug);
   });
+}
+
+export const RESEARCH_HISTORY_LIMIT = 30;
+
+interface CachedHistoryEntry {
+  commits: GitFileCommit[];
+  expiresAt: number;
+}
+
+const gitHistoryCache = new Map<string, CachedHistoryEntry>();
+
+function readHistoryToken(): string | undefined {
+  const runtimeEnv = env as unknown as { GITHUB_READ_TOKEN?: string; SERVICE_TOKEN?: string };
+  return runtimeEnv.GITHUB_READ_TOKEN || runtimeEnv.SERVICE_TOKEN;
+}
+
+export function resolveResearchGitPath(
+  paper: Pick<PublicResearchPaper, "slug" | "source" | "directory">,
+): string {
+  const safeSlug = encodeURIComponent(paper.slug);
+  if (paper.source === "quiescent") {
+    const baseDir =
+      paper.directory?.replace(/\/+$/, "") ||
+      `${configuration.collections.research.directory.replace(/\/+$/, "")}/${safeSlug}`;
+    return `${baseDir}/index.md`;
+  }
+  return `code/web/src/content/research/${safeSlug}.md`;
+}
+
+export async function loadResearchGitHistory(
+  paper: PublicResearchPaper,
+  limit = RESEARCH_HISTORY_LIMIT,
+): Promise<{
+  commits: GitFileCommit[];
+  revisions: MergedRevisionEntry[];
+  repoPath: string;
+}> {
+  const repoPath = resolveResearchGitPath(paper);
+  const mode = paper.data.history_mode ?? "git+frontmatter";
+  let commits: GitFileCommit[] = [];
+
+  if (mode === "git+frontmatter") {
+    const cacheKey = `${repoPath}@${paper.headSha ?? "static"}:${limit}`;
+    const cached = gitHistoryCache.get(cacheKey);
+    const now = Date.now();
+    if (cached && cached.expiresAt > now) {
+      commits = cached.commits;
+    } else {
+      try {
+        commits = await fetchGitFileCommits({
+          owner: configuration.repository.owner,
+          repo: configuration.repository.name,
+          path: repoPath,
+          branch: configuration.repository.publishedBranch ?? "main",
+          token: readHistoryToken(),
+          limit,
+        });
+        gitHistoryCache.set(cacheKey, {
+          commits,
+          expiresAt: now + (commits.length > 0 ? 5 * 60 * 1000 : 30 * 1000),
+        });
+      } catch (error) {
+        console.error("Failed to fetch research git history:", error);
+        gitHistoryCache.set(cacheKey, { commits: [], expiresAt: now + 30 * 1000 });
+      }
+    }
+  }
+
+  return {
+    commits,
+    revisions: mergeHistoryWithAmendments(commits, paper.data.amendments, mode),
+    repoPath,
+  };
+}
+
+export async function loadResearchRevisionBody(
+  paper: PublicResearchPaper,
+  sha: string,
+  allowedCommits: ReadonlyArray<GitFileCommit>,
+): Promise<{
+  commit: GitFileCommit;
+  raw: string;
+  body: string;
+  frontmatter: Record<string, unknown>;
+} | null> {
+  if (!isAllowedRevisionSha(sha, allowedCommits)) return null;
+  const target = sha.trim().toLowerCase();
+  const commit = allowedCommits.find((c) => c.sha.toLowerCase() === target);
+  if (!commit) return null;
+  const repoPath = resolveResearchGitPath(paper);
+  const raw = await fetchGitFileAtRef({
+    owner: configuration.repository.owner,
+    repo: configuration.repository.name,
+    path: repoPath,
+    ref: commit.sha,
+    token: readHistoryToken(),
+  });
+  if (!raw) return null;
+  const parsed = parseHistoricalMarkdownDocument(raw);
+  if (!parsed) return null;
+  const { frontmatter, body } = parsed;
+  // Enforce strict public-visibility and document-identity predicate on every historical snapshot.
+  // Only the explicitly enumerated legacy static papers committed before `data_boundary` existed
+  // may omit `data_boundary` (`undefined`) in historical commits; all others fail closed.
+  if (
+    !isPubliclyDisclosableResearch(
+      frontmatter,
+      paper.source === "static" ? { legacyStaticSlug: paper.slug } : {},
+    )
+  ) {
+    return null;
+  }
+  if (
+    paper.documentId &&
+    typeof frontmatter.id === "string" &&
+    frontmatter.id !== paper.documentId
+  ) {
+    return null;
+  }
+  return { commit, raw, body, frontmatter };
 }

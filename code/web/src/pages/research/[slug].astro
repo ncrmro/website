@@ -8,7 +8,12 @@ import ResearchAmendmentHistory from '../../components/ResearchAmendmentHistory.
 import ResearchCitationBox from '../../components/ResearchCitationBox.astro';
 import { statusMeta } from '../../lib/research';
 import { renderMarkdown } from '../../writing/markdown';
-import { writingResearchPapers } from '../../writing/public-research';
+import {
+	RESEARCH_HISTORY_LIMIT,
+	loadResearchGitHistory,
+	loadResearchRevisionBody,
+	writingResearchPapers,
+} from '../../writing/public-research';
 
 const slug = Astro.params.slug;
 const papers = await writingResearchPapers(Astro.url.origin, Astro.cache);
@@ -18,34 +23,61 @@ if (!paper) {
 	return new Response('Not found', { status: 404 });
 }
 
-const staticRendered = paper.entry ? await render(paper.entry) : null;
+const { commits, revisions } = await loadResearchGitHistory(paper, RESEARCH_HISTORY_LIMIT);
+const latestSha = commits[0]?.sha;
+const requestedRev = Astro.url.searchParams.get('rev')?.trim() ?? '';
+const historicalRevision =
+	requestedRev && paper.data.history_mode === 'git+frontmatter'
+		? await loadResearchRevisionBody(paper, requestedRev, commits)
+		: null;
+
+if (requestedRev && !historicalRevision) {
+	return new Response('Revision not found', { status: 404 });
+}
+
+const staticRendered = !historicalRevision && paper.entry ? await render(paper.entry) : null;
 const StaticContent = staticRendered?.Content ?? null;
+const markdownToRender = historicalRevision?.body ?? paper.markdownBody;
+const revisionForMedia = historicalRevision?.commit.sha ?? paper.headSha;
 const dynamicParts =
-	!StaticContent && paper.markdownBody
-		? renderMarkdown(paper.markdownBody, (name) =>
+	!StaticContent && markdownToRender
+		? renderMarkdown(markdownToRender, (name) =>
 				paper.documentId
-					? documentMediaUrl(paper.documentId, name, { revision: paper.headSha })
+					? documentMediaUrl(paper.documentId, name, { revision: revisionForMedia })
 					: name
 			)
 		: [];
+const histFm = historicalRevision?.frontmatter;
+const title =
+	typeof histFm?.title === 'string' && histFm.title.trim() ? histFm.title : paper.data.title;
+const description =
+	typeof histFm?.description === 'string' && histFm.description.trim()
+		? histFm.description
+		: paper.data.description;
+const abstract =
+	typeof histFm?.abstract === 'string' && histFm.abstract.trim()
+		? histFm.abstract
+		: paper.data.abstract;
+const status =
+	histFm?.status === 'working-paper' || histFm?.status === 'preprint' || histFm?.status === 'concluded'
+		? histFm.status
+		: paper.data.status;
 const {
-	title,
-	description,
-	abstract,
 	rq_id,
-	status,
 	publish_date,
 	updated_date,
 	tags,
 	pdf,
+	lab_url,
 	repo_url,
 	supersedes,
+	history_mode,
 	amendments,
 	authors,
 	ai_assistance,
 } = paper.data;
 const badge = statusMeta(status);
-const hasAmendments = amendments.length > 0 || Boolean(supersedes);
+const hasAmendments = revisions.length > 0 || amendments.length > 0 || Boolean(supersedes);
 ---
 <BaseLayout
 	title={title}
@@ -63,6 +95,31 @@ const hasAmendments = amendments.length > 0 || Boolean(supersedes);
 				← All Research
 			</a>
 		</div>
+
+		{historicalRevision && (
+			<div class="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200">
+				<div>
+					Viewing historical Git snapshot{' '}
+					<code class="rounded bg-sky-100 px-1.5 py-0.5 font-mono dark:bg-sky-900/70">
+						{historicalRevision.commit.sha.slice(0, 7)}
+					</code>
+					{historicalRevision.commit.date && (
+						<span>
+							{' '}({historicalRevision.commit.date.slice(0, 10)})
+						</span>
+					)}
+					{historicalRevision.commit.message && (
+						<span> — {historicalRevision.commit.message}</span>
+					)}
+				</div>
+				<a
+					href={`/research/${encodeURIComponent(paper.slug)}`}
+					class="font-medium underline underline-offset-2 hover:text-sky-700 dark:hover:text-sky-100"
+				>
+					View latest revision →
+				</a>
+			</div>
+		)}
 
 		<header class="border-b border-gray-200 pb-6 dark:border-gray-700">
 			<div class="flex flex-wrap items-center gap-2 pb-3 text-xs">
@@ -119,6 +176,14 @@ const hasAmendments = amendments.length > 0 || Boolean(supersedes);
 						class="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-3 py-1.5 text-white transition-colors hover:bg-slate-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200"
 					>
 						Download PDF
+					</a>
+				)}
+				{lab_url && (
+					<a
+						href={lab_url}
+						class="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50/70 px-3 py-1.5 text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-900/50"
+					>
+						Interactive Lab ↗
 					</a>
 				)}
 				{repo_url && (
@@ -190,9 +255,14 @@ const hasAmendments = amendments.length > 0 || Boolean(supersedes);
 		</div>
 
 		<ResearchAmendmentHistory
+			slug={paper.slug}
 			publishDate={publish_date}
 			supersedes={supersedes}
 			amendments={amendments}
+			historyMode={history_mode}
+			revisions={revisions}
+			latestSha={latestSha}
+			activeRev={historicalRevision?.commit.sha}
 		/>
 
 		<ResearchAiDisclosure authors={authors} entries={ai_assistance} />

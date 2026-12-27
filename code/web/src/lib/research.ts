@@ -19,6 +19,8 @@ export interface ResearchAmendment {
 	version?: string;
 	summary: string;
 	supersedes?: string;
+	commit_sha?: string;
+	source_ref?: string;
 }
 
 export interface CitationPaperInput {

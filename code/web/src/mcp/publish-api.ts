@@ -5,12 +5,15 @@ import {
   type PublishCollection,
   PublishConflictError,
   PublishNotFoundError,
+  PublishValidationError,
+  allowsPublicResearchBoundary,
   branchSchema,
   listCollectionDocuments,
   postCreateSchema,
   readCollectionDocument,
   requiredScope,
-  researchCreateSchema,
+  researchCreateFieldsSchema,
+  resolveExistingDocumentBySlug,
   shaSchema,
   upsertCollectionDocument,
   uuidSchema,
@@ -23,12 +26,18 @@ const postUpsertSchema = postCreateSchema.extend({
   mode: z.enum(["publish", "draft"]).default("publish"),
 });
 
-const researchUpsertSchema = researchCreateSchema.extend({
-  id: uuidSchema.optional(),
-  branch: branchSchema.nullable().optional(),
-  expectedHeadSha: shaSchema.optional(),
-  mode: z.enum(["publish", "draft"]).default("publish"),
-});
+const researchUpsertSchema = researchCreateFieldsSchema
+  .extend({
+    id: uuidSchema.optional(),
+    branch: branchSchema.nullable().optional(),
+    expectedHeadSha: shaSchema.optional(),
+    mode: z.enum(["publish", "draft"]).default("publish"),
+  })
+  .refine((doc) => allowsPublicResearchBoundary(doc.data_boundary), {
+    message:
+      "Fail-closed N2K block: public website research documents require data_boundary sanitized-external-ok or upstream-ok",
+    path: ["data_boundary"],
+  });
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -41,6 +50,9 @@ function jsonResponse(data: unknown, status = 200): Response {
 }
 
 function mapKnownError(error: unknown): Response | null {
+  if (error instanceof PublishValidationError) {
+    return jsonResponse({ error: error.message }, 400);
+  }
   if (error instanceof PublishConflictError) {
     return jsonResponse({ error: error.message }, 409);
   }
@@ -96,10 +108,7 @@ export async function handlePublishApiRequest(
       }
 
       if (slug) {
-        const published = await ctx.service.listPublishedFromGit();
-        const match = published.find(
-          (entry) => String(entry.document.frontmatter.slug) === slug,
-        );
+        const match = await resolveExistingDocumentBySlug(ctx.service, slug);
         if (!match) {
           return jsonResponse({ error: "Document not found" }, 404);
         }

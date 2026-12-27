@@ -67,6 +67,15 @@ export function writingApp(env: WritingEnv, collection: Collection = "posts", on
       if (reserved.has(document.frontmatter.slug)) throw new DocumentError("This slug is reserved by an existing page", "conflict");
       if (!document.frontmatter.title.trim())
         throw new DocumentError("Add a title before publishing", "invalid");
+      if (collection === "research") {
+        const boundary = (document.frontmatter as Record<string, unknown>).data_boundary;
+        if (boundary !== "sanitized-external-ok" && boundary !== "upstream-ok") {
+          throw new DocumentError(
+            "Fail-closed N2K block: research publication requires data_boundary sanitized-external-ok or upstream-ok",
+            "invalid",
+          );
+        }
+      }
       if (
         (await service.listPublishedFromGit()).some(
           (other) =>

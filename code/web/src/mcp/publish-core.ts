@@ -73,6 +73,28 @@ export const researchStatusSchema = z.enum([
   "concluded",
 ]);
 
+export const researchDataBoundarySchema = z.enum([
+  "sanitized-external-ok",
+  "upstream-ok",
+  "self-hosted-only",
+  "local-only",
+]);
+
+export const researchHistoryModeSchema = z.enum([
+  "git+frontmatter",
+  "frontmatter-only",
+  "off",
+]);
+
+export const researchAmendmentSchema = z.object({
+  date: z.string().min(1),
+  version: z.string().min(1).optional(),
+  summary: z.string().min(1),
+  supersedes: z.string().min(1).optional(),
+  commit_sha: shaSchema.optional(),
+  source_ref: z.string().min(1).optional(),
+});
+
 export const postCreateSchema = z.object({
   title: z.string().min(1).max(300),
   slug: slugSchema.optional(),
@@ -91,39 +113,95 @@ export const postPatchFieldsSchema = z.object({
   body: bodySchema.optional(),
 });
 
-export const researchCreateSchema = z.object({
+export const researchCreateFieldsSchema = z.object({
   title: z.string().min(1).max(300),
   slug: slugSchema.optional(),
   description: z.string().min(1),
   abstract: z.string().min(1),
   rq_id: z.string().min(1),
   status: researchStatusSchema.default("working-paper"),
+  data_boundary: researchDataBoundarySchema,
+  history_mode: researchHistoryModeSchema.default("git+frontmatter"),
+  source_revision: z.string().nullable().optional(),
   publish_date: z.string().min(1).optional(),
+  updated_date: z.string().nullable().optional(),
   published: z.boolean().default(true),
+  supersedes: z.string().nullable().optional(),
+  amendments: z.array(researchAmendmentSchema).default([]),
   tags: z.array(z.string()).default([]),
   pdf: safePdfUrlSchema.nullable().optional(),
+  lab_url: safePdfUrlSchema.nullable().optional(),
   repo_url: httpsUrlSchema.nullable().optional(),
   authors: z.array(researchAuthorSchema).min(1),
   ai_assistance: z.array(researchAiAssistanceSchema).default([]),
   body: bodySchema,
 });
 
-export const researchPatchFieldsSchema = z.object({
-  title: z.string().min(1).max(300).optional(),
-  slug: slugSchema.optional(),
-  description: z.string().min(1).optional(),
-  abstract: z.string().min(1).optional(),
-  rq_id: z.string().min(1).optional(),
-  status: researchStatusSchema.optional(),
-  publish_date: z.string().min(1).optional(),
-  published: z.boolean().optional(),
-  tags: z.array(z.string()).optional(),
-  pdf: safePdfUrlSchema.nullable().optional(),
-  repo_url: httpsUrlSchema.nullable().optional(),
-  authors: z.array(researchAuthorSchema).min(1).optional(),
-  ai_assistance: z.array(researchAiAssistanceSchema).optional(),
-  body: bodySchema.optional(),
-});
+export function allowsPublicResearchBoundary(dataBoundary: unknown): boolean {
+  return dataBoundary === "sanitized-external-ok" || dataBoundary === "upstream-ok";
+}
+
+export class PublishValidationError extends Error {
+  readonly status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = "PublishValidationError";
+  }
+}
+
+export function assertPublicResearchBoundary(
+  collection: PublishCollection,
+  frontmatter: Record<string, unknown>,
+): void {
+  if (collection !== "research") return;
+  if (!allowsPublicResearchBoundary(frontmatter.data_boundary)) {
+    throw new PublishValidationError(
+      "Fail-closed N2K block: public website research documents (including draft branches) require data_boundary sanitized-external-ok or upstream-ok",
+    );
+  }
+}
+
+export const researchCreateSchema = researchCreateFieldsSchema.refine(
+  (doc) => allowsPublicResearchBoundary(doc.data_boundary),
+  {
+    message:
+      "Fail-closed N2K block: public website research documents require data_boundary sanitized-external-ok or upstream-ok",
+    path: ["data_boundary"],
+  },
+);
+
+export const researchPatchFieldsSchema = z
+  .object({
+    title: z.string().min(1).max(300).optional(),
+    slug: slugSchema.optional(),
+    description: z.string().min(1).optional(),
+    abstract: z.string().min(1).optional(),
+    rq_id: z.string().min(1).optional(),
+    status: researchStatusSchema.optional(),
+    data_boundary: researchDataBoundarySchema.optional(),
+    history_mode: researchHistoryModeSchema.optional(),
+    source_revision: z.string().nullable().optional(),
+    publish_date: z.string().min(1).optional(),
+    updated_date: z.string().nullable().optional(),
+    published: z.boolean().optional(),
+    supersedes: z.string().nullable().optional(),
+    amendments: z.array(researchAmendmentSchema).optional(),
+    tags: z.array(z.string()).optional(),
+    pdf: safePdfUrlSchema.nullable().optional(),
+    lab_url: safePdfUrlSchema.nullable().optional(),
+    repo_url: httpsUrlSchema.nullable().optional(),
+    authors: z.array(researchAuthorSchema).min(1).optional(),
+    ai_assistance: z.array(researchAiAssistanceSchema).optional(),
+    body: bodySchema.optional(),
+  })
+  .refine(
+    (doc) => doc.data_boundary === undefined || allowsPublicResearchBoundary(doc.data_boundary),
+    {
+      message:
+        "Fail-closed N2K block: public website research documents require data_boundary sanitized-external-ok or upstream-ok",
+      path: ["data_boundary"],
+    },
+  );
 
 export const publishSelectionSchema = z.object({
   id: uuidSchema,
@@ -213,6 +291,7 @@ export async function createCollectionDraft(
   input: Record<string, unknown> & { body: string },
 ) {
   const frontmatter = buildCreateFrontmatter(collection, input);
+  assertPublicResearchBoundary(collection, frontmatter);
   const created = await service.createDocument({
     frontmatter: frontmatter as never,
     body: input.body,
@@ -228,6 +307,7 @@ export async function editCollectionDraft(
     expectedHeadSha: string;
     body?: string;
     patch: Record<string, unknown>;
+    collection?: PublishCollection;
   },
 ) {
   const current = input.branch
@@ -238,16 +318,20 @@ export async function editCollectionDraft(
       "Document has changed. Read the current revision before saving.",
     );
   }
+  const mergedFrontmatter = {
+    ...current.document.frontmatter,
+    ...input.patch,
+  } as Record<string, unknown>;
+  if (input.collection === "research" || "rq_id" in mergedFrontmatter) {
+    assertPublicResearchBoundary("research", mergedFrontmatter);
+  }
   const saved = await service.saveDocument({
     id: input.id,
     branch: input.branch,
     expectedHeadSha: input.expectedHeadSha,
     document: {
       body: input.body ?? current.document.body,
-      frontmatter: {
-        ...current.document.frontmatter,
-        ...input.patch,
-      },
+      frontmatter: mergedFrontmatter as never,
     },
   });
   return documentSummary(saved);
@@ -282,6 +366,13 @@ function isNotFoundDocumentError(error: unknown): boolean {
     candidate.name === "DocumentError" &&
     (candidate.code === "not_found" || candidate.code === "not-found")
   );
+}
+
+export async function resolveExistingDocumentBySlug(
+  service: CollectionService,
+  slug: string,
+): Promise<Awaited<ReturnType<CollectionService["openDocument"]>> | null> {
+  return resolveExistingDocument(service, undefined, undefined, slug);
 }
 
 async function resolveExistingDocument(
@@ -377,6 +468,19 @@ export async function upsertCollectionDocument(
 
   if (existing) {
     action = "updated";
+    const existingFm = existing.document.frontmatter as Record<string, unknown>;
+    if (
+      collection === "research" &&
+      typeof existingFm.rq_id === "string" &&
+      existingFm.rq_id.trim() &&
+      typeof fields.rq_id === "string" &&
+      fields.rq_id.trim() &&
+      existingFm.rq_id.trim() !== fields.rq_id.trim()
+    ) {
+      throw new PublishConflictError(
+        `Slug conflict: existing research document belongs to ${existingFm.rq_id}, not ${fields.rq_id}.`,
+      );
+    }
     const targetSha = expectedHeadSha ?? existing.headSha;
     if (expectedHeadSha && existing.headSha !== expectedHeadSha) {
       throw new PublishConflictError(
@@ -385,17 +489,19 @@ export async function upsertCollectionDocument(
     }
     const preservedSlug =
       explicitSlug ?? String(existing.document.frontmatter.slug ?? titleSlug(fields.title));
+    const mergedFrontmatter = {
+      ...existing.document.frontmatter,
+      ...fields,
+      slug: preservedSlug,
+    } as Record<string, unknown>;
+    assertPublicResearchBoundary(collection, mergedFrontmatter);
     const saved = await service.saveDocument({
       id: existing.document.id,
       branch: requestedBranch !== undefined ? requestedBranch : existing.branch,
       expectedHeadSha: targetSha,
       document: {
         body,
-        frontmatter: {
-          ...existing.document.frontmatter,
-          ...fields,
-          slug: preservedSlug,
-        },
+        frontmatter: mergedFrontmatter as never,
       },
     });
     draft = documentSummary(saved);

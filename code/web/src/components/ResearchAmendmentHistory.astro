@@ -1,31 +1,65 @@
 ---
 import FormattedDate from './FormattedDate.astro';
 import type { ResearchAmendment } from '../lib/research';
+import type { MergedRevisionEntry, ResearchHistoryMode } from '../lib/research-history';
 
 interface Props {
+	slug: string;
 	publishDate: Date;
 	supersedes?: string;
 	amendments: ResearchAmendment[];
+	historyMode?: ResearchHistoryMode;
+	revisions?: MergedRevisionEntry[];
+	latestSha?: string;
+	activeRev?: string;
 }
 
-const { publishDate, supersedes, amendments } = Astro.props;
-const sorted = [...amendments].sort((a, b) => b.date.valueOf() - a.date.valueOf());
+const {
+	slug,
+	publishDate,
+	supersedes,
+	amendments,
+	historyMode = 'git+frontmatter',
+	revisions = [],
+	latestSha,
+	activeRev,
+} = Astro.props;
+
+const fallbackEntries: MergedRevisionEntry[] = [...amendments]
+	.sort((a, b) => b.date.valueOf() - a.date.valueOf())
+	.map((item, idx) => ({
+		key: `fm:${idx}`,
+		date: item.date.toISOString(),
+		version: item.version,
+		summary: item.summary,
+		sha: item.commit_sha,
+		shortSha: item.commit_sha?.slice(0, 7),
+		sourceRef: item.source_ref,
+		source: 'frontmatter' as const,
+	}));
+
+const entries =
+	historyMode === 'off' ? [] : revisions.length > 0 ? revisions : fallbackEntries;
+const hasGitSnapshots = historyMode === 'git+frontmatter' && Boolean(latestSha);
 ---
-{(sorted.length > 0 || supersedes) && (
+{(entries.length > 0 || supersedes) && (
 	<section
 		id="amendments"
 		aria-labelledby="amendments-heading"
 		class="mt-10 rounded-lg border border-amber-200/80 bg-amber-50/50 p-5 dark:border-amber-800/60 dark:bg-amber-950/20"
+		data-research-history-root
+		data-slug={slug}
+		data-latest-sha={latestSha ?? ''}
 	>
 		<div class="flex flex-wrap items-baseline justify-between gap-2 pb-3">
 			<h2
 				id="amendments-heading"
 				class="text-base font-semibold text-gray-900 dark:text-white"
 			>
-				Revision &amp; Amendment History
+				Revision &amp; Git History
 			</h2>
 			<span class="text-xs font-medium uppercase tracking-wide text-amber-800 dark:text-amber-300">
-				Amended Research Note
+				{hasGitSnapshots ? 'Native Git + Amendments' : 'Amended Research Note'}
 			</span>
 		</div>
 		<p class="pb-4 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
@@ -41,24 +75,163 @@ const sorted = [...amendments].sort((a, b) => b.date.valueOf() - a.date.valueOf(
 				</span>
 			)}
 		</p>
-		{sorted.length > 0 && (
+		{entries.length > 0 && (
 			<ol class="space-y-3 border-l-2 border-amber-300/80 pl-4 dark:border-amber-700/70">
-				{sorted.map((item) => (
-					<li class="text-sm text-gray-800 dark:text-gray-200">
-						<div class="flex flex-wrap items-center gap-2 pb-1 text-xs">
-							<span class="font-mono font-medium text-gray-900 dark:text-white">
-								<FormattedDate date={item.date} />
-							</span>
-							{item.version && (
-								<span class="rounded border border-amber-300 bg-amber-100/80 px-1.5 py-0.5 font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-900/50 dark:text-amber-200">
-									{item.version}
-								</span>
+				{entries.map((item) => {
+					const parsedDate = item.date ? new Date(item.date) : null;
+					const validDate = parsedDate && !Number.isNaN(parsedDate.valueOf()) ? parsedDate : null;
+					const isLatest = Boolean(latestSha && item.sha === latestSha);
+					const isActive = Boolean(activeRev && item.sha === activeRev);
+					const canDiff = Boolean(hasGitSnapshots && item.sha && latestSha && item.sha !== latestSha);
+					return (
+						<li class="text-sm text-gray-800 dark:text-gray-200">
+							<div class="flex flex-wrap items-center gap-2 pb-1 text-xs">
+								{validDate && (
+									<span class="font-mono font-medium text-gray-900 dark:text-white">
+										<FormattedDate date={validDate} />
+									</span>
+								)}
+								{item.version && (
+									<span class="rounded border border-amber-300 bg-amber-100/80 px-1.5 py-0.5 font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-900/50 dark:text-amber-200">
+										{item.version}
+									</span>
+								)}
+								{item.shortSha && (
+									item.htmlUrl ? (
+										<a
+											href={item.htmlUrl}
+											target="_blank"
+											rel="noopener noreferrer"
+											class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-gray-700 hover:underline dark:bg-gray-800 dark:text-gray-300"
+										>
+											{item.shortSha} ↗
+										</a>
+									) : (
+										<code class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+											{item.shortSha}
+										</code>
+									)
+								)}
+								{isLatest && (
+									<span class="rounded bg-emerald-100 px-1.5 py-0.5 font-medium text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200">
+										Latest
+									</span>
+								)}
+								{isActive && (
+									<span class="rounded bg-sky-100 px-1.5 py-0.5 font-medium text-sky-900 dark:bg-sky-950/70 dark:text-sky-200">
+										Viewing
+									</span>
+								)}
+								{hasGitSnapshots && item.sha && !isLatest && (
+									<a
+										href={`/research/${encodeURIComponent(slug)}?rev=${encodeURIComponent(item.sha)}`}
+										class="text-amber-900 underline decoration-amber-400 underline-offset-2 hover:text-amber-700 dark:text-amber-200 dark:hover:text-amber-100"
+									>
+										View snapshot
+									</a>
+								)}
+								{canDiff && (
+									<button
+										type="button"
+										data-diff-from={item.sha}
+										class="cursor-pointer rounded border border-amber-300/80 px-1.5 py-0.5 text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/40"
+									>
+										Diff vs. latest
+									</button>
+								)}
+							</div>
+							<p class="leading-relaxed text-gray-700 dark:text-gray-300">{item.summary}</p>
+							{canDiff && (
+								<div
+									data-diff-panel={item.sha}
+									class="mt-2 hidden rounded border border-gray-200 bg-white p-3 text-xs dark:border-gray-700 dark:bg-gray-900"
+								/>
 							)}
-						</div>
-						<p class="leading-relaxed text-gray-700 dark:text-gray-300">{item.summary}</p>
-					</li>
-				))}
+						</li>
+					);
+				})}
 			</ol>
 		)}
 	</section>
 )}
+
+<script>
+	const root = document.querySelector<HTMLElement>('[data-research-history-root]');
+	if (root) {
+		const slug = root.dataset.slug ?? '';
+		const latestSha = root.dataset.latestSha ?? '';
+		root.addEventListener('click', async (event) => {
+			const target = event.target instanceof HTMLElement ? event.target.closest<HTMLButtonElement>('button[data-diff-from]') : null;
+			if (!target || !slug || !latestSha) return;
+			const fromSha = target.dataset.diffFrom ?? '';
+			const panel = root.querySelector<HTMLElement>(`[data-diff-panel="${fromSha}"]`);
+			if (!panel) return;
+			if (!panel.classList.contains('hidden')) {
+				panel.classList.add('hidden');
+				return;
+			}
+			panel.classList.remove('hidden');
+			if (panel.dataset.loaded === 'true') return;
+			panel.textContent = 'Loading section diff…';
+			try {
+				const url = `/api/research/${encodeURIComponent(slug)}/diff.json?from=${encodeURIComponent(fromSha)}&to=${encodeURIComponent(latestSha)}`;
+				const res = await fetch(url);
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				const payload = (await res.json()) as {
+					diff?: {
+						changedSections: number;
+						totalAddedLines: number;
+						totalRemovedLines: number;
+						sections?: Array<{
+							status: string;
+							heading: string;
+							addedLines: number;
+							removedLines: number;
+							preview?: Array<{ op: string; text: string }>;
+						}>;
+					};
+				};
+				const diff = payload?.diff;
+				const sections = diff?.sections ?? [];
+				panel.textContent = '';
+				if (!diff || !sections.length) {
+					const p = document.createElement('p');
+					p.className = 'text-gray-600 dark:text-gray-400';
+					p.textContent = 'No body section differences between these revisions (frontmatter-only change).';
+					panel.appendChild(p);
+				} else {
+					const summary = document.createElement('p');
+					summary.className = 'pb-2 font-medium text-gray-800 dark:text-gray-200';
+					summary.textContent = `${diff.changedSections} section(s) changed (+${diff.totalAddedLines} / -${diff.totalRemovedLines} lines)`;
+					panel.appendChild(summary);
+					for (const sec of sections) {
+						const wrap = document.createElement('div');
+						wrap.className = 'mb-2 last:mb-0';
+						const hdr = document.createElement('div');
+						hdr.className = 'font-mono font-semibold text-gray-900 dark:text-white';
+						hdr.textContent = `[${sec.status}] ${sec.heading} (+${sec.addedLines} / -${sec.removedLines})`;
+						wrap.appendChild(hdr);
+						const pre = document.createElement('pre');
+						pre.className = 'mt-1 overflow-x-auto rounded bg-gray-50 p-2 font-mono text-[11px] leading-snug dark:bg-gray-950';
+						for (const line of sec.preview ?? []) {
+							const span = document.createElement('div');
+							span.className =
+								line.op === '+'
+									? 'text-emerald-700 dark:text-emerald-300'
+									: line.op === '-'
+										? 'text-rose-700 dark:text-rose-300'
+										: 'text-gray-600 dark:text-gray-400';
+							span.textContent = `${line.op} ${line.text}`;
+							pre.appendChild(span);
+						}
+						wrap.appendChild(pre);
+						panel.appendChild(wrap);
+					}
+				}
+				panel.dataset.loaded = 'true';
+			} catch {
+				panel.textContent = 'Unable to load section diff right now.';
+			}
+		});
+	}
+</script>

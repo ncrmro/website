@@ -6,6 +6,7 @@ rq_id: "RQ-0130 / RQ-0132"
 status: "working-paper"
 publish_date: 2026-12-20
 published: true
+data_boundary: "sanitized-external-ok"
 tags:
   - local-ai
   - privacy

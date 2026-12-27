@@ -35,6 +35,8 @@ const amendmentSchema = z.object({
 	version: z.string().optional(),
 	summary: z.string(),
 	supersedes: z.string().optional(),
+	commit_sha: z.string().regex(/^[a-f0-9]{40}$/i).optional(),
+	source_ref: z.string().optional(),
 });
 
 const research = defineCollection({
@@ -50,8 +52,16 @@ const research = defineCollection({
 		published: z.boolean().default(true),
 		tags: z.array(z.string()).default([]),
 		pdf: z.string().optional(),
+		lab_url: z.string().optional(),
 		repo_url: z.url().optional(),
 		supersedes: z.string().optional(),
+		data_boundary: z
+			.enum(['sanitized-external-ok', 'upstream-ok', 'self-hosted-only', 'local-only'])
+			.default('sanitized-external-ok'),
+		history_mode: z
+			.enum(['git+frontmatter', 'frontmatter-only', 'off'])
+			.default('git+frontmatter'),
+		source_revision: z.string().optional(),
 		amendments: z.array(amendmentSchema).default([]),
 		authors: z.array(authorSchema).min(1),
 		ai_assistance: z.array(aiAssistanceSchema).default([]),

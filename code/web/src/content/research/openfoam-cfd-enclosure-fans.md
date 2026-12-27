@@ -6,6 +6,7 @@ rq_id: "RQ-0201"
 status: "working-paper"
 publish_date: 2026-12-24
 published: true
+data_boundary: "sanitized-external-ok"
 repo_url: "https://ks.systems"
 tags:
   - cfd

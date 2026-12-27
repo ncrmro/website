@@ -6,6 +6,7 @@ rq_id: "RQ-0046"
 status: "working-paper"
 publish_date: 2026-12-15
 published: true
+data_boundary: "sanitized-external-ok"
 tags:
   - personal-data-lake
   - spatiotemporal-profiling

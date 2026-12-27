@@ -6,6 +6,7 @@ rq_id: "RQ-0207"
 status: "concluded"
 publish_date: 2026-12-25
 published: true
+data_boundary: "sanitized-external-ok"
 repo_url: "https://github.com/keystone-systems/os"
 tags:
   - authentication

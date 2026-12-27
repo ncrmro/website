@@ -328,6 +328,7 @@ describe("publish-api (/api/publish/{posts|research})", () => {
       abstract: "We evaluate native Actions token and permission boundaries.",
       rq_id: "RQ-0100",
       status: "working-paper",
+      data_boundary: "sanitized-external-ok",
       publish_date: "2026-12-19",
       tags: ["forgejo", "actions"],
       pdf: "/research/minimal-software-foundry-primitives.pdf",
@@ -423,6 +424,66 @@ describe("publish-api (/api/publish/{posts|research})", () => {
       { service, afterPublish: async () => {}, scopes, origin: "https://ncrmro.com" },
     );
     assert.equal(missingIdRes.status, 404);
+
+    // 4. Fail-closed N2K: missing or restricted data_boundary rejected even in draft mode
+    const restrictedDraftRes = await handlePublishApiRequest(
+      new Request("https://ncrmro.com/api/publish/research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...paperPayload,
+          slug: "private-draft-test",
+          data_boundary: "local-only",
+          published: false,
+          mode: "draft",
+        }),
+      }),
+      "research",
+      { service, afterPublish: async () => {}, scopes, origin: "https://ncrmro.com" },
+    );
+    assert.equal(restrictedDraftRes.status, 400);
+
+    // 5. Slug collision with a different rq_id returns 409 Conflict
+    const collisionRes = await handlePublishApiRequest(
+      new Request("https://ncrmro.com/api/publish/research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...paperPayload,
+          rq_id: "RQ-0999",
+          mode: "draft",
+        }),
+      }),
+      "research",
+      { service, afterPublish: async () => {}, scopes, origin: "https://ncrmro.com" },
+    );
+    assert.equal(collisionRes.status, 409);
+
+    // 6. GET ?slug= resolves active drafts (not only published) so follow-up updates match branch/headSha
+    const activeDraftRes = await handlePublishApiRequest(
+      new Request("https://ncrmro.com/api/publish/research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...paperPayload,
+          slug: "draft-only-paper",
+          rq_id: "RQ-0226",
+          mode: "draft",
+        }),
+      }),
+      "research",
+      { service, afterPublish: async () => {}, scopes, origin: "https://ncrmro.com" },
+    );
+    assert.equal(activeDraftRes.status, 201);
+    const getDraftRes = await handlePublishApiRequest(
+      new Request("https://ncrmro.com/api/publish/research?slug=draft-only-paper", { method: "GET" }),
+      "research",
+      { service, afterPublish: async () => {}, scopes, origin: "https://ncrmro.com" },
+    );
+    assert.equal(getDraftRes.status, 200);
+    const gotDraft = await getDraftRes.json();
+    assert.equal(gotDraft.state, "draft");
+    assert.ok(gotDraft.branch);
   });
 
   test("requires BOTH :edit and :publish for upsert-and-publish, rejects unsafe URLs, and maps DocumentError", async () => {

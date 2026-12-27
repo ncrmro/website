@@ -7,6 +7,7 @@ status: "working-paper"
 publish_date: 2026-02-06
 updated_date: 2026-12-26
 published: true
+data_boundary: "sanitized-external-ok"
 supersedes: "/posts/budget-aware-agent-orchestration/"
 repo_url: "https://github.com/keystone-systems/os"
 tags:
