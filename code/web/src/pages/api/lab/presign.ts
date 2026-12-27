@@ -1,33 +1,28 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { hasAdminSession } from '../../../writing/auth';
+import { getTripsBucket, isTripsAdmin, NO_STORE } from '../../../lib/trips-r2';
 import {
 	buildLabRecordingKeys,
-	MAX_RECORDING_BYTES,
+	buildWorkerUploadUrl,
 	MAX_WORKER_UPLOAD_BYTES,
 	PRESIGN_EXPIRES_SECONDS,
 	signS3PutUrl,
-	signWorkerUploadUrl,
 	validatePresignRequest,
 	type S3PresignConfig,
 } from '../../../lib/lab-presign';
 
 export const prerender = false;
 
-const NO_STORE = { 'Cache-Control': 'private, no-store' } as const;
-
-interface LabUploadEnv {
+interface LabS3Env {
 	LAB_S3_ENDPOINT?: string;
 	LAB_S3_BUCKET?: string;
 	LAB_S3_REGION?: string;
 	LAB_S3_ACCESS_KEY_ID?: string;
 	LAB_S3_SECRET_ACCESS_KEY?: string;
-	TRIPS_R2?: R2Bucket;
-	AUTH_SECRET?: string;
 }
 
 function readS3PresignConfig(): S3PresignConfig | null {
-	const raw = env as unknown as LabUploadEnv;
+	const raw = env as unknown as LabS3Env;
 	const endpoint = raw.LAB_S3_ENDPOINT?.trim();
 	const bucket = raw.LAB_S3_BUCKET?.trim();
 	const accessKeyId = raw.LAB_S3_ACCESS_KEY_ID?.trim();
@@ -40,55 +35,8 @@ function readS3PresignConfig(): S3PresignConfig | null {
 	return { endpoint, bucket, region, accessKeyId, secretAccessKey };
 }
 
-function readWorkerR2Config(): { bucket: R2Bucket; secret: string } | null {
-	const raw = env as unknown as LabUploadEnv;
-	const bucket = raw.TRIPS_R2;
-	const secret = raw.AUTH_SECRET?.trim() || (import.meta.env.DEV ? 'dev-lab-upload-secret' : '');
-	if (!bucket || !secret) return null;
-	return { bucket, secret };
-}
-
-async function isAuthorized(request: Request): Promise<boolean> {
-	if (import.meta.env.DEV) return true;
-	try {
-		return await hasAdminSession(request);
-	} catch {
-		return false;
-	}
-}
-
-export const GET: APIRoute = async ({ request }) => {
-	if (!(await isAuthorized(request))) {
-		return Response.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE });
-	}
-	const s3Cfg = readS3PresignConfig();
-	if (s3Cfg) {
-		return Response.json(
-			{
-				configured: true,
-				mode: 's3v4',
-				bucket: s3Cfg.bucket,
-				maxBytes: MAX_RECORDING_BYTES,
-				expiresInSeconds: PRESIGN_EXPIRES_SECONDS,
-			},
-			{ headers: NO_STORE },
-		);
-	}
-	const r2Cfg = readWorkerR2Config();
-	return Response.json(
-		{
-			configured: Boolean(r2Cfg),
-			mode: r2Cfg ? 'worker-r2' : null,
-			bucket: r2Cfg ? 'ncrmro-trips-private' : null,
-			maxBytes: r2Cfg ? MAX_WORKER_UPLOAD_BYTES : null,
-			expiresInSeconds: PRESIGN_EXPIRES_SECONDS,
-		},
-		{ headers: NO_STORE },
-	);
-};
-
 export const POST: APIRoute = async ({ request }) => {
-	if (!(await isAuthorized(request))) {
+	if (!(await isTripsAdmin(request))) {
 		return Response.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE });
 	}
 
@@ -99,8 +47,8 @@ export const POST: APIRoute = async ({ request }) => {
 	}
 
 	const s3Cfg = readS3PresignConfig();
-	const r2Cfg = s3Cfg ? null : readWorkerR2Config();
-	if (!s3Cfg && !r2Cfg) {
+	const r2Bucket = s3Cfg ? undefined : getTripsBucket();
+	if (!s3Cfg && !r2Bucket) {
 		return Response.json(
 			{
 				configured: false,
@@ -129,47 +77,7 @@ export const POST: APIRoute = async ({ request }) => {
 	const now = new Date();
 	const { sessionId, contentType, ext, sizeBytes } = validated.value;
 
-	if (s3Cfg) {
-		const { videoKey, metadataKey } = buildLabRecordingKeys(sessionId, ext, now, 'lab/movement');
-		const [videoUrl, metadataUrl] = await Promise.all([
-			signS3PutUrl({
-				...s3Cfg,
-				key: videoKey,
-				contentType,
-				expiresSeconds: PRESIGN_EXPIRES_SECONDS,
-				now,
-			}),
-			signS3PutUrl({
-				...s3Cfg,
-				key: metadataKey,
-				contentType: 'application/json',
-				expiresSeconds: PRESIGN_EXPIRES_SECONDS,
-				now,
-			}),
-		]);
-
-		return Response.json(
-			{
-				configured: true,
-				mode: 's3v4',
-				sessionId,
-				expiresInSeconds: PRESIGN_EXPIRES_SECONDS,
-				uploads: {
-					video: { key: videoKey, url: videoUrl, method: 'PUT', contentType },
-					metadata: {
-						key: metadataKey,
-						url: metadataUrl,
-						method: 'PUT',
-						contentType: 'application/json',
-					},
-				},
-			},
-			{ status: 200, headers: NO_STORE },
-		);
-	}
-
-	// Fallback: same-origin HMAC-signed PUT URLs backed by already-bound TRIPS_R2
-	if (sizeBytes > MAX_WORKER_UPLOAD_BYTES) {
+	if (!s3Cfg && sizeBytes > MAX_WORKER_UPLOAD_BYTES) {
 		return Response.json(
 			{
 				error: `Recording exceeds ${MAX_WORKER_UPLOAD_BYTES / (1024 * 1024)} MiB Worker upload limit (configure LAB_S3_* for up to 500 MiB direct S3v4 uploads).`,
@@ -178,35 +86,29 @@ export const POST: APIRoute = async ({ request }) => {
 		);
 	}
 
-	const { videoKey, metadataKey } = buildLabRecordingKeys(
-		sessionId,
-		ext,
-		now,
-		'private/lab/movement',
-	);
+	const prefix = s3Cfg ? 'lab/movement' : 'private/lab/movement';
+	const { videoKey, metadataKey } = buildLabRecordingKeys(sessionId, ext, now, prefix);
+
+	const sign = (key: string, ct: string): Promise<string> | string =>
+		s3Cfg
+			? signS3PutUrl({
+					...s3Cfg,
+					key,
+					contentType: ct,
+					expiresSeconds: PRESIGN_EXPIRES_SECONDS,
+					now,
+				})
+			: buildWorkerUploadUrl(requestUrl.origin, key, ct);
+
 	const [videoUrl, metadataUrl] = await Promise.all([
-		signWorkerUploadUrl({
-			origin: requestUrl.origin,
-			secret: r2Cfg!.secret,
-			key: videoKey,
-			contentType,
-			expiresSeconds: PRESIGN_EXPIRES_SECONDS,
-			now,
-		}),
-		signWorkerUploadUrl({
-			origin: requestUrl.origin,
-			secret: r2Cfg!.secret,
-			key: metadataKey,
-			contentType: 'application/json',
-			expiresSeconds: PRESIGN_EXPIRES_SECONDS,
-			now,
-		}),
+		sign(videoKey, contentType),
+		sign(metadataKey, 'application/json'),
 	]);
 
 	return Response.json(
 		{
 			configured: true,
-			mode: 'worker-r2',
+			mode: s3Cfg ? 's3v4' : 'worker-r2',
 			sessionId,
 			expiresInSeconds: PRESIGN_EXPIRES_SECONDS,
 			uploads: {
