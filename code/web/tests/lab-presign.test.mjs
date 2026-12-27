@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	buildLabRecordingKeys,
+	isValidLabUploadKey,
 	MAX_RECORDING_BYTES,
 	signS3PutUrl,
+	signWorkerUploadUrl,
 	validatePresignRequest,
+	verifyWorkerUploadParams,
 } from '../src/lib/lab-presign.ts';
 
 test('validatePresignRequest accepts valid video/webm with codecs suffix', () => {
@@ -93,4 +96,62 @@ test('signS3PutUrl produces deterministic AWS SigV4 presigned PUT URL', async ()
 		now,
 	});
 	assert.equal(signed, signed2);
+});
+
+test('isValidLabUploadKey strictly enforces private/lab/movement/ key namespace', () => {
+	assert.equal(
+		isValidLabUploadKey('private/lab/movement/2026-12-27/mov-abc123/video.webm'),
+		true,
+	);
+	assert.equal(
+		isValidLabUploadKey('private/lab/movement/2026-12-27/mov-abc123/session.json'),
+		true,
+	);
+	assert.equal(isValidLabUploadKey('private/aiaa/deck.html'), false);
+	assert.equal(isValidLabUploadKey('private/lab/movement/2026-12-27/../escape/video.webm'), false);
+	assert.equal(isValidLabUploadKey('lab/movement/2026-12-27/mov-abc123/video.webm'), false);
+});
+
+test('signWorkerUploadUrl and verifyWorkerUploadParams round-trip and reject tampering or expiry', async () => {
+	const now = new Date('2026-12-27T06:00:00.000Z');
+	const secret = 'test-auth-secret-value';
+	const key = 'private/lab/movement/2026-12-27/mov-abc123/video.webm';
+
+	const signed = await signWorkerUploadUrl({
+		origin: 'https://ncrmro.com',
+		secret,
+		key,
+		contentType: 'video/webm',
+		expiresSeconds: 900,
+		now,
+	});
+
+	const valid = await verifyWorkerUploadParams({
+		url: new URL(signed),
+		secret,
+		now: new Date('2026-12-27T06:05:00.000Z'),
+	});
+	assert.equal(valid.ok, true);
+	if (valid.ok) {
+		assert.equal(valid.key, key);
+		assert.equal(valid.contentType, 'video/webm');
+	}
+
+	const tampered = new URL(signed);
+	tampered.searchParams.set('ct', 'video/mp4');
+	const badSig = await verifyWorkerUploadParams({
+		url: tampered,
+		secret,
+		now: new Date('2026-12-27T06:05:00.000Z'),
+	});
+	assert.equal(badSig.ok, false);
+	if (!badSig.ok) assert.equal(badSig.status, 403);
+
+	const expired = await verifyWorkerUploadParams({
+		url: new URL(signed),
+		secret,
+		now: new Date('2026-12-27T06:20:00.000Z'),
+	});
+	assert.equal(expired.ok, false);
+	if (!expired.ok) assert.equal(expired.status, 403);
 });

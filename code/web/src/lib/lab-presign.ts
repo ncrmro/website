@@ -1,4 +1,5 @@
-export const MAX_RECORDING_BYTES = 500 * 1024 * 1024; // 500 MiB
+export const MAX_RECORDING_BYTES = 500 * 1024 * 1024; // 500 MiB (direct S3v4 presigned PUT)
+export const MAX_WORKER_UPLOAD_BYTES = 95 * 1024 * 1024; // 95 MiB (Cloudflare Worker R2 fallback)
 export const PRESIGN_EXPIRES_SECONDS = 900; // 15 minutes
 
 export const ALLOWED_VIDEO_TYPES: Record<string, string> = {
@@ -81,13 +82,117 @@ export function buildLabRecordingKeys(
 	sessionId: string,
 	ext: string,
 	now: Date = new Date(),
+	prefix: string = 'lab/movement',
 ): { videoKey: string; metadataKey: string } {
 	const datePrefix = now.toISOString().slice(0, 10);
-	const base = `lab/movement/${datePrefix}/${sessionId}`;
+	const cleanPrefix = prefix.replace(/^\/+|\/+$/g, '');
+	const base = `${cleanPrefix}/${datePrefix}/${sessionId}`;
 	return {
 		videoKey: `${base}/video.${ext}`,
 		metadataKey: `${base}/session.json`,
 	};
+}
+
+const PRIVATE_LAB_KEY_RE =
+	/^private\/lab\/movement\/\d{4}-\d{2}-\d{2}\/[a-z0-9][a-z0-9-]{2,63}\/(video\.(webm|mp4|mov|m4a)|session\.json)$/;
+
+export function isValidLabUploadKey(key: unknown): key is string {
+	return typeof key === 'string' && PRIVATE_LAB_KEY_RE.test(key);
+}
+
+const ALLOWED_WORKER_UPLOAD_TYPES = new Set([
+	...Object.keys(ALLOWED_VIDEO_TYPES),
+	'application/json',
+]);
+
+function constantTimeEqualHex(a: string, b: string): boolean {
+	if (a.length !== b.length) return false;
+	let diff = 0;
+	for (let i = 0; i < a.length; i++) {
+		diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+	}
+	return diff === 0;
+}
+
+export async function signWorkerUploadUrl(params: {
+	origin: string;
+	secret: string;
+	key: string;
+	contentType: string;
+	expiresSeconds?: number;
+	now?: Date;
+}): Promise<string> {
+	const {
+		origin,
+		secret,
+		key,
+		contentType,
+		expiresSeconds = PRESIGN_EXPIRES_SECONDS,
+		now = new Date(),
+	} = params;
+	if (!isValidLabUploadKey(key)) {
+		throw new Error(`Invalid lab upload key "${key}"`);
+	}
+	const normType = normalizeMimeType(contentType);
+	if (!ALLOWED_WORKER_UPLOAD_TYPES.has(normType)) {
+		throw new Error(`Unsupported upload content type "${normType}"`);
+	}
+	const exp = Math.floor(now.getTime() / 1000) + expiresSeconds;
+	const sig = toHex(
+		await hmacSha256(
+			new TextEncoder().encode(secret),
+			`lab-upload-v1\n${key}\n${normType}\n${exp}`,
+		),
+	);
+	const url = new URL('/api/lab/upload', origin);
+	url.searchParams.set('key', key);
+	url.searchParams.set('ct', normType);
+	url.searchParams.set('exp', String(exp));
+	url.searchParams.set('sig', sig);
+	return url.toString();
+}
+
+export async function verifyWorkerUploadParams(params: {
+	url: URL;
+	secret: string;
+	now?: Date;
+}): Promise<
+	| { ok: true; key: string; contentType: string; exp: number }
+	| { ok: false; error: string; status: number }
+> {
+	const { url, secret, now = new Date() } = params;
+	const key = url.searchParams.get('key') ?? '';
+	const contentType = normalizeMimeType(url.searchParams.get('ct') ?? '');
+	const expRaw = url.searchParams.get('exp') ?? '';
+	const sig = (url.searchParams.get('sig') ?? '').toLowerCase();
+
+	if (!isValidLabUploadKey(key)) {
+		return { ok: false, error: 'Invalid upload key.', status: 400 };
+	}
+	if (!ALLOWED_WORKER_UPLOAD_TYPES.has(contentType)) {
+		return { ok: false, error: 'Unsupported signed content type.', status: 415 };
+	}
+	const exp = Number(expRaw);
+	if (!Number.isInteger(exp) || exp <= 0) {
+		return { ok: false, error: 'Invalid expiration timestamp.', status: 400 };
+	}
+	const nowSec = Math.floor(now.getTime() / 1000);
+	if (nowSec > exp) {
+		return { ok: false, error: 'Signed upload URL has expired.', status: 403 };
+	}
+	if (!/^[0-9a-f]{64}$/.test(sig)) {
+		return { ok: false, error: 'Invalid signature format.', status: 403 };
+	}
+	const expected = toHex(
+		await hmacSha256(
+			new TextEncoder().encode(secret),
+			`lab-upload-v1\n${key}\n${contentType}\n${exp}`,
+		),
+	);
+	if (!constantTimeEqualHex(sig, expected)) {
+		return { ok: false, error: 'Invalid upload signature.', status: 403 };
+	}
+	return { ok: true, key, contentType, exp };
 }
 
 export interface S3PresignConfig {
