@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Astro test, check, build & website audit
+    name: Astro test, check, build & Foundry website audit (USC-0028)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 15
     env:
@@ -68,7 +68,7 @@ jobs:
           pnpm run build
 
       - name: Website evidence audit (USC-0028)
-        uses: https://git.ncrmro.com/ncrmro/foundry/actions/website-audit@86b60fa784a8affd40f5cf7fa2875e5b92ccea23
+        uses: https://git.ncrmro.com/ncrmro/foundry/actions/website-audit@96d5d376e5cffec08588c6c86db3c8448927b921
         with:
           target_type: worker-preview
           target_url: http://127.0.0.1:4321/
@@ -86,21 +86,12 @@ jobs:
           pr_number: ${{ github.event.pull_request.number || '' }}
           release_id: ${{ github.sha }}
 
-  visual-diff:
-    name: Playwright screenshot delta
-    runs-on: ubuntu-latest
-    enable-openid-connect: true
-    uses: ncrmro/agents/.forgejo/workflows/website-visual-diff.yaml@main
-    with:
-      mode: check
-      app_dir: code/web
-      package_manager: pnpm
-      build_cmd: pnpm run build
-      start_cmd: pnpm exec astro preview --host 127.0.0.1 --port 4321
-      base_url: http://127.0.0.1:4321/about
-      routes: '/about,/projects,/research'
-      baseline_dir: docs/screenshots
-      lfs_paths: 'content/posts code/web/public docs/screenshots'
-      threshold: '0.005'
-      fail_on_diff: true
-    secrets: inherit
+      - name: Upload website evidence bundle
+        if: always()
+        uses: https://data.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e
+        with:
+          name: website-audit-${{ github.run_id }}
+          path: code/web/dist-audit
+          compression-level: 0
+          if-no-files-found: warn
+          retention-days: 14

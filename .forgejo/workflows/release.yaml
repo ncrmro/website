@@ -1,15 +1,15 @@
-name: Deploy
+name: Release
 
 # Deploys main to Cloudflare through Ocean's internal Envoy OIDC proxy
-# (cloudflare-api-proxy.kube-system.svc.cluster.local:8080) and syncs updated
-# Playwright screenshot baselines to Git LFS.
+# (cloudflare-api-proxy.kube-system.svc.cluster.local:8080) and verifies
+# the live deployment with the standardized Foundry website evidence audit (USC-0028).
 on:
   push:
     branches: [main]
     paths:
       - 'content/posts/**'
       - 'code/web/**'
-      - '.forgejo/workflows/deploy.yaml'
+      - '.forgejo/workflows/release.yaml'
   workflow_dispatch:
 
 concurrency:
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  release:
     runs-on: ${{ vars.CI_RUNNER }}
     enable-openid-connect: true
     timeout-minutes: 30
@@ -66,22 +66,28 @@ jobs:
           deploy_command: bash scripts/deploy.sh
           deploy_retries: "1"
 
-  sync-screenshots:
-    name: Sync Playwright LFS baselines
-    needs: deploy
-    runs-on: ubuntu-latest
-    enable-openid-connect: true
-    uses: ncrmro/agents/.forgejo/workflows/website-visual-diff.yaml@main
-    with:
-      mode: sync
-      sync_strategy: pr
-      app_dir: code/web
-      package_manager: pnpm
-      build_cmd: pnpm run build
-      start_cmd: pnpm exec astro preview --host 127.0.0.1 --port 4321
-      base_url: http://127.0.0.1:4321/about
-      routes: '/about,/projects,/research'
-      baseline_dir: docs/screenshots
-      lfs_paths: 'content/posts code/web/public docs/screenshots'
-      publish_report: true
-    secrets: inherit
+      - name: Post-deploy live website evidence audit (USC-0028)
+        uses: https://git.ncrmro.com/ncrmro/foundry/actions/website-audit@96d5d376e5cffec08588c6c86db3c8448927b921
+        with:
+          target_type: url
+          target_url: https://ncrmro.com/
+          routes: '/about,/resume,/projects,/research'
+          max_pages: '25'
+          out_dir: code/web/dist-audit-release
+          run_playwright: auto
+          run_lighthouse: auto
+          require_sitemap: 'true'
+          require_lastmod: 'true'
+          require_canonical: 'true'
+          require_discovery_files: 'robots.txt,sitemap.xml,rss.xml,llms.txt,index.json,version.json'
+          release_id: ${{ github.sha }}
+
+      - name: Upload release website evidence bundle
+        if: always()
+        uses: https://data.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e
+        with:
+          name: website-audit-release-${{ github.run_id }}
+          path: code/web/dist-audit-release
+          compression-level: 0
+          if-no-files-found: warn
+          retention-days: 30
