@@ -33,6 +33,10 @@
   "observability": {
     "enabled": true
   },
+  "vars": {
+    "PUBLISH_OIDC_ISSUER": "https://git.ncrmro.com/api/actions",
+    "PUBLISH_OIDC_ALLOWED_REPOS": "ncrmro/research=research:read+research:edit+research:publish"
+  },
   "d1_databases": [
     {
       "binding": "MCP_AUTH",
