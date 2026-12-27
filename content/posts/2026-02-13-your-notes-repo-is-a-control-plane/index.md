@@ -1,84 +1,63 @@
 ---
 title: Your Notes Repo Is a Control Plane
-description: Notes that span projects need their own repo. When they get one, it becomes the control plane for everything — including AI agents.
+description: Amended December 2026 — I don't use a notes repo as a control plane anymore. Once agents started running unattended across Keystone, Artera, Sunny, and ncrmro.com/lab/, flat markdown broke down and I moved execution to Foundry.
 publish_date: 2026-02-13
-tags: []
+updated_date: 2026-12-26
+tags: ["technical", "agents", "git", "governance", "foundry"]
 slug: your-notes-repo-is-a-control-plane
 headerImage: null
 id: f2108b6e-534e-596d-afd9-0585a2ccb2b9
 createdAt: 2026-02-13
+amendments:
+  - date: 2026-12-26
+    version: "v2 — Foundry Replacement"
+    summary: "Replaced the February 2026 notes-repo control-plane post with what replaced it in production: Foundry (ncrmro/foundry, USC-0027) on self-hosted Forgejo with guarded monotonic issues, a central ncrmro/agents harness, CODEOWNERS-locked governance.yaml in ncrmro/wiki, and PRD-0072 Governance. Noted catalyst as an early precursor to ai-outfitter and foundry."
+  - date: 2026-02-13
+    version: "v1 — Initial Post"
+    summary: "Original post proposing a Git-tracked markdown notes repo with TASK.md frontmatter, a root CLAUDE.md, and git worktrees as an agent control plane (preserved in Git history)."
 ---
 
-You take notes about your work. Where do they live?
+> **Amendment (2026-12-26):** I don't use a notes repo as a control plane anymore—I use **Foundry** (`ncrmro/foundry`) on self-hosted Forgejo with guarded monotonic issues (`USC-0027`), a central `ncrmro/agents` harness, and a `CODEOWNERS`-locked `governance.yaml` in `ncrmro/wiki` (see [`ncrmro.com/lab/foundry-lineage/`](https://ncrmro.com/lab/foundry-lineage/)). The original February 2026 post is preserved in Git history if you want to read the earlier notes-repo version; the `catalyst` repo referenced there was an early precursor to `ai-outfitter` and `foundry`.
 
-If they're in the project repo, they die with the project. If they're in Notion, they're disconnected from the code. If they're in Slack, they're buried in three days. If they're in your head, they're gone tomorrow.
+An earlier version of this post argued that a Git-tracked markdown repo with `TASK.md` files, a root `CLAUDE.md`, and `git worktree` sandboxes could orchestrate AI agents across projects. That worked while I was the only one writing to the repo. It fell apart the week agents started running unattended across [Keystone](https://ks.systems), [Artera](https://artera.space), Sunny, and [`ncrmro.com/lab/`](https://ncrmro.com/lab/).
 
-Most developers scatter context across all four. Project decisions live in PR descriptions nobody re-reads. Architecture rationale sits in a Confluence page last updated eighteen months ago. The mental model connecting six repos into one product exists only in your brain, rebuilt from scratch every Monday morning.
+## Why the notes-repo control plane died
 
-The fix is simple: **notes that span projects need their own repo.**
+A flat markdown repo is good at holding durable notes. It is a terrible place to run an execution control plane:
 
-## A Markdown Repo as the Layer Above
+- **Status-only PR spam.** Storing task state, cross-links, and daily rollups in Git turns every routine update into a branch, a pull request, and a CI run. Knowledge repos drown in churn and merge conflicts.
+- **Forge split-brain.** Leaving issues and pull requests open on both GitHub and a self-hosted Forgejo instance guarantees that triage, review state, and history diverge.
+- **Polite suggestions instead of boundaries.** A root `CLAUDE.md` or `AGENTS.md` does not stop an agent from burning your attention budget, opening duplicate PRs for the same artifact, or leaking private context into public repos.
 
-Take a git-tracked folder of markdown files. It could be an Obsidian vault, a plain directory, whatever you prefer -- the tool doesn't matter. What matters is what it holds and where it sits.
+## What replaced it: Foundry
 
-This repo doesn't belong to any single project. It sits *above* them. It contains:
+Execution state moved out of markdown files and into **`ncrmro/foundry`** running on a single canonical self-hosted Forgejo instance (`USC-0027`). Public GitHub mirrors are strictly read-only with Issues and Pull Requests disabled.
 
-- **Project files** with frontmatter linking to repos, tracking goals, and recording decisions
-- **Daily journals** in a lightweight format (I use Yesterday/Today/Blockers) that compound into a searchable history of what you worked on and why
-- **Running notes** -- the messy, unstructured thoughts you capture throughout the day before they evaporate
-- **Cross-project context** that no single repo can hold: how the API repo relates to the frontend, why you chose Postgres over SQLite, what the deployment story looks like across services
+Instead of `TASK.md` files and status-only PRs, Foundry uses:
 
-The key property: it's git-tracked. That means versioned, diffable, greppable, and backed up. No vendor lock-in. No proprietary format. Just text files.
+- **Guarded monotonic issues.** The issue body is rewritten in place as the authoritative current-state summary, and incremental session notes append as dated journal comments—zero CI runner cost, zero branch churn.
+- **Hard PR caps.** At most one open PR per canonical artifact ID (`PRD-NNNN`, `RQ-NNNN`, `WS-NNN`), and zero same-repo drafting PRs spawned by autonomous reviewers.
+- **One Product Kanban board + synced Milestones.** Delivery dates live on Forgejo Milestones synced back to the canonical product issue; individual engineering repos do not groom separate boards.
+- **Git for durable decisions only.** Engineering PRs carry a timestamped `docs/changelog/YYYY-MM-DDTHHMMSSZ-<slug>.md` decision record, and contract fixtures are gated in CI by a zero-dependency recursive Draft 2020-12 JSON Schema validator (`scripts/json-schema-2020-12.mjs`).
 
-You already have conventions for structuring code. This is the same idea applied to the knowledge *around* the code.
+Shared skills (`.agents/skills/`) and execution policy (`AGENTS.md`) live in one central harness repo (`ncrmro/agents`) rather than being copied into vaults or consumer repos, with a pinned `## Eval evidence` block required before harness changes can be approved.
 
-## From Notes to Control Plane
+## What stayed in the wiki
 
-Here's where it gets interesting. Once your notes repo knows about all your projects, it can do more than remember. It becomes an orchestration layer.
-
-**Persistent agent context.** A `CLAUDE.md` file at the vault root gives every AI coding agent session full cross-project context -- your conventions, your architecture, what matters. The [AGENTS.md standard](https://agents.md/) (Linux Foundation) is formalizing this across vendors. You write it once, and every agent session starts informed instead of blank.
-
-**Task dispatch.** A `TASK.md` file becomes a contract between you and the agent: here's what to build, here are the acceptance criteria, update this file as you go.
+My wiki (`ncrmro/wiki`) went back to being a wiki—not a task runner. It holds cross-project lineage (`product-lineage.md`), product priorities (`product.md`), and research notes indexed by Quiescent hybrid search (`/api/v1/search`), plus a single `CODEOWNERS`-locked `governance.yaml` (`governance-policy.v1`) that sets hard ceilings agents cannot edit:
 
 ```yaml
----
-repo: ncrmro/catalyst
-branch: feat/preview-envs
-agent: claude
-status: assigned
----
-# Add preview environment routing
-## Acceptance Criteria
-- [ ] Ingress controller routes preview URLs to correct namespace
-- [ ] Preview environments clean up after PR merge
-- [ ] Health check endpoint returns 200
+attention_budgets:
+  human_interruption_per_day: 3
+  inter_resident_summons_per_day: 6
+  session_thread_ack_budget: 2
+
+privacy_defaults:
+  data_boundary: local-only
+  respect_opt_out_roster: true
+  strip_home_gps_exif: true
 ```
 
-**Isolated sandboxes.** Git worktrees give each agent its own working copy. No conflicts with your work, parallel execution across repos, trivial cleanup.
+Above Foundry and `governance.yaml` sits the human layer currently tracked in `PRD-0072` (*Governance*) under [`ncrmro.com/lab/foundry-lineage/`](https://ncrmro.com/lab/foundry-lineage/): three-parameter alignment (competence, enjoyment, livelihood), a protected **agentless-life** boundary, and opt-in Alignment Cards so personal context stays `local-only` by default.
 
-**Workflow definitions.** Repeatable processes (plan → assign → review → merge) become callable commands with quality gates. The notes repo holds the workflow definitions; agents execute them against any project repo.
-
-**Compounding daily context.** A digest process reads your running notes, fetches GitHub activity across repos, and updates a structured daily journal. Tomorrow's agent session can reference what happened today without you explaining it.
-
-None of this requires new tools or formats. It's markdown files doing double duty as documentation and machine-readable configuration. The notes repo you started for *yourself* becomes infrastructure that agents can read.
-
-## Others Are Building This Too
-
-This pattern is emerging independently across the ecosystem:
-
-- [Gas Town](https://github.com/steveyegge/gastown) (Steve Yegge) orchestrates 20-30 parallel Claude Code agents, each in its own worktree, coordinated through a git-backed issue tracker
-- Google's [Conductor](https://github.com/gemini-cli-extensions/conductor) stores plans and specs as markdown files for Gemini CLI, with git-integrated track-based workflows
-- [tick-md](https://purplehorizons.io/blog/tick-md-multi-agent-coordination-markdown) uses a single markdown file as a multi-agent task board, coordinating across sessions via Git
-- [Claudesidian](https://github.com/heyitsnoah/claudesidian) and [obsidian-claude-pkm](https://github.com/ballred/obsidian-claude-pkm) ship pre-built vault templates with agent workflows, goal tracking, and slash commands
-
-The common thread: **git for persistence, markdown for configuration, worktrees for isolation.** Nobody planned a standard. The tools converged because the constraints are the same.
-
-## Three Things You Can Do Today
-
-**1. Start a notes repo.** `mkdir work-notes && cd work-notes && git init`. Add a folder per project. Write down what you'd tell a new teammate on their first day. You now have persistent cross-project context that will outlive any single repo.
-
-**2. Add a CLAUDE.md (or AGENTS.md) to it.** List your conventions, project relationships, and what matters across repos. Every agent session that touches any of your projects starts with this context loaded.
-
-**3. Use worktrees for agent work.** A `git worktree` per branch gives the agent its own sandbox. No risk to your working directory. When it's done, review the diff and clean up the worktree.
-
-These are small changes. Each one compounds. The notes you keep for yourself become the persistent memory that turns AI agents from stateless code generators into contextual collaborators -- and the repo holding those notes becomes the control plane you didn't know you were building.
+Notes in Git are still worth keeping. They just belong to knowledge, not orchestration. For the control plane, I use Foundry.
