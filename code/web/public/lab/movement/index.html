@@ -1,0 +1,1080 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex, nofollow" />
+		<title>Movement &amp; Joint Capture — Lab — NCRMRO</title>
+		<meta
+			name="description"
+			content="Static client-side video and voice-annotated movement capture with live pop/crack/pain markers and presigned URL upload."
+		/>
+		<style>
+			:root {
+				color-scheme: light dark;
+				--bg: #ffffff;
+				--surface: #f8fafc;
+				--border: #e2e8f0;
+				--text: #0f172a;
+				--muted: #64748b;
+				--accent: #0f172a;
+				--accent-fg: #ffffff;
+				--warn-bg: #fffbeb;
+				--warn-border: #fde68a;
+				--warn-text: #78350f;
+				--ok: #047857;
+				--err: #be123c;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--bg: #0b1120;
+					--surface: #111827;
+					--border: #1f2937;
+					--text: #f8fafc;
+					--muted: #94a3b8;
+					--accent: #f8fafc;
+					--accent-fg: #0f172a;
+					--warn-bg: rgba(120, 53, 15, 0.25);
+					--warn-border: rgba(180, 83, 9, 0.5);
+					--warn-text: #fef3c7;
+					--ok: #34d399;
+					--err: #fb7185;
+				}
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+				background: var(--bg);
+				color: var(--text);
+				line-height: 1.5;
+			}
+			main {
+				max-width: 56rem;
+				margin: 0 auto;
+				padding: 1.5rem 1rem 3rem;
+			}
+			header {
+				display: flex;
+				flex-wrap: wrap;
+				justify-content: space-between;
+				align-items: flex-start;
+				gap: 1rem;
+				padding-bottom: 1.25rem;
+				margin-bottom: 1.25rem;
+				border-bottom: 1px solid var(--border);
+			}
+			a {
+				color: inherit;
+			}
+			.back-link {
+				font-size: 0.75rem;
+				color: var(--muted);
+				text-decoration: none;
+			}
+			.back-link:hover {
+				text-decoration: underline;
+			}
+			h1 {
+				margin: 0.25rem 0 0.25rem;
+				font-size: 1.5rem;
+				letter-spacing: -0.02em;
+			}
+			h2 {
+				margin: 0;
+				font-size: 0.925rem;
+			}
+			.subtitle {
+				margin: 0;
+				font-size: 0.875rem;
+				color: var(--muted);
+			}
+			.badge {
+				display: inline-flex;
+				align-items: center;
+				padding: 0.2rem 0.65rem;
+				border-radius: 999px;
+				font-size: 0.75rem;
+				font-weight: 600;
+				background: rgba(16, 185, 129, 0.14);
+				color: var(--ok);
+			}
+			.card {
+				border: 1px solid var(--border);
+				border-radius: 0.5rem;
+				padding: 1rem;
+				margin-bottom: 1.25rem;
+				background: var(--surface);
+			}
+			.warn-box {
+				border: 1px solid var(--warn-border);
+				background: var(--warn-bg);
+				color: var(--warn-text);
+				border-radius: 0.5rem;
+				padding: 0.85rem 1rem;
+				margin-bottom: 1.25rem;
+				font-size: 0.825rem;
+			}
+			.warn-box summary {
+				cursor: pointer;
+				font-weight: 600;
+			}
+			.warn-box p {
+				margin: 0.6rem 0 0;
+			}
+			.grid-4 {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+				gap: 0.75rem;
+			}
+			.grid-3 {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+				gap: 0.75rem;
+			}
+			label.field {
+				display: flex;
+				flex-direction: column;
+				gap: 0.3rem;
+				font-size: 0.75rem;
+				font-weight: 600;
+				color: var(--muted);
+			}
+			select,
+			input[type="text"],
+			input[type="url"],
+			input[type="number"] {
+				width: 100%;
+				padding: 0.45rem 0.6rem;
+				border-radius: 0.375rem;
+				border: 1px solid var(--border);
+				background: var(--bg);
+				color: var(--text);
+				font-size: 0.875rem;
+			}
+			.stage {
+				overflow: hidden;
+				border: 1px solid var(--border);
+				border-radius: 0.5rem;
+				background: #000;
+				margin-bottom: 1.25rem;
+			}
+			.video-wrap {
+				position: relative;
+				aspect-ratio: 16 / 9;
+				width: 100%;
+				background: #000;
+			}
+			video {
+				width: 100%;
+				height: 100%;
+				object-fit: contain;
+				display: block;
+			}
+			.hidden {
+				display: none !important;
+			}
+			.empty-hint {
+				position: absolute;
+				inset: 0;
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				justify-content: center;
+				text-align: center;
+				padding: 1.5rem;
+				color: #94a3b8;
+				font-size: 0.85rem;
+			}
+			.empty-hint strong {
+				color: #f8fafc;
+			}
+			.rec-badge {
+				position: absolute;
+				top: 0.75rem;
+				left: 0.75rem;
+				display: inline-flex;
+				align-items: center;
+				gap: 0.45rem;
+				padding: 0.25rem 0.7rem;
+				border-radius: 999px;
+				background: rgba(220, 38, 38, 0.92);
+				color: #fff;
+				font-size: 0.75rem;
+				font-weight: 700;
+				pointer-events: none;
+			}
+			.rec-dot {
+				width: 0.5rem;
+				height: 0.5rem;
+				border-radius: 999px;
+				background: #fff;
+			}
+			.transport {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 0.75rem;
+				padding: 0.75rem 1rem;
+				background: #111827;
+				border-top: 1px solid #1f2937;
+			}
+			.btn-row {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.5rem;
+				align-items: center;
+			}
+			button {
+				cursor: pointer;
+				font-family: inherit;
+				font-size: 0.85rem;
+				font-weight: 600;
+				border-radius: 0.375rem;
+				padding: 0.5rem 0.9rem;
+				border: 1px solid transparent;
+				transition: opacity 0.15s ease, background 0.15s ease;
+			}
+			button:disabled {
+				opacity: 0.4;
+				cursor: not-allowed;
+			}
+			.btn-primary {
+				background: var(--accent);
+				color: var(--accent-fg);
+			}
+			.btn-light {
+				background: #fff;
+				color: #0f172a;
+			}
+			.btn-danger {
+				background: #dc2626;
+				color: #fff;
+			}
+			.btn-outline {
+				background: transparent;
+				border-color: var(--border);
+				color: var(--text);
+			}
+			.btn-outline-dark {
+				background: transparent;
+				border-color: #4b5563;
+				color: #e5e7eb;
+			}
+			.meter {
+				display: flex;
+				align-items: center;
+				gap: 0.5rem;
+				font-size: 0.75rem;
+				color: #9ca3af;
+			}
+			.meter-track {
+				width: 6rem;
+				height: 0.5rem;
+				border-radius: 999px;
+				background: #1f2937;
+				overflow: hidden;
+			}
+			.meter-fill {
+				height: 100%;
+				width: 0%;
+				background: #34d399;
+				transition: width 75ms linear;
+			}
+			.marker-head {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 0.75rem;
+				margin-bottom: 0.75rem;
+			}
+			.inline-controls {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.75rem;
+				align-items: center;
+				font-size: 0.75rem;
+				color: var(--muted);
+			}
+			.inline-controls select,
+			.inline-controls input {
+				width: auto;
+				padding: 0.25rem 0.45rem;
+				font-size: 0.75rem;
+			}
+			.marker-grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+				gap: 0.6rem;
+			}
+			.marker-btn {
+				text-align: left;
+				padding: 0.75rem;
+				border-radius: 0.5rem;
+				border: 1px solid var(--border);
+				background: var(--bg);
+				color: var(--text);
+			}
+			.marker-btn small {
+				display: block;
+				margin-top: 0.2rem;
+				font-weight: 400;
+				font-size: 0.72rem;
+				color: var(--muted);
+			}
+			.marker-pop {
+				border-color: #38bdf8;
+			}
+			.marker-crack {
+				border-color: #f59e0b;
+			}
+			.marker-snap {
+				border-color: #a78bfa;
+			}
+			.marker-pain {
+				border-color: #fb7185;
+			}
+			ul.marker-list {
+				list-style: none;
+				margin: 0.75rem 0 0;
+				padding: 0;
+			}
+			ul.marker-list li {
+				display: flex;
+				flex-wrap: wrap;
+				justify-content: space-between;
+				align-items: center;
+				gap: 0.5rem;
+				padding: 0.5rem 0;
+				border-top: 1px solid var(--border);
+				font-size: 0.8rem;
+			}
+			.seek-btn {
+				background: transparent;
+				border: none;
+				padding: 0;
+				color: var(--text);
+				font-size: 0.8rem;
+				text-align: left;
+			}
+			.seek-btn:hover {
+				text-decoration: underline;
+			}
+			.progress-track {
+				margin-top: 0.85rem;
+				height: 0.5rem;
+				border-radius: 999px;
+				background: var(--border);
+				overflow: hidden;
+			}
+			.progress-fill {
+				height: 100%;
+				width: 0%;
+				background: #10b981;
+				transition: width 100ms linear;
+			}
+			.status {
+				margin: 0.75rem 0 0;
+				font-size: 0.8rem;
+				color: var(--muted);
+			}
+			.status.ok {
+				color: var(--ok);
+			}
+			.status.error {
+				color: var(--err);
+			}
+			.advanced {
+				margin-top: 1rem;
+				padding-top: 0.75rem;
+				border-top: 1px solid var(--border);
+				font-size: 0.8rem;
+			}
+			.advanced summary {
+				cursor: pointer;
+				font-weight: 600;
+				color: var(--muted);
+			}
+			.advanced-grid {
+				display: grid;
+				gap: 0.65rem;
+				margin-top: 0.75rem;
+			}
+			.mono {
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+				font-size: 0.75rem !important;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<header>
+				<div>
+					<a class="back-link" href="/lab">← Back to Lab</a>
+					<h1>Movement &amp; Joint Capture</h1>
+					<p class="subtitle">
+						Record movement clips with spoken callouts and timestamped pop/crack/pain markers. Runs 100% client-side; uploads go directly to presigned storage URLs.
+					</p>
+				</div>
+				<span class="badge">Static HTML · Presigned PUT</span>
+			</header>
+
+			<details class="warn-box">
+				<summary>General Wellness &amp; Red-Flag Pre-Check (non-diagnostic)</summary>
+				<p>
+					This tool is a personal movement journal for tracking form and preparing clips for a licensed physical therapist—it does <strong>not</strong> diagnose injuries. Painless popping (cavitation) or crepitus is often benign; prioritize movements that provoke pain, swelling, catching, locking, or giving way.
+				</p>
+				<p>
+					<strong>Stop and seek clinical evaluation</strong> if you have spinal or cervical red flags: saddle numbness, bowel/bladder changes, progressive limb weakness, clumsy hands or gait instability, dizziness/double vision/trouble speaking on neck rotation, fever, severe trauma, or unexplained weight loss.
+				</p>
+			</details>
+
+			<div class="card grid-4">
+				<label class="field">
+					Movement Protocol
+					<select id="mc-protocol">
+						<option value="cervical-rom">Cervical ROM (Neck)</option>
+						<option value="hip-hinge">Hip Hinge / Toe Touch</option>
+						<option value="bodyweight-squat" selected>Bodyweight Squat</option>
+						<option value="single-leg-stance">Single-Leg Stance</option>
+						<option value="overhead-reach">Overhead Reach / Thoracic</option>
+						<option value="free-movement">Free Movement</option>
+					</select>
+				</label>
+				<label class="field">
+					Camera Angle
+					<select id="mc-angle">
+						<option value="sagittal-left">Sagittal (Left Side)</option>
+						<option value="sagittal-right" selected>Sagittal (Right Side)</option>
+						<option value="frontal">Frontal (Front)</option>
+						<option value="posterior">Posterior (Back)</option>
+					</select>
+				</label>
+				<label class="field">
+					Primary Region
+					<select id="mc-region">
+						<option value="knee">Knee</option>
+						<option value="lumbar">Lower Back (Lumbar)</option>
+						<option value="cervical">Neck (Cervical)</option>
+						<option value="multiple" selected>Neck / Back / Knee</option>
+					</select>
+				</label>
+				<label class="field">
+					Camera Facing
+					<select id="mc-facing">
+						<option value="environment" selected>Rear Camera</option>
+						<option value="user">Front Camera</option>
+					</select>
+				</label>
+			</div>
+
+			<div class="stage">
+				<div class="video-wrap">
+					<video id="mc-preview" playsinline muted autoplay></video>
+					<video id="mc-playback" class="hidden" playsinline controls></video>
+					<div id="mc-overlay-badge" class="rec-badge hidden">
+						<span class="rec-dot"></span>
+						<span id="mc-timer">00:00.0</span>
+					</div>
+					<div id="mc-empty-hint" class="empty-hint">
+						<strong>Camera &amp; microphone idle</strong>
+						<p>
+							Click <strong>Enable Camera</strong>, step back so your full body chain is visible, and speak aloud whenever something pops, cracks, or pinches.
+						</p>
+					</div>
+				</div>
+				<div class="transport">
+					<div class="btn-row">
+						<button id="mc-enable-btn" type="button" class="btn-light">Enable Camera</button>
+						<button id="mc-record-btn" type="button" class="btn-danger" disabled>Start Recording</button>
+						<button id="mc-stop-btn" type="button" class="btn-outline-dark" disabled>Stop</button>
+						<button id="mc-reset-btn" type="button" class="btn-outline-dark hidden">New Take</button>
+					</div>
+					<div class="meter">
+						<span>Mic</span>
+						<div class="meter-track"><div id="mc-audio-bar" class="meter-fill"></div></div>
+					</div>
+				</div>
+			</div>
+
+			<div class="card">
+				<div class="marker-head">
+					<h2>Live Event Markers <span style="font-weight:400;color:var(--muted)">(tap or press keys 1–4 while recording)</span></h2>
+					<div class="inline-controls">
+						<label>
+							Side
+							<select id="mc-marker-side">
+								<option value="right">Right</option>
+								<option value="left">Left</option>
+								<option value="center" selected>Center</option>
+								<option value="bilateral">Both</option>
+							</select>
+						</label>
+						<label>
+							Pain (0–10)
+							<input id="mc-marker-pain" type="number" min="0" max="10" value="0" style="width:3.5rem" />
+						</label>
+					</div>
+				</div>
+
+				<div class="marker-grid">
+					<button type="button" class="marker-btn marker-pop mc-marker-btn" data-marker-kind="pop" disabled>
+						[1] Pop / Cavitation
+						<small>Single sharp pop</small>
+					</button>
+					<button type="button" class="marker-btn marker-crack mc-marker-btn" data-marker-kind="crack" disabled>
+						[2] Crack / Crepitus
+						<small>Grinding or crunching</small>
+					</button>
+					<button type="button" class="marker-btn marker-snap mc-marker-btn" data-marker-kind="snap" disabled>
+						[3] Snap / Click
+						<small>Tendon slip or catch</small>
+					</button>
+					<button type="button" class="marker-btn marker-pain mc-marker-btn" data-marker-kind="pain" disabled>
+						[4] Pain / Pinch
+						<small>Sharp or pulling pain</small>
+					</button>
+				</div>
+
+				<p id="mc-markers-empty" class="status">
+					No markers logged yet. Tap a marker during recording—after stopping, click any marker to jump 1.5s before it in the video.
+				</p>
+				<ul id="mc-markers-list" class="marker-list"></ul>
+			</div>
+
+			<div class="card grid-3">
+				<label class="field">
+					Repeated-Movement Response (MDT)
+					<select id="mc-directional">
+						<option value="not-tested" selected>Not tested</option>
+						<option value="better">Feels better / looser</option>
+						<option value="centralized">Pain centralized toward spine</option>
+						<option value="same">No change</option>
+						<option value="worse">Worse / peripheralized</option>
+					</select>
+				</label>
+				<label class="field" style="grid-column: span 2">
+					Session Notes
+					<input
+						id="mc-notes"
+						type="text"
+						placeholder="e.g., right knee clicked at ~90 deg squat depth, no swelling"
+					/>
+				</label>
+			</div>
+
+			<div class="card">
+				<div class="marker-head" style="margin-bottom:0">
+					<div>
+						<h2>Upload via Presigned URLs or Export Locally</h2>
+						<p id="mc-clip-summary" class="subtitle" style="font-size:0.78rem;margin-top:0.2rem">
+							Record a clip first to enable upload and export.
+						</p>
+					</div>
+					<div class="btn-row">
+						<button id="mc-upload-btn" type="button" class="btn-primary" disabled>
+							Upload via Presigned URL
+						</button>
+						<button id="mc-download-video-btn" type="button" class="btn-outline" disabled>
+							Download Video
+						</button>
+						<button id="mc-download-json-btn" type="button" class="btn-outline" disabled>
+							Download session.json
+						</button>
+					</div>
+				</div>
+
+				<div id="mc-upload-progress-wrap" class="progress-track hidden">
+					<div id="mc-upload-progress-bar" class="progress-fill"></div>
+				</div>
+				<p id="mc-status" class="status" role="status"></p>
+
+				<details class="advanced">
+					<summary>Advanced: Custom Presign Endpoint or Manual Presigned PUT URLs (RustFS / R2 / S3)</summary>
+					<div class="advanced-grid">
+						<label class="field">
+							Presign API Endpoint (defaults to same-origin /api/lab/presign)
+							<input id="mc-presign-endpoint" class="mono" type="url" value="/api/lab/presign" />
+						</label>
+						<label class="field">
+							Manual Video Presigned PUT URL (optional — bypasses presign API when filled)
+							<input
+								id="mc-manual-video-url"
+								class="mono"
+								type="url"
+								placeholder="https://s3.ncrmro.com/bucket/lab/movement/.../video.webm?X-Amz-Signature=..."
+							/>
+						</label>
+						<label class="field">
+							Manual session.json Presigned PUT URL (optional)
+							<input
+								id="mc-manual-meta-url"
+								class="mono"
+								type="url"
+								placeholder="https://s3.ncrmro.com/bucket/lab/movement/.../session.json?X-Amz-Signature=..."
+							/>
+						</label>
+					</div>
+				</details>
+			</div>
+		</main>
+
+		<script type="module">
+			const previewEl = document.getElementById("mc-preview");
+			const playbackEl = document.getElementById("mc-playback");
+			const emptyHintEl = document.getElementById("mc-empty-hint");
+			const overlayBadgeEl = document.getElementById("mc-overlay-badge");
+			const timerEl = document.getElementById("mc-timer");
+			const audioBarEl = document.getElementById("mc-audio-bar");
+
+			const enableBtn = document.getElementById("mc-enable-btn");
+			const recordBtn = document.getElementById("mc-record-btn");
+			const stopBtn = document.getElementById("mc-stop-btn");
+			const resetBtn = document.getElementById("mc-reset-btn");
+			const uploadBtn = document.getElementById("mc-upload-btn");
+			const dlVideoBtn = document.getElementById("mc-download-video-btn");
+			const dlJsonBtn = document.getElementById("mc-download-json-btn");
+
+			const protocolEl = document.getElementById("mc-protocol");
+			const angleEl = document.getElementById("mc-angle");
+			const regionEl = document.getElementById("mc-region");
+			const facingEl = document.getElementById("mc-facing");
+			const sideEl = document.getElementById("mc-marker-side");
+			const painEl = document.getElementById("mc-marker-pain");
+			const directionalEl = document.getElementById("mc-directional");
+			const notesEl = document.getElementById("mc-notes");
+
+			const markersEmptyEl = document.getElementById("mc-markers-empty");
+			const markersListEl = document.getElementById("mc-markers-list");
+			const clipSummaryEl = document.getElementById("mc-clip-summary");
+			const statusEl = document.getElementById("mc-status");
+			const progressWrapEl = document.getElementById("mc-upload-progress-wrap");
+			const progressBarEl = document.getElementById("mc-upload-progress-bar");
+			const presignEndpointEl = document.getElementById("mc-presign-endpoint");
+			const manualVideoUrlEl = document.getElementById("mc-manual-video-url");
+			const manualMetaUrlEl = document.getElementById("mc-manual-meta-url");
+			const markerButtons = Array.from(document.querySelectorAll(".mc-marker-btn"));
+
+			let stream = null;
+			let recorder = null;
+			let audioCtx = null;
+			let audioRaf = 0;
+			let timerInterval = 0;
+			let recordStartedAt = 0;
+			let chunks = [];
+			let recordedBlob = null;
+			let recordedMime = "video/webm";
+			let playbackUrl = null;
+			let sessionId = createSessionId();
+			let markers = [];
+
+			function createSessionId() {
+				return `mov-${Math.random().toString(36).slice(2, 10)}`;
+			}
+
+			function formatMs(ms) {
+				const totalTenths = Math.max(0, Math.floor(ms / 100));
+				const tenths = totalTenths % 10;
+				const totalSeconds = Math.floor(totalTenths / 10);
+				const secs = totalSeconds % 60;
+				const mins = Math.floor(totalSeconds / 60);
+				return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${tenths}`;
+			}
+
+			function setStatus(message, tone = "neutral") {
+				statusEl.textContent = message;
+				statusEl.className = tone === "error" ? "status error" : tone === "ok" ? "status ok" : "status";
+			}
+
+			function pickSupportedMime() {
+				const candidates = [
+					"video/webm;codecs=vp9,opus",
+					"video/webm;codecs=vp8,opus",
+					"video/webm",
+					"video/mp4",
+				];
+				for (const mime of candidates) {
+					if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(mime)) {
+						return mime;
+					}
+				}
+				return "video/webm";
+			}
+
+			function extForMime(mime) {
+				const base = mime.split(";")[0].trim().toLowerCase();
+				if (base === "video/mp4") return "mp4";
+				if (base === "video/quicktime") return "mov";
+				return "webm";
+			}
+
+			function startAudioMeter(mediaStream) {
+				stopAudioMeter();
+				try {
+					audioCtx = new AudioContext();
+					const source = audioCtx.createMediaStreamSource(mediaStream);
+					const analyser = audioCtx.createAnalyser();
+					analyser.fftSize = 256;
+					source.connect(analyser);
+					const buf = new Uint8Array(analyser.frequencyBinCount);
+					const tick = () => {
+						analyser.getByteTimeDomainData(buf);
+						let peak = 0;
+						for (let i = 0; i < buf.length; i++) {
+							const v = Math.abs(buf[i] - 128) / 128;
+							if (v > peak) peak = v;
+						}
+						audioBarEl.style.width = `${Math.min(100, Math.round(peak * 180))}%`;
+						audioRaf = requestAnimationFrame(tick);
+					};
+					tick();
+				} catch {
+					// Ignore if AudioContext is unavailable
+				}
+			}
+
+			function stopAudioMeter() {
+				if (audioRaf) cancelAnimationFrame(audioRaf);
+				audioRaf = 0;
+				audioBarEl.style.width = "0%";
+				if (audioCtx) {
+					audioCtx.close().catch(() => {});
+					audioCtx = null;
+				}
+			}
+
+			async function enableCamera() {
+				try {
+					if (stream) stream.getTracks().forEach((t) => t.stop());
+					setStatus("Requesting camera & microphone permission…");
+					stream = await navigator.mediaDevices.getUserMedia({
+						video: {
+							facingMode: { ideal: facingEl.value },
+							width: { ideal: 1280 },
+							height: { ideal: 720 },
+						},
+						audio: {
+							echoCancellation: false,
+							noiseSuppression: false,
+							autoGainControl: true,
+						},
+					});
+					previewEl.srcObject = stream;
+					previewEl.classList.remove("hidden");
+					playbackEl.classList.add("hidden");
+					emptyHintEl.classList.add("hidden");
+					recordBtn.disabled = false;
+					enableBtn.textContent = "Switch / Reload Camera";
+					startAudioMeter(stream);
+					setStatus("Camera & microphone ready. Press Start Recording when in frame.", "ok");
+				} catch (err) {
+					setStatus(`Camera/mic error: ${err instanceof Error ? err.message : String(err)}`, "error");
+				}
+			}
+
+			function renderMarkers() {
+				markersListEl.innerHTML = "";
+				markersEmptyEl.classList.toggle("hidden", markers.length > 0);
+				for (const m of markers) {
+					const li = document.createElement("li");
+
+					const left = document.createElement("button");
+					left.type = "button";
+					left.className = "seek-btn";
+					left.textContent = `${formatMs(m.offsetMs)} · ${m.kind.toUpperCase()} (${m.side}, pain ${m.pain}/10)`;
+					left.addEventListener("click", () => {
+						if (!playbackEl.classList.contains("hidden")) {
+							playbackEl.currentTime = Math.max(0, (m.offsetMs - 1500) / 1000);
+							playbackEl.play().catch(() => {});
+						}
+					});
+
+					const right = document.createElement("div");
+					right.className = "btn-row";
+
+					const noteInput = document.createElement("input");
+					noteInput.type = "text";
+					noteInput.value = m.note;
+					noteInput.placeholder = "Add note…";
+					noteInput.style.width = "12rem";
+					noteInput.style.padding = "0.2rem 0.45rem";
+					noteInput.style.fontSize = "0.75rem";
+					noteInput.addEventListener("input", () => {
+						m.note = noteInput.value;
+					});
+
+					const removeBtn = document.createElement("button");
+					removeBtn.type = "button";
+					removeBtn.textContent = "×";
+					removeBtn.className = "btn-outline";
+					removeBtn.style.padding = "0.15rem 0.45rem";
+					removeBtn.addEventListener("click", () => {
+						markers = markers.filter((item) => item.id !== m.id);
+						renderMarkers();
+					});
+
+					right.appendChild(noteInput);
+					right.appendChild(removeBtn);
+					li.appendChild(left);
+					li.appendChild(right);
+					markersListEl.appendChild(li);
+				}
+			}
+
+			function addMarker(kind) {
+				if (!recorder || recorder.state !== "recording") return;
+				const offsetMs = Math.max(0, Date.now() - recordStartedAt);
+				const pain = Math.max(0, Math.min(10, Number(painEl.value) || 0));
+				markers.push({
+					id: `${kind}-${offsetMs}`,
+					kind,
+					offsetMs,
+					side: sideEl.value,
+					pain,
+					note: "",
+				});
+				renderMarkers();
+			}
+
+			function buildSessionPayload() {
+				return {
+					schema_version: "lab-movement-session.v1",
+					session_id: sessionId,
+					recorded_at: new Date(recordStartedAt || Date.now()).toISOString(),
+					protocol: protocolEl.value,
+					camera_angle: angleEl.value,
+					primary_region: regionEl.value,
+					camera_facing: facingEl.value,
+					directional_response: directionalEl.value,
+					notes: notesEl.value.trim(),
+					video: {
+						mime_type: recordedMime.split(";")[0].trim(),
+						size_bytes: recordedBlob ? recordedBlob.size : 0,
+						filename: `video.${extForMime(recordedMime)}`,
+					},
+					markers,
+				};
+			}
+
+			function startRecording() {
+				if (!stream) return;
+				chunks = [];
+				markers = [];
+				renderMarkers();
+				sessionId = createSessionId();
+				recordedBlob = null;
+				recordedMime = pickSupportedMime();
+
+				try {
+					recorder = new MediaRecorder(stream, { mimeType: recordedMime });
+				} catch {
+					recorder = new MediaRecorder(stream);
+					recordedMime = recorder.mimeType || "video/webm";
+				}
+
+				recorder.ondataavailable = (ev) => {
+					if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+				};
+
+				recorder.onstop = () => {
+					clearInterval(timerInterval);
+					overlayBadgeEl.classList.add("hidden");
+					markerButtons.forEach((b) => (b.disabled = true));
+					stopBtn.disabled = true;
+					recordBtn.disabled = false;
+					resetBtn.classList.remove("hidden");
+
+					recordedBlob = new Blob(chunks, { type: recordedMime.split(";")[0].trim() });
+					if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+					playbackUrl = URL.createObjectURL(recordedBlob);
+
+					previewEl.classList.add("hidden");
+					playbackEl.src = playbackUrl;
+					playbackEl.classList.remove("hidden");
+
+					const mb = (recordedBlob.size / (1024 * 1024)).toFixed(2);
+					clipSummaryEl.textContent = `Ready: ${sessionId} · ${mb} MiB (${recordedMime.split(";")[0]}) · ${markers.length} marker(s)`;
+					uploadBtn.disabled = false;
+					dlVideoBtn.disabled = false;
+					dlJsonBtn.disabled = false;
+					setStatus("Recording complete. Review markers, upload via presigned URL, or download locally.", "ok");
+				};
+
+				recordStartedAt = Date.now();
+				recorder.start(500);
+				recordBtn.disabled = true;
+				stopBtn.disabled = false;
+				uploadBtn.disabled = true;
+				dlVideoBtn.disabled = true;
+				dlJsonBtn.disabled = true;
+				markerButtons.forEach((b) => (b.disabled = false));
+				overlayBadgeEl.classList.remove("hidden");
+				timerEl.textContent = "00:00.0";
+				timerInterval = window.setInterval(() => {
+					timerEl.textContent = formatMs(Date.now() - recordStartedAt);
+				}, 100);
+				setStatus("Recording… speak aloud and tap markers [1–4] whenever something pops, cracks, or hurts.");
+			}
+
+			function stopRecording() {
+				if (recorder && recorder.state === "recording") recorder.stop();
+			}
+
+			function resetTake() {
+				if (playbackUrl) {
+					URL.revokeObjectURL(playbackUrl);
+					playbackUrl = null;
+				}
+				recordedBlob = null;
+				markers = [];
+				renderMarkers();
+				playbackEl.classList.add("hidden");
+				previewEl.classList.remove("hidden");
+				resetBtn.classList.add("hidden");
+				uploadBtn.disabled = true;
+				dlVideoBtn.disabled = true;
+				dlJsonBtn.disabled = true;
+				clipSummaryEl.textContent = "Record a clip first to enable upload and export.";
+				setStatus("Ready for a new take.");
+			}
+
+			function putWithProgress(url, body, contentType, onProgress) {
+				return new Promise((resolve, reject) => {
+					const xhr = new XMLHttpRequest();
+					xhr.open("PUT", url, true);
+					xhr.setRequestHeader("Content-Type", contentType);
+					xhr.upload.onprogress = (ev) => {
+						if (ev.lengthComputable && ev.total > 0) {
+							onProgress(Math.round((ev.loaded / ev.total) * 100));
+						}
+					};
+					xhr.onload = () => {
+						if (xhr.status >= 200 && xhr.status < 300) {
+							onProgress(100);
+							resolve();
+						} else {
+							reject(new Error(`PUT failed (${xhr.status} ${xhr.statusText})`));
+						}
+					};
+					xhr.onerror = () => reject(new Error("Network/CORS error during presigned PUT upload"));
+					xhr.send(body);
+				});
+			}
+
+			async function uploadViaPresignedUrls() {
+				if (!recordedBlob) return;
+				uploadBtn.disabled = true;
+				progressWrapEl.classList.remove("hidden");
+				progressBarEl.style.width = "0%";
+
+				try {
+					const baseMime = recordedMime.split(";")[0].trim();
+					const payloadJson = JSON.stringify(buildSessionPayload(), null, 2);
+					const metaBlob = new Blob([payloadJson], { type: "application/json" });
+
+					let videoPutUrl = manualVideoUrlEl.value.trim();
+					let metaPutUrl = manualMetaUrlEl.value.trim();
+					let videoKey = `${sessionId}/video.${extForMime(baseMime)}`;
+
+					if (!videoPutUrl) {
+						setStatus("Requesting short-lived presigned PUT URLs…");
+						const endpoint = presignEndpointEl.value.trim() || "/api/lab/presign";
+						const resp = await fetch(endpoint, {
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							credentials: "same-origin",
+							body: JSON.stringify({
+								sessionId,
+								contentType: baseMime,
+								sizeBytes: recordedBlob.size,
+							}),
+						});
+						const data = await resp.json().catch(() => ({}));
+						if (!resp.ok || !data.uploads?.video?.url) {
+							if (resp.status === 401) {
+								throw new Error(
+									"Sign in at /lab first to request presigned upload URLs, or paste manual presigned PUT URLs below.",
+								);
+							}
+							throw new Error(data.error || `Presign request failed (${resp.status})`);
+						}
+						videoPutUrl = data.uploads.video.url;
+						metaPutUrl = data.uploads.metadata?.url || "";
+						videoKey = data.uploads.video.key;
+					}
+
+					setStatus("Uploading video directly to storage…");
+					await putWithProgress(videoPutUrl, recordedBlob, baseMime, (pct) => {
+						progressBarEl.style.width = `${Math.min(90, Math.round(pct * 0.9))}%`;
+					});
+
+					if (metaPutUrl) {
+						setStatus("Uploading session.json metadata…");
+						await putWithProgress(metaPutUrl, metaBlob, "application/json", (pct) => {
+							progressBarEl.style.width = `${90 + Math.round(pct * 0.1)}%`;
+						});
+					} else {
+						progressBarEl.style.width = "100%";
+					}
+
+					setStatus(`Uploaded ${videoKey}${metaPutUrl ? " + session.json" : ""} successfully.`, "ok");
+				} catch (err) {
+					setStatus(`Upload error: ${err instanceof Error ? err.message : String(err)}`, "error");
+				} finally {
+					uploadBtn.disabled = false;
+				}
+			}
+
+			function triggerDownload(blob, filename) {
+				const url = URL.createObjectURL(blob);
+				const a = document.createElement("a");
+				a.href = url;
+				a.download = filename;
+				document.body.appendChild(a);
+				a.click();
+				a.remove();
+				setTimeout(() => URL.revokeObjectURL(url), 1000);
+			}
+
+			enableBtn.addEventListener("click", enableCamera);
+			facingEl.addEventListener("change", () => {
+				if (stream && (!recorder || recorder.state !== "recording")) enableCamera();
+			});
+			recordBtn.addEventListener("click", startRecording);
+			stopBtn.addEventListener("click", stopRecording);
+			resetBtn.addEventListener("click", resetTake);
+			uploadBtn.addEventListener("click", uploadViaPresignedUrls);
+
+			dlVideoBtn.addEventListener("click", () => {
+				if (!recordedBlob) return;
+				triggerDownload(recordedBlob, `${sessionId}.${extForMime(recordedMime)}`);
+			});
+			dlJsonBtn.addEventListener("click", () => {
+				const blob = new Blob([JSON.stringify(buildSessionPayload(), null, 2)], {
+					type: "application/json",
+				});
+				triggerDownload(blob, `${sessionId}.session.json`);
+			});
+
+			markerButtons.forEach((btn) => {
+				btn.addEventListener("click", () => {
+					const kind = btn.dataset.markerKind;
+					if (kind) addMarker(kind);
+				});
+			});
+
+			window.addEventListener("keydown", (ev) => {
+				const tag = ev.target && ev.target.tagName;
+				if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+				if (ev.key === "1") addMarker("pop");
+				else if (ev.key === "2") addMarker("crack");
+				else if (ev.key === "3") addMarker("snap");
+				else if (ev.key === "4") addMarker("pain");
+			});
+		</script>
+	</body>
+</html>
