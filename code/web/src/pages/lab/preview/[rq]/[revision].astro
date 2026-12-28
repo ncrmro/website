@@ -1,0 +1,33 @@
+---
+import { env } from "cloudflare:workers";
+import BaseLayout from "../../../../layouts/BaseLayout.astro";
+import { ALLOWED_EMAIL, getVerifiedSession } from "../../../../lib/auth";
+import { authOrigin, isAuthConfigured, provider } from "../../../../lib/auth-runtime";
+import { openPreview, previewKey } from "../../../../lib/rc-preview";
+
+export const prerender = false;
+const { rq = "", revision = "" } = Astro.params;
+const key = previewKey(rq, revision);
+const origin = authOrigin(Astro.request);
+const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" };
+const missing = () => new Response("Preview unavailable", { status: 404, headers });
+if (!key || !origin || !isAuthConfigured()) return missing();
+const session = await getVerifiedSession(provider(origin), Astro.request.headers);
+if (!session) return new Response(null, {
+  status: 302,
+  headers: { ...headers, Location: "/connect/login?returnTo=" + encodeURIComponent(Astro.url.pathname) },
+});
+const obj = await env.TRIPS_R2?.get(key);
+if (!obj || obj.size > 512_000) return missing();
+const draft = await openPreview(await obj.json().catch(() => null), key, session.user.email, ALLOWED_EMAIL);
+if (!draft) return missing();
+for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(name, value);
+---
+<BaseLayout title="Private research preview" description="Release candidate for review" noAnalytics noindex useClientRouter={false}>
+  <article class="prose mx-auto py-8 dark:prose-invert">
+    <p class="text-sm">Private preview · {rq.toUpperCase()} · {revision.toUpperCase()}</p>
+    <h1>{draft.title}</h1>
+    <div set:html={draft.html} />
+    <footer class="text-sm">Draft SHA-256 · {draft.sha256.slice(0, 12)}</footer>
+  </article>
+</BaseLayout>
