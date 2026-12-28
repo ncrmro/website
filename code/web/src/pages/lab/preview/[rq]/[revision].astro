@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import BaseLayout from "../../../../layouts/BaseLayout.astro";
 import { ALLOWED_EMAIL, getVerifiedSession } from "../../../../lib/auth";
 import { authOrigin, isAuthConfigured, provider } from "../../../../lib/auth-runtime";
+import { canReview } from "../../../../lib/people";
 import { openPreview, previewKey } from "../../../../lib/rc-preview";
 
 export const prerender = false;
@@ -19,7 +20,9 @@ if (!session) return new Response(null, {
 });
 const obj = await env.TRIPS_R2?.get(key);
 if (!obj || obj.size > 512_000) return missing();
-const draft = await openPreview(await obj.json().catch(() => null), key, session.user.email, ALLOWED_EMAIL);
+const draft = await openPreview(await obj.json().catch(() => null), key, async (digest) =>
+  session.user.email.toLowerCase() === ALLOWED_EMAIL ||
+  canReview(env.MCP_AUTH, session.user, rq, revision, digest));
 if (!draft) return missing();
 for (const [name, value] of Object.entries(headers)) Astro.response.headers.set(name, value);
 ---

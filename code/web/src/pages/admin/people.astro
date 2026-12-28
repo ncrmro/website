@@ -1,0 +1,121 @@
+---
+import { env } from "cloudflare:workers";
+import AdminLayout from "../../layouts/AdminLayout.astro";
+import { hasAdminSession, localSeedConfigured } from "../../writing/auth";
+import { updatePeople } from "../../lib/people";
+
+export const prerender = false;
+const request = Astro.request;
+const local = import.meta.env.DEV && ["localhost", "127.0.0.1"].includes(Astro.url.hostname);
+const deny = () => new Response("Forbidden", { status: 403, headers: {"Cache-Control":"private, no-store"} });
+if ((!local && Astro.url.origin !== "https://ncrmro.com") || !(await hasAdminSession(request))) return deny();
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("Referrer-Policy", "same-origin");
+Astro.response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+const db = env.MCP_AUTH;
+let error = "";
+if (request.method === "POST") {
+  if (request.headers.get("Origin") !== Astro.url.origin || localSeedConfigured(env)) return deny();
+  try {
+    const id = await updatePeople(db, await request.formData());
+    return Astro.redirect("/admin/people?person=" + id + "&saved=1", 303);
+  } catch (e) {
+    Astro.response.status = 400;
+    error = String(e).includes("UNIQUE constraint failed: person_email.email")
+      ? "That address is already assigned. Remove it from its current person before moving it."
+      : "Could not save. Check the submitted values and try again.";
+  }
+}
+const people = (await db.prepare("SELECT id,name,(SELECT min(email) FROM person_email WHERE person_id=person.id) AS first_email FROM person ORDER BY name COLLATE NOCASE").all<{id:string;name:string;first_email:string|null}>()).results;
+const selected = people.find(p => p.id === Astro.url.searchParams.get("person")) ?? people[0];
+const emails = selected ? (await db.prepare("SELECT email, user_id, newsletter FROM person_contact WHERE person_id=? ORDER BY email")
+  .bind(selected.id).all<{email:string;user_id:string|null;newsletter:string}>()).results : [];
+const revisions = selected ? (await db.prepare(`SELECT r.rq,r.revision,r.sha256,g.expires_at FROM research_object_revision r
+  LEFT JOIN preview_grant g ON g.rq=r.rq AND g.revision=r.revision AND g.person_id=? ORDER BY r.rq,r.revision`)
+  .bind(selected.id).all<{rq:string;revision:string;sha256:string;expires_at:number|null}>()).results : [];
+---
+<AdminLayout title="People · Admin" description="Private reviewer access">
+  <a slot="header-actions" href="/admin" style="margin-left:auto">← Posts</a>
+  <section class="people">
+    <div class="row">
+      <h1>People</h1>
+      <details open={!people.length || undefined}>
+        <summary>＋ New person</summary>
+        <form method="post" class="row">
+          <input type="hidden" name="action" value="create"/>
+          <input required name="name" aria-label="New person’s name" placeholder="Name" maxlength="120"/>
+          <input required name="email" aria-label="First email" placeholder="Email" type="email"/>
+          <button>Create person</button>
+        </form>
+      </details>
+    </div>
+    {error ? <p role="alert">{error}</p> : Astro.url.searchParams.has("saved") && <p role="status">Changes saved.</p>}
+    <div class="workspace">
+      <nav aria-label="People">
+        {people.map(p => <a aria-current={p.id === selected?.id ? "page" : undefined} href={"/admin/people?person="+p.id}>{p.name}<small>{p.first_email ?? "No email"}</small></a>)}
+      </nav>
+      {selected && <section>
+        <h2>{selected.name}</h2>
+        <details><summary>Edit name</summary>
+          <form method="post" class="row">
+            <input type="hidden" name="person" value={selected.id}/>
+            <input name="name" value={selected.name} required maxlength="120" aria-label="Display name"/>
+            <button name="action" value="rename">Save name</button>
+          </form>
+        </details>
+        <h3>Email addresses</h3>
+        <p>Each address must sign in with Google to use this person’s grants. Newsletter consent stays separate.</p>
+        {emails.map(e => <form method="post" class="row entry">
+          <input type="hidden" name="person" value={selected.id}/>
+          <input type="hidden" name="email" value={e.email}/>
+          <div><strong>{e.email}</strong><p>{e.user_id ? "Verified account" : "Awaiting sign-in"} · {e.newsletter}</p></div>
+          <button name="action" value="remove" class="secondary" aria-label={"Remove "+e.email}>Remove</button>
+        </form>)}
+        <form method="post" class="row">
+          <input type="hidden" name="person" value={selected.id}/>
+          <input type="email" required name="email" aria-label="Additional email" placeholder="Additional email"/>
+          <button name="action" value="add">Add email</button>
+        </form>
+        <h3>Private previews</h3>
+        <p>Grants apply to every address above, including future additions. No invitation is sent.</p>
+        {!revisions.length && <p>No registered drafts yet.</p>}
+        {revisions.map(r => <form method="post" class="entry">
+          <input type="hidden" name="person" value={selected.id}/>
+          <input type="hidden" name="rq" value={r.rq}/>
+          <input type="hidden" name="revision" value={r.revision}/>
+          <div class="row">
+            <div><a href={`/lab/preview/${r.rq}/${r.revision}`}>{r.rq.toUpperCase()} · {r.revision.toUpperCase()} ↗</a>
+            <p>SHA-256 {r.sha256.slice(0,12)}</p></div>
+            <span>{r.expires_at ? (r.expires_at*1000 > Date.now() ? "Expires " : "Expired ") + new Date(r.expires_at*1000).toISOString().slice(0,16).replace("T"," ")+" UTC" : "No access"}</span>
+          </div>
+          <div class="row">
+            <label>Days from now <input type="number" name="days" value="7" min="1" max="365" required/></label>
+            <button name="action" value="grant">{r.expires_at ? "Renew" : "Grant access"}</button>
+            {r.expires_at && <button name="action" value="revoke" formnovalidate class="secondary">Revoke</button>}
+          </div>
+        </form>)}
+      </section>}
+    </div>
+  </section>
+</AdminLayout>
+<style>
+  .people {max-width: 1120px; margin: 1.5rem auto; padding: 0 5%; overflow-wrap: anywhere}
+  .workspace {display:grid; grid-template-columns: minmax(10rem,1fr) minmax(0,3fr); gap:2rem; margin-top:1.5rem}
+  h1,h2,h3,strong {font-weight: 650}
+  h1 {font-size:1.8rem} h2 {font-size:1.35rem} h3 {margin-top:1.6rem}
+  p,summary,span {font-size:.9rem; color:var(--muted-foreground)}
+  summary, button {cursor:pointer}
+  nav small {display:block;font-size:.78rem;color:var(--muted-foreground)}
+  nav a {display:block;padding:.6rem;border-radius:.45rem}
+  nav a[aria-current],.secondary {background:var(--muted);color:var(--foreground)}
+  .entry {padding:.85rem 0;border-bottom:1px solid var(--border)}
+  .entry a,summary {text-decoration:underline;text-underline-offset:.2em}
+  .row {display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;margin:.6rem 0}
+  .row > :first-child:not(input),.row > div {margin-right:auto;max-width:100%}
+  input,button {font:inherit;font-size:.9rem;padding:.5rem .8rem;border-radius:.45rem;max-width:100%}
+  input {border:1px solid var(--border);min-width:0}
+  input[type=number] {width:5rem}
+  button {background:var(--foreground);color:var(--background)}
+  [role=alert] {color:var(--destructive)}
+  @media(max-width:680px){.workspace {grid-template-columns:minmax(0,1fr);gap:1rem} nav {display:flex;flex-wrap:wrap}}
+</style>

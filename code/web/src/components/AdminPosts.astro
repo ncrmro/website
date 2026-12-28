@@ -10,6 +10,7 @@ const listEnabled = canPublish(Astro.url.hostname) || seedMode;
 ---
 <AdminLayout title="Posts · Nicholas Romero" description="Manage posts">
   <div slot="header-actions" class="posts-toolbar">
+    <a href="/admin/people" class={buttonVariants({ variant: "outline" })}>People</a>
     {listEnabled && <label class="posts-search">
       <span class="sr-only">Search posts</span>
       <span aria-hidden="true" class="search-icon">⌕</span>
