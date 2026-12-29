@@ -69,6 +69,7 @@ const {
 	tags,
 	pdf,
 	lab_url,
+	ro_bundle,
 	repo_url,
 	supersedes,
 	history_mode,
@@ -185,6 +186,22 @@ const hasAmendments = revisions.length > 0 || amendments.length > 0 || Boolean(s
 					>
 						Interactive Lab ↗
 					</a>
+				)}
+				{ro_bundle && (
+					<>
+						<a
+							href={`/research/bundles/${encodeURIComponent(ro_bundle)}/`}
+							class="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50/70 px-3 py-1.5 text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-900/50"
+						>
+							Interactive RO Bundle ↗
+						</a>
+						<a
+							href={`/research/bundles/${encodeURIComponent(ro_bundle)}/ro-crate-metadata.json`}
+							class="inline-flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+						>
+							RO-Crate Metadata
+						</a>
+					</>
 				)}
 				{repo_url && (
 					<a

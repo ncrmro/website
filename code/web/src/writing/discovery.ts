@@ -32,6 +32,7 @@ export async function loadSiteDiscovery(
 		description: paper.data.description,
 		abstract: paper.data.abstract,
 		rqId: paper.data.rq_id,
+		roBundle: paper.data.ro_bundle,
 		status: paper.data.status,
 		publishDate: paper.data.publish_date,
 		updatedDate: paper.data.updated_date,

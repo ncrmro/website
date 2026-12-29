@@ -53,6 +53,7 @@ const research = defineCollection({
 		tags: z.array(z.string()).default([]),
 		pdf: z.string().optional(),
 		lab_url: z.string().optional(),
+		ro_bundle: z.string().optional(),
 		repo_url: z.url().optional(),
 		supersedes: z.string().optional(),
 		data_boundary: z

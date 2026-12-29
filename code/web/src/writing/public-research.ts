@@ -43,6 +43,7 @@ export interface PublicResearchPaper {
     tags: string[];
     pdf?: string;
     lab_url?: string;
+    ro_bundle?: string;
     repo_url?: string;
     supersedes?: string;
     history_mode: ResearchHistoryMode;
@@ -180,6 +181,10 @@ export async function writingResearchPapers(
         tags: entry.data.tags ?? [],
         pdf: sanitizePdfUrl(entry.data.pdf),
         lab_url: sanitizePdfUrl(entry.data.lab_url),
+        ro_bundle:
+          typeof entry.data.ro_bundle === "string" && /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(entry.data.ro_bundle)
+            ? entry.data.ro_bundle
+            : undefined,
         repo_url: sanitizeHttpsUrl(entry.data.repo_url),
         supersedes: entry.data.supersedes,
         history_mode: asHistoryMode(entry.data.history_mode),
@@ -243,6 +248,10 @@ export async function writingResearchPapers(
             tags: Array.isArray(fm.tags) ? fm.tags.map(String) : [],
             pdf: sanitizePdfUrl(fm.pdf),
             lab_url: sanitizePdfUrl(fm.lab_url),
+            ro_bundle:
+              typeof fm.ro_bundle === "string" && /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(fm.ro_bundle)
+                ? fm.ro_bundle
+                : undefined,
             repo_url: sanitizeHttpsUrl(fm.repo_url),
             supersedes:
               typeof fm.supersedes === "string" && fm.supersedes

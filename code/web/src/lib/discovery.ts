@@ -38,6 +38,7 @@ export interface DiscoveryResearchInput {
 	description: string;
 	abstract?: string;
 	rqId?: string;
+	roBundle?: string;
 	status?: string;
 	publishDate: Date | string;
 	updatedDate?: Date | string;
@@ -84,6 +85,8 @@ export interface DiscoveryEntry {
 	tags?: string[];
 	markdownUrl?: string;
 	rqId?: string;
+	roBundle?: string;
+	roBundleUrl?: string;
 	externalUrl?: string;
 }
 
@@ -121,6 +124,8 @@ export interface SiteIndexPayload {
 		tags?: string[];
 		markdown_url?: string;
 		rq_id?: string;
+		ro_bundle?: string;
+		ro_bundle_url?: string;
 	}>;
 }
 
@@ -278,6 +283,12 @@ export function buildDiscoveryRegistry(options: BuildDiscoveryOptions = {}): Dis
 				tags: (paper.tags ?? []).map((t) => String(t).trim()).filter(Boolean),
 				markdownUrl: `${site}/research/${encodedSlug}.md`,
 				...(paper.rqId ? { rqId: paper.rqId } : {}),
+				...(paper.roBundle
+					? {
+							roBundle: paper.roBundle,
+							roBundleUrl: `${site}/research/bundles/${encodeURIComponent(paper.roBundle)}/`,
+						}
+					: {}),
 			} satisfies DiscoveryEntry;
 		})
 		.sort((a, b) => Date.parse(b.lastmod) - Date.parse(a.lastmod) || a.path.localeCompare(b.path));
@@ -580,6 +591,8 @@ export function renderIndexJson(registry: DiscoveryRegistry): SiteIndexPayload {
 			...(entry.tags && entry.tags.length > 0 ? { tags: entry.tags } : {}),
 			...(entry.markdownUrl ? { markdown_url: entry.markdownUrl } : {}),
 			...(entry.rqId ? { rq_id: entry.rqId } : {}),
+			...(entry.roBundle ? { ro_bundle: entry.roBundle } : {}),
+			...(entry.roBundleUrl ? { ro_bundle_url: entry.roBundleUrl } : {}),
 		})),
 	};
 }
