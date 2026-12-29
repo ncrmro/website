@@ -16,7 +16,8 @@ concurrency:
 jobs:
   build:
     name: Astro test, check, build & Foundry website audit (USC-0028)
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
+    # Astro typechecking exceeds the Node heap available on ubuntu-nano.
+    runs-on: ${{ vars.WEBSITE_VALIDATE_RUNNER || 'ubuntu-slim' }}
     timeout-minutes: 15
     env:
       HOME: /tmp
