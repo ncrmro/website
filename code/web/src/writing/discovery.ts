@@ -4,10 +4,12 @@ import { SITE_URL } from "../consts";
 import { projects } from "../data/projects";
 import {
 	buildDiscoveryRegistry,
+	type DiscoveryLabAppInput,
 	type DiscoveryPostInput,
 	type DiscoveryRegistry,
 	type DiscoveryResearchInput,
 } from "../lib/discovery";
+import { discoverActiveLabApps, type LabBundleEnv } from "../lib/lab-bundles";
 import { loadTripsIndex } from "../lib/trips-r2";
 import { publicSlug } from "./policy";
 import { writingPosts } from "./public-posts";
@@ -72,15 +74,34 @@ export async function loadSiteDiscovery(
 		includeTripsRoute = false;
 	}
 
+	const fallbackLastmod =
+		typeof __BUILD_DEPLOYED_AT__ === "string" ? __BUILD_DEPLOYED_AT__ : undefined;
+
+	let labAppInputs: DiscoveryLabAppInput[] = [];
+	try {
+		const activeLabs = await discoverActiveLabApps(env as unknown as LabBundleEnv, {
+			fallbackLastmod,
+		});
+		labAppInputs = activeLabs.map((app) => ({
+			slug: app.slug,
+			title: app.title,
+			description: app.description,
+			lastmod: app.lastmod,
+		}));
+	} catch (error) {
+		console.error("Failed to discover active lab apps for discovery registry:", error);
+	}
+
 	const registry = buildDiscoveryRegistry({
 		siteUrl: SITE_URL,
 		posts: postInputs,
 		research: researchInputs,
 		projects,
+		labApps: labAppInputs,
 		includePostsRoutes: complete,
 		includeTripsRoute,
 		tripsLastmod,
-		fallbackLastmod: typeof __BUILD_DEPLOYED_AT__ === "string" ? __BUILD_DEPLOYED_AT__ : undefined,
+		fallbackLastmod,
 	});
 
 	if (!complete && cache) {

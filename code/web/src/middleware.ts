@@ -25,8 +25,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const isTripMedia = path.startsWith("/api/trips/") && path.includes("/media/");
   const trips = (path === "/trips" || path.startsWith("/trips/") || path.startsWith("/api/trips/")) && !isTripMedia;
   const aiaaPage = path === "/lab/aiaa" || path.startsWith("/lab/aiaa/");
-  const lab = path === "/lab" || path.startsWith("/lab/") || path === "/web/lab" || path.startsWith("/web/lab/");
-  const privateRoute = connector || editor || api || trips || lab || path.startsWith("/_server-islands/");
+  const labPreview = path === "/lab/preview" || path.startsWith("/lab/preview/");
+  const labMovement = path === "/lab/movement" || path.startsWith("/lab/movement/");
+  const labIndex = path === "/lab" || path === "/lab/" || path === "/web/lab" || path.startsWith("/web/lab/");
+  const privateLab = aiaaPage || labPreview || labMovement || labIndex;
+  const privateRoute = connector || editor || api || trips || privateLab || path.startsWith("/_server-islands/");
   if (privateRoute) context.cache.set(false);
   if (aiaaPage && !(await hasSignedInSession(context.request))) {
     const response = path.startsWith("/lab/aiaa/assets/")

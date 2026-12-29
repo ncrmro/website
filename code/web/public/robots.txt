@@ -5,4 +5,3 @@ User-agent: *
 Allow: /
 
 Sitemap: https://ncrmro.com/sitemap.xml
-Sitemap: https://ncrmro.com/sitemap-index.xml

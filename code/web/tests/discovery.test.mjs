@@ -158,6 +158,83 @@ describe("single-source discovery registry (USC-0028)", () => {
 		assert.equal(rssItems[3].link, "/posts/kilimanjaro-field-notes/");
 	});
 
+	test("includes active /lab/<slug>/ apps in dynamic sitemap.xml, llms.txt, and index.json with strict XML 1.0 compliance", () => {
+		const registry = buildDiscoveryRegistry({
+			posts: [
+				{
+					slug: "rock&roll",
+					title: "Rock & Roll <Live>",
+					description: "Special XML chars",
+					publishDate: new Date("2026-12-28T00:00:00Z"),
+					tags: ["tech"],
+				},
+			],
+			research: sampleResearch,
+			projects,
+			labApps: [
+				{
+					slug: "photo-trips",
+					title: "Trip Explorer",
+					description: "Offline-first photo corpus clustering & maps",
+					lastmod: "2026-12-29T15:30:00Z",
+				},
+				{
+					slug: "workshop-studio",
+					title: "Workshop Studio",
+					lastmod: "2026-12-29T18:45:00Z",
+				},
+				{
+					// Reserved private lab slug must never enter public sitemap
+					slug: "aiaa",
+					title: "AIAA Private",
+					lastmod: "2026-12-29T19:00:00Z",
+				},
+			],
+			includePostsRoutes: true,
+		});
+
+		assert.equal(registry.updatedAt, "2026-12-29T18:45:00.000Z");
+		const paths = registry.entries.map((e) => e.path);
+		assert.ok(paths.includes("/lab/photo-trips/"));
+		assert.ok(paths.includes("/lab/workshop-studio/"));
+		assert.ok(!paths.includes("/lab/aiaa/"));
+
+		// Inject a synthetic cross-origin entry to verify renderSitemapXml strictly enforces same-origin <loc>
+		const pollutedRegistry = {
+			...registry,
+			entries: [
+				...registry.entries,
+				{
+					path: "/evil/",
+					url: "https://evil.example.com/evil/",
+					title: "Evil",
+					description: "Cross-origin",
+					section: "core",
+					lastmod: "2026-12-29T00:00:00.000Z",
+				},
+			],
+		};
+
+		const sitemapXml = renderSitemapXml(pollutedRegistry);
+		assert.ok(sitemapXml.includes("<loc>https://ncrmro.com/lab/photo-trips/</loc><lastmod>2026-12-29T15:30:00.000Z</lastmod>"));
+		assert.ok(sitemapXml.includes("<loc>https://ncrmro.com/lab/workshop-studio/</loc><lastmod>2026-12-29T18:45:00.000Z</lastmod>"));
+		assert.ok(!sitemapXml.includes("evil.example.com"), "cross-origin <loc> must be excluded");
+		// No bare unescaped ampersands anywhere in XML 1.0 output
+		assert.doesNotMatch(sitemapXml, /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/);
+
+		const llmsTxt = renderLlmsTxt(registry);
+		assert.ok(llmsTxt.includes("## Lab Apps"));
+		assert.ok(llmsTxt.includes("https://ncrmro.com/lab/photo-trips/"));
+		assert.ok(llmsTxt.includes("https://ncrmro.com/lab/workshop-studio/"));
+
+		const indexJson = renderIndexJson(registry);
+		const labItems = indexJson.items.filter((i) => i.section === "lab");
+		assert.deepEqual(
+			labItems.map((i) => i.path),
+			["/lab/photo-trips/", "/lab/workshop-studio/"],
+		);
+	});
+
 	test("omits post-backed routes cleanly in preview mode without SERVICE_TOKEN", () => {
 		const registry = buildDiscoveryRegistry({
 			posts: [],
@@ -274,7 +351,10 @@ describe("version.json, canonical URLs, JSON-LD, and robots guardrails", () => {
 			"/admin/posts/new",
 			"/connect/login",
 			"/lab",
+			"/lab/",
 			"/lab/aiaa",
+			"/lab/preview/rq-0001/abc",
+			"/lab/movement/",
 			"/web/lab",
 			"/drafts/preview",
 			"/api/subscribe",
@@ -283,7 +363,16 @@ describe("version.json, canonical URLs, JSON-LD, and robots guardrails", () => {
 			assert.equal(isNoindexPath(privatePath), true, privatePath);
 			assert.equal(shouldSendNoindexHeader(privatePath, "ncrmro.com"), true, privatePath);
 		}
-		for (const publicPath of ["/", "/about/", "/resume/", "/posts/foo/", "/research/bar/", "/projects/"]) {
+		for (const publicPath of [
+			"/",
+			"/about/",
+			"/resume/",
+			"/posts/foo/",
+			"/research/bar/",
+			"/projects/",
+			"/lab/photo-trips/",
+			"/lab/workshop-studio/",
+		]) {
 			assert.equal(isNoindexPath(publicPath), false, publicPath);
 			assert.equal(shouldSendNoindexHeader(publicPath, "ncrmro.com"), false, publicPath);
 			assert.equal(shouldSendNoindexHeader(publicPath, "www.ncrmro.com"), false, publicPath);
@@ -298,7 +387,7 @@ describe("version.json, canonical URLs, JSON-LD, and robots guardrails", () => {
 		assert.equal(shouldSendNoindexHeader("/about/", "ncrmro-website.ncrmro.workers.dev"), true);
 	});
 
-	test("public/robots.txt keeps noindex routes crawlable and declares sitemap.xml + sitemap-index.xml", () => {
+	test("public/robots.txt keeps noindex routes crawlable and declares single canonical sitemap.xml", () => {
 		const robotsPath = path.resolve(__dirname, "../public/robots.txt");
 		const text = fs.readFileSync(robotsPath, "utf8");
 		assert.ok(text.includes("Allow: /"));
@@ -309,7 +398,10 @@ describe("version.json, canonical URLs, JSON-LD, and robots guardrails", () => {
 			);
 			assert.equal(shouldSendNoindexHeader(privatePath, "ncrmro.com"), true);
 		}
-		assert.ok(text.includes("Sitemap: https://ncrmro.com/sitemap.xml"));
-		assert.ok(text.includes("Sitemap: https://ncrmro.com/sitemap-index.xml"));
+		const sitemapLines = text
+			.split(/\r?\n/)
+			.map((line) => line.trim())
+			.filter((line) => /^Sitemap:/i.test(line));
+		assert.deepEqual(sitemapLines, ["Sitemap: https://ncrmro.com/sitemap.xml"]);
 	});
 });

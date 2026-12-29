@@ -7,15 +7,21 @@ const LOCAL_DEV_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const NOINDEX_PREFIXES = [
 	"/admin",
 	"/connect",
-	"/lab",
+	"/lab/aiaa",
+	"/lab/preview",
+	"/lab/movement",
 	"/web/lab",
 	"/drafts",
 	"/api",
 	"/mcp",
 	"/_server-islands",
 ];
+const NOINDEX_EXACT = new Set(["/lab", "/lab/"]);
 
 const DEFAULT_FALLBACK_LASTMOD = "2026-12-26T00:00:00.000Z";
+const XML_1_0_INVALID_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+const LAB_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+const RESERVED_LAB_SLUGS = new Set(["aiaa", "preview", "movement"]);
 
 export interface DiscoveryPostInput {
 	slug: string;
@@ -46,18 +52,26 @@ export interface DiscoveryProjectInput {
 	updatedDate?: Date | string;
 }
 
+export interface DiscoveryLabAppInput {
+	slug: string;
+	title?: string;
+	description?: string;
+	lastmod?: Date | string;
+}
+
 export interface BuildDiscoveryOptions {
 	siteUrl?: string;
 	posts?: DiscoveryPostInput[];
 	research?: DiscoveryResearchInput[];
 	projects?: DiscoveryProjectInput[];
+	labApps?: DiscoveryLabAppInput[];
 	includePostsRoutes?: boolean;
 	includeTripsRoute?: boolean;
 	tripsLastmod?: Date | string;
 	fallbackLastmod?: Date | string;
 }
 
-export type DiscoverySection = "core" | "posts" | "research" | "projects" | "trips";
+export type DiscoverySection = "core" | "posts" | "research" | "projects" | "trips" | "lab";
 
 export interface DiscoveryEntry {
 	path: string;
@@ -159,6 +173,7 @@ export function canonicalizeSiteUrl(pathname: string, site?: string | URL): stri
 
 export function isNoindexPath(pathname: string): boolean {
 	const clean = (String(pathname || "/").split(/[?#]/)[0] || "/").toLowerCase();
+	if (NOINDEX_EXACT.has(clean)) return true;
 	return NOINDEX_PREFIXES.some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
 }
 
@@ -196,11 +211,20 @@ function maxIsoDate(dates: Array<string | null | undefined>, fallback: string): 
 
 function escapeXml(value: string): string {
 	return String(value)
+		.replace(XML_1_0_INVALID_CHARS_RE, "")
 		.replaceAll("&", "&amp;")
 		.replaceAll("<", "&lt;")
 		.replaceAll(">", "&gt;")
 		.replaceAll('"', "&quot;")
 		.replaceAll("'", "&apos;");
+}
+
+function formatLabSlugTitle(slug: string): string {
+	return slug
+		.split("-")
+		.filter(Boolean)
+		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+		.join(" ");
 }
 
 function sanitizeSingleLine(value: string): string {
@@ -266,11 +290,17 @@ export function buildDiscoveryRegistry(options: BuildDiscoveryOptions = {}): Dis
 		research.map((p) => p.lastmod),
 		fallbackLastmod,
 	);
+	const validLabApps = (options.labApps ?? []).filter((app) => {
+		const slug = app.slug?.trim().toLowerCase();
+		return Boolean(slug && LAB_SLUG_RE.test(slug) && !RESERVED_LAB_SLUGS.has(slug));
+	});
+
 	const latestContentDate = maxIsoDate(
 		[
 			...posts.map((p) => p.lastmod),
 			...research.map((p) => p.lastmod),
 			...(options.projects ?? []).map((p) => toIsoDate(p.updatedDate)),
+			...validLabApps.map((a) => toIsoDate(a.lastmod)),
 			toIsoDate(options.tripsLastmod),
 		],
 		fallbackLastmod,
@@ -281,6 +311,25 @@ export function buildDiscoveryRegistry(options: BuildDiscoveryOptions = {}): Dis
 			posts.filter((p) => (p.tags ?? []).includes(tag)).map((p) => p.lastmod),
 			posts.length > 0 ? latestPostDate : latestContentDate,
 		);
+
+	const labEntries: DiscoveryEntry[] = validLabApps
+		.map((app) => {
+			const slug = app.slug.trim().toLowerCase();
+			const encodedSlug = encodeURIComponent(slug);
+			const path = `/lab/${encodedSlug}/`;
+			const title = sanitizeSingleLine(app.title || formatLabSlugTitle(slug));
+			const description = sanitizeSingleLine(app.description || `${title} interactive lab app`);
+			const lastmod = toIsoDate(app.lastmod) ?? latestContentDate;
+			return {
+				path,
+				url: `${site}${path}`,
+				title,
+				description,
+				section: "lab" as const,
+				lastmod,
+			};
+		})
+		.sort((a, b) => a.path.localeCompare(b.path));
 
 	const projectEntries: DiscoveryEntry[] = (options.projects ?? [])
 		.filter((project) => Boolean(project.slug?.trim()))
@@ -394,7 +443,7 @@ export function buildDiscoveryRegistry(options: BuildDiscoveryOptions = {}): Dis
 		),
 	});
 
-	const ordered = [...coreEntries, ...research, ...projectEntries, ...posts];
+	const ordered = [...coreEntries, ...research, ...projectEntries, ...labEntries, ...posts];
 	const deduped = new Map<string, DiscoveryEntry>();
 	for (const entry of ordered) {
 		const existing = deduped.get(entry.path);
@@ -419,11 +468,19 @@ export function buildDiscoveryRegistry(options: BuildDiscoveryOptions = {}): Dis
 }
 
 export function renderSitemapXml(registry: DiscoveryRegistry): string {
+	const siteOrigin = new URL(registry.site).origin;
 	const urls = registry.entries
-		.map(
-			(entry) =>
-				`<url><loc>${escapeXml(entry.url)}</loc><lastmod>${escapeXml(entry.lastmod)}</lastmod></url>`,
-		)
+		.filter((entry) => {
+			try {
+				return new URL(entry.url).origin === siteOrigin;
+			} catch {
+				return false;
+			}
+		})
+		.map((entry) => {
+			const isoLastmod = toIsoDate(entry.lastmod) ?? registry.updatedAt;
+			return `<url><loc>${escapeXml(entry.url)}</loc><lastmod>${escapeXml(isoLastmod)}</lastmod></url>`;
+		})
 		.join("");
 	return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`;
 }
@@ -454,6 +511,7 @@ export function renderLlmsTxt(registry: DiscoveryRegistry): string {
 	const core = registry.entries.filter((e) => e.section === "core" || e.section === "trips");
 	const research = registry.entries.filter((e) => e.section === "research");
 	const projects = registry.entries.filter((e) => e.section === "projects");
+	const lab = registry.entries.filter((e) => e.section === "lab");
 	const posts = registry.entries.filter((e) => e.section === "posts");
 
 	const formatLine = (entry: DiscoveryEntry): string => {
@@ -480,6 +538,10 @@ export function renderLlmsTxt(registry: DiscoveryRegistry): string {
 
 	if (projects.length > 0) {
 		lines.push("## Projects", ...projects.map(formatLine), "");
+	}
+
+	if (lab.length > 0) {
+		lines.push("## Lab Apps", ...lab.map(formatLine), "");
 	}
 
 	if (posts.length > 0) {
