@@ -10,7 +10,7 @@ export const projects: Project[] = [
 		slug: 'chronograph',
 		title: 'Chronograph (Working Codename)',
 		description: 'Offline-first personal photo corpus, trip timelines, and privacy-preserving story studio (Web PWA + native Apple)',
-		url: '/projects/chronograph/demo/',
+		url: '/lab/photo-trips/',
 	},
 	{ slug: 'meze', title: 'Meze', description: 'meze.fyi', url: 'https://meze.fyi' },
 	{ slug: 'keystone', title: 'Keystone', description: 'GitHub ncrmro/keystone', url: 'https://github.com/ncrmro/keystone' },

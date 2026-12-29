@@ -42,6 +42,7 @@ export default defineConfig({
 	image: { endpoint: { route: '/_image', entrypoint: './src/writing/image-endpoint.ts' }, service: { entrypoint: '@astrojs/cloudflare/image-service-workerd' } },
 	redirects: {
 		'/.well-known/quiescent.json': '/onto.json',
+		'/projects/chronograph/demo/': '/lab/photo-trips/',
 		'/posts/the-bottom-turtle-is-a-yubikey/':
 			'/posts/bootstrapping-nixos-secrets-before-first-boot/',
 		'/posts/sops-secrets-with-a-yubikey/':

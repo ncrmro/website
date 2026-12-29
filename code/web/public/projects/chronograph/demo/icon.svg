@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Offline Trip Clustering icon">
-  <rect width="128" height="128" rx="28" fill="#0f172a"/>
-  <rect x="6" y="6" width="116" height="116" rx="22" fill="none" stroke="#243047" stroke-width="2"/>
-  <path d="M30 88 C 46 88, 48 44, 66 56 C 82 66, 86 38, 98 38" fill="none" stroke="#5eead4" stroke-width="6" stroke-linecap="round"/>
-  <circle cx="30" cy="88" r="9" fill="#60a5fa" stroke="#0f172a" stroke-width="3"/>
-  <circle cx="66" cy="56" r="8" fill="#5eead4" stroke="#0f172a" stroke-width="3"/>
-  <circle cx="98" cy="38" r="9" fill="#34d399" stroke="#0f172a" stroke-width="3"/>
-</svg>
