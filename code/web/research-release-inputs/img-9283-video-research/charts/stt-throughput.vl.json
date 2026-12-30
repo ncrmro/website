@@ -1,0 +1,60 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "title": "Gateway Whisper processed audio faster in this benchmark",
+  "width": "container",
+  "height": 110,
+  "data": {
+    "values": [
+      {
+        "backend": "Gateway Whisper",
+        "status": "completed",
+        "wall_seconds": 57.437,
+        "audio_seconds": 2330.107,
+        "rtf": 0.0246,
+        "segments": 804,
+        "words": 6031,
+        "failed_chunks": 0
+      },
+      {
+        "backend": "Local Whisper CLI",
+        "status": "completed",
+        "wall_seconds": 1012.627,
+        "audio_seconds": 2330.107,
+        "rtf": 0.4346,
+        "segments": 222,
+        "words": 2729,
+        "failed_chunks": 0
+      }
+    ]
+  },
+  "mark": {
+    "type": "bar",
+    "color": "#267378"
+  },
+  "encoding": {
+    "y": {
+      "field": "backend",
+      "type": "nominal",
+      "title": null
+    },
+    "x": {
+      "field": "rtf",
+      "type": "quantitative",
+      "title": "Real-time factor (lower is faster)"
+    },
+    "tooltip": [
+      {
+        "field": "backend"
+      },
+      {
+        "field": "rtf"
+      },
+      {
+        "field": "wall_seconds"
+      },
+      {
+        "field": "segments"
+      }
+    ]
+  }
+}

@@ -44,8 +44,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 .agents-tools/scripts/fetch-lfs.py --download code/web/public || \
-            (sleep 3 && python3 .agents-tools/scripts/fetch-lfs.py --download code/web/public)
+          python3 .agents-tools/scripts/fetch-lfs.py --download code/web/public code/web/research-release-inputs || \
+            (sleep 3 && python3 .agents-tools/scripts/fetch-lfs.py --download code/web/public code/web/research-release-inputs)
 
       - name: Setup Node.js
         uses: https://github.com/actions/setup-node@v4
@@ -63,6 +63,7 @@ jobs:
           set -euo pipefail
           cd code/web
           pnpm install --frozen-lockfile
+          node --experimental-strip-types scripts/stage-research-releases.mjs --check
           pnpm test
           pnpm cf-typegen
           pnpm check

@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3 4; do
-            if python3 .agents-tools/scripts/fetch-lfs.py --download content/posts code/web/public; then
+            if python3 .agents-tools/scripts/fetch-lfs.py --download content/posts code/web/public code/web/research-release-inputs; then
               exit 0
             fi
             echo "LFS fetch attempt $attempt failed; retrying remaining pointers in 5s..."
@@ -63,7 +63,11 @@ jobs:
           account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'cd7618208c116e5b6947e6cc0d02b53f' }}
           install_command: pnpm install --frozen-lockfile
           build_command: pnpm run build
-          deploy_command: bash scripts/deploy.sh
+          deploy_command: >-
+            node --experimental-strip-types scripts/stage-research-releases.mjs &&
+            bash scripts/deploy.sh &&
+            node scripts/verify-research-releases.mjs --storage --commit="$GITHUB_SHA" > research-release-receipt.json &&
+            cat research-release-receipt.json
           deploy_retries: "1"
 
       - name: Post-deploy live website evidence audit (USC-0028)
@@ -87,7 +91,9 @@ jobs:
         uses: https://data.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e
         with:
           name: website-audit-release-${{ github.run_id }}
-          path: code/web/dist-audit-release
+          path: |
+            code/web/dist-audit-release
+            code/web/research-release-receipt.json
           compression-level: 0
           if-no-files-found: warn
           retention-days: 30

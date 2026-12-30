@@ -1,0 +1,48 @@
+{
+  "slug": "img-9283-video-research",
+  "public_redacted": true,
+  "research_question": "RQ-0244",
+  "data_boundary": "sanitized-external-ok",
+  "source_digests": {
+    "rsi-passes.json": "ffa8a52d14178d75d54266998672fe6a1e921719c4a019420cee441acf374570",
+    "stt-benchmark.json": "092ccee2841a326e144acb194f143f4818cb7bc251b94ae1dc4942e0da751416"
+  },
+  "artifacts": [
+    {
+      "rel_path": "charts/cut-scores.vl.json",
+      "sha256": "93dafdd55a09420a186d94c798224137d0dd7af3cd7b991d9074a57c81d47551"
+    },
+    {
+      "rel_path": "charts/stt-throughput.vl.json",
+      "sha256": "1bd9883f2d2b44a8ca2f5c9c62a5dfb7f5d0ca2e8de63d6495bc07827934a6d4"
+    },
+    {
+      "rel_path": "data/rsi_passes.json",
+      "sha256": "28a47a1ebce1352b2df9efe3609c0633a04f3221236d8d9afab3cdc073c110cc"
+    },
+    {
+      "rel_path": "data/rsi_passes.parquet",
+      "sha256": "6cffec6ef6d66038e078b59514fef287d4a8841837013df61902048e82aea8fa"
+    },
+    {
+      "rel_path": "data/stt_benchmark.json",
+      "sha256": "f74d6c0144056adc0117d138e33bfe3f87f09edf29c2c005c22e5774e7ae66ed"
+    },
+    {
+      "rel_path": "data/stt_benchmark.parquet",
+      "sha256": "6867c40f1abe3ef6b823d8e03b8e6497fe474d9e34051b83d7baa0f962daea25"
+    },
+    {
+      "rel_path": "index.html",
+      "sha256": "228e87050b25fef2554fff4e3e62c28f26fba5feb7265cae359b6960706bce07"
+    },
+    {
+      "rel_path": "ro-crate-metadata.json",
+      "sha256": "bff275dd0519033957d922908b908d7798aa1e4de079a4f6d311333cb663d961"
+    },
+    {
+      "rel_path": "viewer.js",
+      "sha256": "77daf98696f136374aff943b47b75fac1dcfe87a5eaf336099bd58366032a84e"
+    }
+  ]
+}

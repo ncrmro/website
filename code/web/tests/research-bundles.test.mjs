@@ -66,6 +66,23 @@ describe('research-bundles R2 static proxy', () => {
 		},
 	});
 
+	it('serves only the inventory selected by the active Worker', async () => {
+		const slug = 'approved-fixture';
+		const before = 'a'.repeat(64);
+		const after = 'b'.repeat(64);
+		const route = new Request(`https://ncrmro.com/research/bundles/${slug}/`);
+		const versions = makeFakeBucket({
+			[researchBundleKey(slug, 'index.html', before)]: { data: Buffer.from('previous') },
+			[researchBundleKey(slug, 'index.html', after)]: { data: Buffer.from('new') },
+		});
+		const res = await serveResearchBundleAsset(versions, slug, 'index.html', route, { inventory: before });
+		assert.equal(await res.text(), 'previous');
+		const hidden = await serveResearchBundleAsset(versions, slug, 'index.html', route, {
+			inventory: after, allowSlug: () => false,
+		});
+		assert.equal(hidden.status, 404);
+	});
+
 	it('rejects path traversal and invalid slugs', async () => {
 		assert.equal(researchBundleKey('../evil', 'index.html'), null);
 		assert.equal(researchBundleKey('img-9283-video-research', '../secret.txt'), null);

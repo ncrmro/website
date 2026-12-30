@@ -1,0 +1,94 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "title": "Both candidate cuts scored higher across three passes",
+  "width": "container",
+  "height": 220,
+  "data": {
+    "values": [
+      {
+        "pass": 1,
+        "target": "3 minutes",
+        "duration_seconds": 120.0,
+        "composite_score": 0.585,
+        "in_target_window": false
+      },
+      {
+        "pass": 1,
+        "target": "6 minutes",
+        "duration_seconds": 120.0,
+        "composite_score": 0.5215,
+        "in_target_window": false
+      },
+      {
+        "pass": 2,
+        "target": "3 minutes",
+        "duration_seconds": 173.15,
+        "composite_score": 0.94,
+        "in_target_window": true
+      },
+      {
+        "pass": 2,
+        "target": "6 minutes",
+        "duration_seconds": 312.67,
+        "composite_score": 0.94,
+        "in_target_window": true
+      },
+      {
+        "pass": 3,
+        "target": "3 minutes",
+        "duration_seconds": 176.75,
+        "composite_score": 0.94,
+        "in_target_window": true
+      },
+      {
+        "pass": 3,
+        "target": "6 minutes",
+        "duration_seconds": 303.48,
+        "composite_score": 0.94,
+        "in_target_window": true
+      }
+    ]
+  },
+  "mark": {
+    "type": "line",
+    "point": true,
+    "strokeWidth": 3
+  },
+  "encoding": {
+    "x": {
+      "field": "pass",
+      "type": "ordinal",
+      "title": "Edit pass"
+    },
+    "y": {
+      "field": "composite_score",
+      "type": "quantitative",
+      "title": "Composite score",
+      "scale": {
+        "domain": [
+          0,
+          1
+        ]
+      }
+    },
+    "color": {
+      "field": "target",
+      "type": "nominal",
+      "title": "Cut target"
+    },
+    "tooltip": [
+      {
+        "field": "target"
+      },
+      {
+        "field": "pass"
+      },
+      {
+        "field": "duration_seconds"
+      },
+      {
+        "field": "composite_score"
+      }
+    ]
+  }
+}

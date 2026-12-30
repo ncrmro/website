@@ -8,6 +8,7 @@ import type {
   ResearchAuthor,
   ResearchStatus,
 } from "../lib/research";
+import { researchBundleInventory } from "../lib/research-bundles";
 import { latestAmendmentDate } from "../lib/research";
 import {
   fetchGitFileAtRef,
@@ -269,7 +270,7 @@ export async function writingResearchPapers(
             pdf: sanitizePdfUrl(fm.pdf),
             lab_url: sanitizePdfUrl(fm.lab_url),
             ro_bundle:
-              typeof fm.ro_bundle === "string" && /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(fm.ro_bundle)
+              typeof fm.ro_bundle === "string" && researchBundleInventory(fm.ro_bundle)
                 ? fm.ro_bundle
                 : undefined,
             repo_url: sanitizeHttpsUrl(fm.repo_url),

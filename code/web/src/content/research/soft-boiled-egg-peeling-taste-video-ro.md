@@ -1,11 +1,11 @@
 ---
 title: "Soft-Boiled Egg Peeling & Taste Experiment: Video Research Object (RQ-0244)"
-description: "Controlled three-egg soft-boil comparison with multi-STT transcription benchmark, deterministic keyframes, iterative 3-minute and 6-minute video cuts, Vega-Lite charts, and Apache Parquet tables."
-abstract: "We evaluate peeling ease and yolk quality across three egg brands cooked under matched thermal mass in a single segmented pot, recorded as a 38.8-minute continuous video. Alongside the kitchen findings, we benchmark speech-to-text backends (0.025 RTF vs 0.435 RTF) and three iterative automated edit passes that raise composite cut quality from 0.585 to 0.940, packaged as a self-contained static Research Object (RO-Crate) with MP4 cuts, SHA-256 keyframes, Vega-Lite charts, and Apache Parquet tables."
+description: "An exploratory three-egg soft-boil comparison and a benchmark of transcription backends and three automated video-edit passes. The public research object includes Vega-Lite charts and Apache Parquet tables."
+abstract: "We recorded an exploratory comparison of peeling ease and yolk quality across three egg brands cooked in the same segmented pot. On the 38.8-minute recording, gateway and local Whisper ran at real-time factors of 0.025 and 0.435. The internal 3-minute edit score rose from 0.585 to 0.940. The public RO-Crate contains the aggregate results and charts."
 rq_id: "RQ-0244"
 status: "working-paper"
 publish_date: 2026-12-29
-published: false
+published: true
 tags:
   - research-objects
   - video-research
@@ -29,12 +29,12 @@ Three egg brands (including Happy Eggs and Texas-sourced Kinz variants differing
 
 ## Interactive Research Object Bundle
 
-Every artifact from this experiment—including the 3-minute and 6-minute edited MP4 cuts, 12 SHA-256-pinned PNG keyframes, Vega-Lite progression and STT benchmark charts, Apache Parquet tables (`claims.parquet`, `rsi_passes.parquet`, `stt_benchmark.parquet`, `transcript.parquet`), and the sanitized `ro-crate-metadata.json`—is served directly from the static bundle proxied at [`/research/bundles/img-9283-video-research/`](/research/bundles/img-9283-video-research/).
+The [public RO-Crate](/research/bundles/img-9283-video-research/) includes the three edit passes and the transcription benchmark as JSON and Parquet, two interactive Vega-Lite charts, RO-Crate metadata, and SHA-256 checksums. The recordings, edited cuts, keyframes, and transcripts remain in the local source crate.
 
-### Query the Published Parquet Tables Directly
+### Query the published edit scores
 
 ```bash
-duckdb -c "SELECT claim_id, timestamp, claim FROM 'https://ncrmro.com/research/bundles/img-9283-video-research/data/claims.parquet';"
+duckdb -c "SELECT pass, target, duration_seconds, composite_score FROM 'https://ncrmro.com/research/bundles/img-9283-video-research/data/rsi_passes.parquet' ORDER BY pass, target;"
 ```
 
 ## Key Quantitative Takeaways
@@ -45,3 +45,5 @@ duckdb -c "SELECT claim_id, timestamp, claim FROM 'https://ncrmro.com/research/b
 | 6-minute cut composite score | 0.522 | 0.940 | +0.419 |
 | 3-minute cut duration | 120.0 s | 176.8 s | In target window (165–195 s) |
 | 6-minute cut duration | 120.0 s | 303.5 s | In target window (300–480 s) |
+
+The diarization backend returned no segments across eight attempted chunks. The edit scores describe the internal pipeline criteria. One cooking run cannot establish a brand or ingredient effect.

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Egg peeling video research · RQ-0244</title>
+<style>body{font:1rem/1.55 system-ui,sans-serif;max-width:54rem;margin:2rem auto;padding:0 1rem;color:#182026}h1{line-height:1.15}figure{margin:2rem 0}figcaption{color:#465257}li{margin:.35rem 0}a{color:#005f69}</style>
+<h1>Egg peeling video research</h1>
+<p>One 38.8-minute recording was used to compare transcription backends and test a three-pass edit pipeline. The released data describe processing and edit scores from that run. The cooking observations are exploratory.</p>
+<figure><div id="cuts"></div><figcaption>The best 3-minute and 6-minute candidates lasted 176.8 and 303.5 seconds. The composite score is an internal pipeline measure.</figcaption></figure>
+<figure><div id="stt"></div><figcaption>Gateway Whisper and local Whisper completed. The diarization backend returned no segments and is excluded from the speed comparison.</figcaption></figure>
+<h2>Download data and charts</h2>
+<ul>
+<li>Edit passes <a href="data/rsi_passes.parquet">Parquet</a> · <a href="data/rsi_passes.json">JSON</a> · <a href="charts/cut-scores.vl.json">Vega-Lite</a></li>
+<li>Transcription benchmark <a href="data/stt_benchmark.parquet">Parquet</a> · <a href="data/stt_benchmark.json">JSON</a> · <a href="charts/stt-throughput.vl.json">Vega-Lite</a></li>
+<li><a href="ro-crate-metadata.json">RO-Crate metadata</a> · <a href="bundle-manifest.json">Release manifest</a> · <a href="SHA256SUMS">Checksums</a></li>
+</ul>
+<p><a href="/research/soft-boiled-egg-peeling-taste-video-ro/">Read the research report</a></p>
+<script defer src="https://cdn.jsdelivr.net/npm/vega@6.2.0/build/vega.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/vega-lite@6.4.1/build/vega-lite.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/vega-embed@7.1.0/build/vega-embed.min.js"></script>
+<script defer src="viewer.js"></script>
+</html>

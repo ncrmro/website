@@ -1,0 +1,83 @@
+{
+  "@context": "https://w3id.org/ro/crate/1.1/context",
+  "@graph": [
+    {
+      "@id": "ro-crate-metadata.json",
+      "@type": "CreativeWork",
+      "conformsTo": {
+        "@id": "https://w3id.org/ro/crate/1.1"
+      },
+      "about": {
+        "@id": "./"
+      }
+    },
+    {
+      "@id": "./",
+      "@type": "Dataset",
+      "name": "Egg peeling video research benchmark (RQ-0244)",
+      "description": "Public aggregate transcription and candidate cut metrics from one experiment.",
+      "datePublished": "2026-12-30",
+      "hasPart": [
+        {
+          "@id": "charts/cut-scores.vl.json"
+        },
+        {
+          "@id": "charts/stt-throughput.vl.json"
+        },
+        {
+          "@id": "data/rsi_passes.json"
+        },
+        {
+          "@id": "data/rsi_passes.parquet"
+        },
+        {
+          "@id": "data/stt_benchmark.json"
+        },
+        {
+          "@id": "data/stt_benchmark.parquet"
+        },
+        {
+          "@id": "index.html"
+        },
+        {
+          "@id": "viewer.js"
+        }
+      ],
+      "citation": {
+        "@id": "https://git.ncrmro.com/ncrmro/research/issues/244"
+      }
+    },
+    {
+      "@id": "charts/cut-scores.vl.json",
+      "@type": "File"
+    },
+    {
+      "@id": "charts/stt-throughput.vl.json",
+      "@type": "File"
+    },
+    {
+      "@id": "data/rsi_passes.json",
+      "@type": "File"
+    },
+    {
+      "@id": "data/rsi_passes.parquet",
+      "@type": "File"
+    },
+    {
+      "@id": "data/stt_benchmark.json",
+      "@type": "File"
+    },
+    {
+      "@id": "data/stt_benchmark.parquet",
+      "@type": "File"
+    },
+    {
+      "@id": "index.html",
+      "@type": "File"
+    },
+    {
+      "@id": "viewer.js",
+      "@type": "File"
+    }
+  ]
+}

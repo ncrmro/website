@@ -4,3 +4,5 @@
 *.gif filter=lfs diff=lfs merge=lfs -text
 *.webp filter=lfs diff=lfs merge=lfs -text
 *.avif filter=lfs diff=lfs merge=lfs -text
+code/web/research-release-inputs/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
+code/web/research-release-inputs/**/*.parquet filter=lfs diff=lfs merge=lfs -text

@@ -1,0 +1,44 @@
+[
+  {
+    "pass": 1,
+    "target": "3 minutes",
+    "duration_seconds": 120.0,
+    "composite_score": 0.585,
+    "in_target_window": false
+  },
+  {
+    "pass": 1,
+    "target": "6 minutes",
+    "duration_seconds": 120.0,
+    "composite_score": 0.5215,
+    "in_target_window": false
+  },
+  {
+    "pass": 2,
+    "target": "3 minutes",
+    "duration_seconds": 173.15,
+    "composite_score": 0.94,
+    "in_target_window": true
+  },
+  {
+    "pass": 2,
+    "target": "6 minutes",
+    "duration_seconds": 312.67,
+    "composite_score": 0.94,
+    "in_target_window": true
+  },
+  {
+    "pass": 3,
+    "target": "3 minutes",
+    "duration_seconds": 176.75,
+    "composite_score": 0.94,
+    "in_target_window": true
+  },
+  {
+    "pass": 3,
+    "target": "6 minutes",
+    "duration_seconds": 303.48,
+    "composite_score": 0.94,
+    "in_target_window": true
+  }
+]

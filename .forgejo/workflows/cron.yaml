@@ -1,0 +1,16 @@
+name: Cron
+
+on:
+  schedule:
+    - cron: '41 5 * * *'
+
+jobs:
+  research-release-audit:
+    name: Verify deployed research outputs
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node code/web/scripts/verify-research-releases.mjs

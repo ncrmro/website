@@ -1,0 +1,32 @@
+[
+  {
+    "backend": "Gateway Whisper",
+    "status": "completed",
+    "wall_seconds": 57.437,
+    "audio_seconds": 2330.107,
+    "rtf": 0.0246,
+    "segments": 804,
+    "words": 6031,
+    "failed_chunks": 0
+  },
+  {
+    "backend": "Local Whisper CLI",
+    "status": "completed",
+    "wall_seconds": 1012.627,
+    "audio_seconds": 2330.107,
+    "rtf": 0.4346,
+    "segments": 222,
+    "words": 2729,
+    "failed_chunks": 0
+  },
+  {
+    "backend": "Gateway diarization",
+    "status": "failed",
+    "wall_seconds": 8.448,
+    "audio_seconds": 2330.107,
+    "rtf": null,
+    "segments": 0,
+    "words": null,
+    "failed_chunks": 8
+  }
+]

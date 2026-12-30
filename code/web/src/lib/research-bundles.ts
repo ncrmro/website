@@ -1,3 +1,5 @@
+import releasePins from '../../research-release-pins.json' with { type: 'json' };
+
 export interface R2Range {
 	offset?: number;
 	length?: number;
@@ -66,10 +68,20 @@ export function isValidBundleRelPath(relPath: string): boolean {
 	return !relPath.includes('..') && !relPath.includes('//');
 }
 
-export function researchBundleKey(slug: string, relPath: string): string | null {
+export function researchBundleInventory(slug: string): string | undefined {
+	const cleanSlug = slug.trim().toLowerCase();
+	const pins: Record<string, string> = releasePins;
+	return Object.hasOwn(pins, cleanSlug) ? pins[cleanSlug] : undefined;
+}
+
+export function researchBundleKey(slug: string, relPath: string, inventory?: string): string | null {
 	const cleanSlug = slug.trim().toLowerCase();
 	const cleanRel = (relPath.trim() || 'index.html').replace(/^\/+/, '');
 	if (!(isValidBundleSlug(cleanSlug) && isValidBundleRelPath(cleanRel))) return null;
+	if (inventory !== undefined) {
+		if (!/^[a-f0-9]{64}$/.test(inventory)) return null;
+		return `research-releases/${cleanSlug}/${inventory}/${cleanRel}`;
+	}
 	return `research-bundles/${cleanSlug}/${cleanRel}`;
 }
 
@@ -137,13 +149,13 @@ export async function serveResearchBundleAsset(
 	slug: string,
 	relPath: string,
 	request: Request,
-	opts?: { allowSlug?: (cleanSlug: string) => Promise<boolean> | boolean }
+	opts?: { allowSlug?: (cleanSlug: string) => Promise<boolean> | boolean; inventory?: string }
 ): Promise<Response> {
 	if (!bucket) {
 		return new Response('Research bundle storage unavailable', { status: 503 });
 	}
 	const cleanSlug = slug.trim().toLowerCase();
-	const key = researchBundleKey(cleanSlug, relPath);
+	const key = researchBundleKey(cleanSlug, relPath, opts?.inventory);
 	if (!key) {
 		return new Response('Invalid research bundle path', { status: 400 });
 	}
