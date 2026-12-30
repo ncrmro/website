@@ -1,6 +1,8 @@
+import { SPACECRAFT_EDITION_SLUG } from "./spacecraft-edition.ts";
+
 const LAB_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
-export const RESERVED_LAB_SLUGS = new Set(["aiaa", "preview"]);
+export const RESERVED_LAB_SLUGS = new Set(["aiaa", "preview", SPACECRAFT_EDITION_SLUG]);
 
 const DEFAULT_LAB_PREFIX = "lab";
 const DEFAULT_S3_REGION = "auto";

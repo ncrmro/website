@@ -1,11 +1,13 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
+import { SPACECRAFT_EDITION_PATH } from "../../lib/spacecraft-edition";
 import { getSignedInUser } from "../../writing/auth";
 
 export const prerender = false;
 
 const user = await getSignedInUser(Astro.request);
-const aiaaLoginHref = `/connect/login?returnTo=${encodeURIComponent("/lab/aiaa")}`;
+const editionHref = `${SPACECRAFT_EDITION_PATH}/`;
+const editionLoginHref = `/connect/login?returnTo=${encodeURIComponent(editionHref)}`;
 ---
 
 <BaseLayout
@@ -106,26 +108,26 @@ const aiaaLoginHref = `/connect/login?returnTo=${encodeURIComponent("/lab/aiaa")
 			<article class="rounded-lg border border-gray-200 p-6 dark:border-gray-800">
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-						AIAA 2026 — Autonomous Spacecraft Recovery
+						Autonomous Spacecraft Recovery in High-Latency Missions
 					</h2>
 					<span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-300">
 						Signed-in only
 					</span>
 				</div>
 				<p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-					Private pre-publication review package for <em>Autonomous Spacecraft Recovery in High-Latency Missions via Agentic Coding Harnesses</em>, including the interactive presentation deck and extended abstract.
+					Private pre-publication review package for <em>Autonomous Spacecraft Recovery in High-Latency Missions via Agentic Coding Harnesses</em>, including the Slidev presentation, paper, and research post.
 				</p>
 				<div class="mt-4 flex flex-wrap gap-3">
 					{user ? (
 						<>
 							<a
-								href="/lab/aiaa"
+								href={editionHref}
 								class="inline-flex items-center rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
 							>
-								Open AIAA Preview
+								Open research edition
 							</a>
 							<a
-								href="/lab/aiaa/deck"
+								href={`${editionHref}slides/`}
 								class="inline-flex items-center rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-500 dark:border-gray-700 dark:text-gray-100 dark:hover:border-gray-500"
 							>
 								Interactive Deck
@@ -133,7 +135,7 @@ const aiaaLoginHref = `/connect/login?returnTo=${encodeURIComponent("/lab/aiaa")
 						</>
 					) : (
 						<a
-							href={aiaaLoginHref}
+							href={editionLoginHref}
 							class="inline-flex items-center rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-700 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
 						>
 							Sign in with Google to view

@@ -1,0 +1,43 @@
+---
+import { env } from "cloudflare:workers";
+import { marked } from "marked";
+import sanitizeHtml from "sanitize-html";
+import { parseHistoricalMarkdownDocument } from "../../../lib/research-history";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow");
+Astro.response.headers.set("Content-Security-Policy", "frame-ancestors 'self'");
+
+const asset = await env.TRIPS_R2?.get("private/aiaa/blog.md");
+const draft = asset ? parseHistoricalMarkdownDocument(await asset.text()) : null;
+const html = draft ? sanitizeHtml(await marked.parse(draft.body)) : null;
+const title = typeof draft?.frontmatter.title === "string"
+  ? draft.frontmatter.title
+  : "Research post";
+if (!draft) Astro.response.status = 404;
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <main>
+      <h1>{title}</h1>
+      {html ? <article set:html={html} /> : <p>The research post is unavailable.</p>}
+    </main>
+  </body>
+</html>
+
+<style>
+  html { color-scheme: light dark; }
+  body { margin: 0; font: 1.125rem/1.65 Georgia, serif; }
+  main { max-width: 37rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 3rem); }
+  h1 { margin: 0 0 1.25rem; font-size: clamp(1.8rem, 6vw, 3rem); line-height: 1.08; }
+  article :global(h2) { margin-top: 1.5em; font-size: 1.35em; line-height: 1.2; }
+</style>

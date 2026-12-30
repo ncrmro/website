@@ -2,6 +2,7 @@ import { canPublish } from "./writing/policy";
 import { defineMiddleware } from "astro:middleware";
 import { env } from "cloudflare:workers";
 import { NOINDEX_ROBOTS_VALUE, shouldSendNoindexHeader } from "./lib/discovery";
+import { SPACECRAFT_EDITION_PATH } from "./lib/spacecraft-edition";
 import { prefersMarkdown } from "./lib/quiescent-md";
 import { hasAdminSession, hasSignedInSession, localSeedConfigured, writingAuthor } from "./writing/auth";
 
@@ -29,10 +30,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const isTripMedia = path.startsWith("/api/trips/") && path.includes("/media/");
   const trips = (path === "/trips" || path.startsWith("/trips/") || path.startsWith("/api/trips/")) && !isTripMedia;
   const aiaaPage = path === "/lab/aiaa" || path.startsWith("/lab/aiaa/");
+  const spacecraftEdition = path === SPACECRAFT_EDITION_PATH || path.startsWith(SPACECRAFT_EDITION_PATH + "/");
   const labPreview = path === "/lab/preview" || path.startsWith("/lab/preview/");
   const labMovement = path === "/lab/movement" || path.startsWith("/lab/movement/");
   const labIndex = path === "/lab" || path === "/lab/" || path === "/web/lab" || path.startsWith("/web/lab/");
-  const privateLab = aiaaPage || labPreview || labMovement || labIndex;
+  const privateLab = aiaaPage || spacecraftEdition || labPreview || labMovement || labIndex;
   const isAdmin = context.request.headers.has("cookie")
     ? await hasAdminSession(context.request)
     : false;
@@ -47,8 +49,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     response.headers.set("Cache-Control", "private, no-store");
     return withNoindex(response, true);
   }
-  if (aiaaPage && !(await hasSignedInSession(context.request))) {
-    const response = path.startsWith("/lab/aiaa/assets/")
+  if ((aiaaPage || spacecraftEdition) && !(await hasSignedInSession(context.request))) {
+    const response = path.startsWith("/lab/aiaa/assets/") || path === SPACECRAFT_EDITION_PATH + "/paper.pdf"
       ? new Response("Sign in required", { status: 401 })
       : context.redirect(`/connect/login?returnTo=${encodeURIComponent(context.url.pathname + context.url.search)}`);
     response.headers.set("Cache-Control", "private, no-store");

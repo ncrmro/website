@@ -1,5 +1,7 @@
 import { SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "../consts.ts";
 
+import { SPACECRAFT_EDITION_PATH, SPACECRAFT_EDITION_SLUG } from "./spacecraft-edition.ts";
+
 export const NOINDEX_ROBOTS_VALUE = "noindex, nofollow";
 
 const PRODUCTION_HOSTS = new Set(["ncrmro.com", "www.ncrmro.com"]);
@@ -8,6 +10,7 @@ const NOINDEX_PREFIXES = [
 	"/admin",
 	"/connect",
 	"/lab/aiaa",
+	SPACECRAFT_EDITION_PATH,
 	"/lab/preview",
 	"/lab/movement",
 	"/web/lab",
@@ -21,7 +24,7 @@ const NOINDEX_EXACT = new Set(["/lab", "/lab/"]);
 const DEFAULT_FALLBACK_LASTMOD = "2026-12-26T00:00:00.000Z";
 const XML_1_0_INVALID_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 const LAB_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
-const RESERVED_LAB_SLUGS = new Set(["aiaa", "preview", "movement"]);
+const RESERVED_LAB_SLUGS = new Set(["aiaa", "preview", "movement", SPACECRAFT_EDITION_SLUG]);
 
 export interface DiscoveryPostInput {
 	slug: string;

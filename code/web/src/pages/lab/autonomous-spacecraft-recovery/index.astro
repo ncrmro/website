@@ -1,0 +1,91 @@
+---
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+
+import { SPACECRAFT_EDITION_PATH } from "../../../lib/spacecraft-edition";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow");
+
+const editions = [
+  { id: "slides", title: "Slides", href: `${SPACECRAFT_EDITION_PATH}/slides/`, label: "Open Slidev deck", height: "deck" },
+  { id: "paper", title: "Paper", href: `${SPACECRAFT_EDITION_PATH}/paper.pdf`, label: "Open paper PDF", height: "paper" },
+  { id: "blog", title: "Research post", href: `${SPACECRAFT_EDITION_PATH}/blog`, label: "Open research post", height: "post" },
+] as const;
+---
+
+<BaseLayout
+  title="Autonomous Spacecraft Recovery in High-Latency Missions"
+  description="The signed-in research edition of AAS 27-456, with the Slidev deck, paper, and research post."
+  noAnalytics
+  noindex
+>
+  <div class="edition">
+    <header class="masthead">
+      <p><a href="/lab">Lab</a><span>AAS 27-456</span><span>Signed-in preview</span></p>
+      <h1>Autonomous Spacecraft Recovery in High-Latency Missions</h1>
+      <p class="standfirst">
+        In a spacecraft fault simulation with a known failure, a local model reached the correct diagnosis.
+        The trial ended after the spacecraft’s modeled battery reserve deadline.
+      </p>
+    </header>
+
+    <div class="summary">
+      <section aria-labelledby="summary">
+        <h2 id="summary">What the pilot found</h2>
+        <p>
+          Using MAVEN geometry and a simulated fault, the study compares the time available on battery with
+          a real model run on two machines. The trial recorded when the run ended. The time of the first
+          correct diagnosis and the time needed to stabilize the spacecraft remain open.
+        </p>
+      </section>
+      <dl>
+        <div><dt>Battery margin with compute</dt><dd>15.2 min</dd></div>
+        <div><dt>Model trial duration</dt><dd>20.8 min</dd></div>
+        <div><dt>Earth round-trip light time</dt><dd>40.3 min</dd></div>
+      </dl>
+    </div>
+
+    <nav class="contents" aria-label="Research edition contents">
+      {editions.map(({ id, title }) => <a href={`#${id}`}>{title}</a>)}
+    </nav>
+
+    {editions.map(({ id, title, href, label, height }) => (
+      <section class="item" aria-labelledby={`${id}-heading`} id={id}>
+        <div class="item-heading">
+          <h2 id={`${id}-heading`}>{title}</h2>
+          <a href={href}>{label} ↗</a>
+        </div>
+        <iframe class={height} src={href} title={`Autonomous Spacecraft Recovery — ${title}`} loading="lazy"></iframe>
+      </section>
+    ))}
+  </div>
+</BaseLayout>
+
+<style>
+  .edition { width: 100%; max-width: 66rem; margin: auto; padding: 1.5rem 0 3rem; }
+  .masthead { border-block-start: 2px solid currentColor; border-block-end: 1px solid color-mix(in srgb, currentColor 24%, transparent); padding: 1rem 0 1.5rem; }
+  .masthead > p:first-child, .contents, .item-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1.25rem; }
+  .masthead > p:first-child, .contents, .item-heading a { font: 600 .8rem/1.35 system-ui, sans-serif; }
+  h1, h2, .standfirst, .summary p, dd { font-family: Georgia, serif; }
+  h1 { max-width: 20ch; margin: .7rem 0; font-weight: 700; font-size: clamp(2.2rem, 6vw, 4.8rem); line-height: 1.01; letter-spacing: -.04em; }
+  .standfirst { max-width: 56ch; margin: 0; font-size: clamp(1.15rem, 2.4vw, 1.55rem); line-height: 1.35; }
+  .summary { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(12rem, 1fr); gap: 1.5rem 3rem; padding: 1.5rem 0; }
+  h2 { margin: 0; font-size: 1.65rem; font-weight: 700; }
+  .summary p { max-width: 60ch; margin: .35rem 0 0; font-size: 1.1rem; line-height: 1.52; }
+  dl { margin: 0; }
+  dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .3rem 0; border-bottom: 1px solid color-mix(in srgb, currentColor 19%, transparent); }
+  dt { font: .78rem/1.35 system-ui, sans-serif; }
+  dd { margin: 0; white-space: nowrap; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+  .contents { padding: .8rem 0; border-block: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
+  a { text-decoration: underline; text-underline-offset: .18em; }
+  .item { margin-top: 2rem; scroll-margin-top: 1rem; }
+  .item-heading { justify-content: space-between; margin-bottom: .5rem; }
+  iframe { display: block; width: 100%; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+  .deck { aspect-ratio: 16 / 9; min-height: 16rem; }
+  .paper, .post { height: min(75vh, 52rem); min-height: 26rem; }
+  @media (max-width: 40rem) {
+    .summary { grid-template-columns: 1fr; }
+  }
+</style>

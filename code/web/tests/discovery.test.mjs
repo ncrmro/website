@@ -189,6 +189,11 @@ describe("single-source discovery registry (USC-0028)", () => {
 					title: "AIAA Private",
 					lastmod: "2026-12-29T19:00:00Z",
 				},
+				{
+					slug: "autonomous-spacecraft-recovery",
+					title: "Private research edition",
+					lastmod: "2026-12-29T19:00:00Z",
+				},
 			],
 			includePostsRoutes: true,
 		});
@@ -198,6 +203,7 @@ describe("single-source discovery registry (USC-0028)", () => {
 		assert.ok(paths.includes("/lab/photo-trips/"));
 		assert.ok(paths.includes("/lab/workshop-studio/"));
 		assert.ok(!paths.includes("/lab/aiaa/"));
+		assert.ok(!paths.includes("/lab/autonomous-spacecraft-recovery/"));
 
 		// Inject a synthetic cross-origin entry to verify renderSitemapXml strictly enforces same-origin <loc>
 		const pollutedRegistry = {
@@ -353,6 +359,8 @@ describe("version.json, canonical URLs, JSON-LD, and robots guardrails", () => {
 			"/lab",
 			"/lab/",
 			"/lab/aiaa",
+			"/lab/autonomous-spacecraft-recovery/",
+			"/lab/autonomous-spacecraft-recovery/slides/assets/deck.js",
 			"/lab/preview/rq-0001/abc",
 			"/lab/movement/",
 			"/web/lab",
