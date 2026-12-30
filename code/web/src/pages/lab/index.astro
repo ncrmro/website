@@ -58,9 +58,12 @@ const editionLoginHref = `/connect/login?returnTo=${encodeURIComponent(editionHr
 						Client-side · Presigned Upload
 					</span>
 				</div>
-				<p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-					Static client-side video and voice capture for logging neck, back, and knee movement sessions with live pop/crack/pain markers and direct presigned URL uploads.
-				</p>
+				<div class="mt-3 grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+					<p class="min-w-0 flex-1 text-sm text-gray-600 dark:text-gray-400">
+						Record video and voice during neck, back, or knee movements. Mark a pop, crack, or pain as it happens, then upload the session directly to storage. The prototype explores how timestamped markers can make movement recordings easier to review.
+					</p>
+					<img src="/lab-previews/movement.webp" alt="Movement Capture recording interface" width="480" height="336" class="w-full rounded-md border border-gray-200 dark:border-gray-700" />
+				</div>
 				<div class="mt-4 flex flex-wrap gap-3">
 					<a
 						href="/lab/movement/"
@@ -80,9 +83,12 @@ const editionLoginHref = `/connect/login?returnTo=${encodeURIComponent(editionHr
 						Public
 					</span>
 				</div>
-				<p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-					Offline-first photo corpus clustering, EXIF GPS timelines, and local-only trip storytelling. Runs entirely in your browser with zero cloud uploads.
-				</p>
+				<div class="mt-3 grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+					<p class="min-w-0 flex-1 text-sm text-gray-600 dark:text-gray-400">
+						Open a photo folder to browse trips on a map and timeline. The prototype explores how far capture times and GPS metadata can take automatic trip grouping in the browser, with your photos kept on your device.
+					</p>
+					<img src="/lab-previews/photo-trips.webp" alt="Trip Explorer photo-folder setup" width="480" height="336" class="w-full rounded-md border border-gray-200 dark:border-gray-700" />
+				</div>
 				<div class="mt-4 flex flex-wrap gap-3">
 					<a
 						href="/lab/photo-trips/"
@@ -114,9 +120,14 @@ const editionLoginHref = `/connect/login?returnTo=${encodeURIComponent(editionHr
 						Signed-in only
 					</span>
 				</div>
-				<p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-					Private pre-publication review package for <em>Autonomous Spacecraft Recovery in High-Latency Missions via Agentic Coding Harnesses</em>, including the Slidev presentation, paper, and research post.
-				</p>
+				<div class="mt-3 grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+					<p class="text-sm text-gray-600 dark:text-gray-400">
+						The presentation, paper, and research post examine how an onboard agent could help recover a spacecraft when communication delays make real-time intervention from Earth impractical.
+					</p>
+					<a href="/research/aiaa-2026/">
+						<img src="/lab-previews/aiaa.webp" alt="Read the public Autonomous Spacecraft Recovery research preview" width="480" height="336" class="w-full rounded-md border border-gray-200 dark:border-gray-700" />
+					</a>
+				</div>
 				<div class="mt-4 flex flex-wrap gap-3">
 					{user ? (
 						<>
