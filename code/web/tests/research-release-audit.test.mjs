@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { parseChecksums, verify } from '../scripts/verify-research-releases.mjs';
+import { parseChecksums, verify, verifyAfterActivation } from '../scripts/verify-research-releases.mjs';
 
 const required = ['index.html', 'ro-crate-metadata.json', 'bundle-manifest.json'];
 const hash = 'a'.repeat(64);
@@ -43,8 +43,13 @@ test('automatically verifies a newly discovered public bundle without deploying 
 		t.after(() => previous === undefined ? delete process.env[key] : (process.env[key] = previous));
 	}
 	let corrupt = false;
+	let versionReads = 0;
+	let edgePending = false;
+	let inventoryReads = 0;
 	t.mock.method(globalThis, 'fetch', async (rawUrl, options) => {
 		const url = new URL(rawUrl);
+		if (url.hostname === 'ncrmro.com') assert.ok(url.searchParams.has('release-audit'));
+		url.searchParams.delete('release-audit');
 		const route = url.pathname + url.search;
 		if (url.hostname === 'storage.example.test') {
 			assert.equal(options.headers.authorization, 'Bearer fixture-token');
@@ -57,7 +62,10 @@ test('automatically verifies a newly discovered public bundle without deploying 
 			{ section: 'research', path: paper },
 			{ section: 'research', path: '/research/approved/', ro_bundle: 'approved-fixture' },
 		] });
-		if (route === '/version.json') return Response.json({ commit_sha: commit });
+		if (route === '/version.json') {
+			const active = !edgePending || ++versionReads > 1;
+			return Response.json({ commit_sha: active ? commit : 'f'.repeat(40) });
+		}
 		if (route === '/sitemap.xml') return new Response(`<loc>${url.origin}${paper}</loc>`);
 		if (route === egg + '?preview=1') return new Response(null, { status: 302 });
 		if (route === '/lab/aiaa/assets/paper.pdf' || route === '/preview/rq-0003/') return new Response(null, { status: 401 });
@@ -66,14 +74,18 @@ test('automatically verifies a newly discovered public bundle without deploying 
 			const member = route.slice(bundleRoot.length);
 			probes.push([options.method, member]);
 			if (member === 'SHA256SUMS') {
-				return new Response(inventory());
+				return new Response(edgePending && ++inventoryReads === 1 ? checksums : inventory());
 			}
 			if (corrupt && member === 'proof.pdf') return new Response('tampered');
 			if (members.has(member)) return new Response(options.method === 'HEAD' ? null : members.get(member));
 		}
 		return new Response(null, { status: 404 });
 	});
-	const receipt = await verify({ expectedCommit: commit, pins });
+	edgePending = true;
+	const receipt = await verifyAfterActivation({ expectedCommit: commit, pins });
+	assert.equal(versionReads, 3);
+	assert.equal(inventoryReads, 2);
+	edgePending = false;
 	assert.deepEqual(receipt.egg, { status: 'draft', bundle: 'img-9283-video-research' });
 	assert.deepEqual(receipt.bundles, [{ slug: 'approved-fixture', inventorySha256: pin, members: 4, verification: 'availability' }]);
 	assert.ok(probes.some(([method, member]) => method === 'HEAD' && member === 'proof.pdf'));

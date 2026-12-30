@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const site = 'https://ncrmro.com';
 const paper = '/research/aiaa-2026/';
@@ -42,11 +43,14 @@ export function validateBundleManifest(slug, manifestBytes, entries) {
 	}
 }
 
+class PropagationError extends Error {}
+
 async function request(url, { method = 'GET', headers, status = 200 } = {}) {
 	const response = await fetch(url, { method, headers, redirect: 'manual', signal: AbortSignal.timeout(45_000) });
 	if (response.status !== status) {
 		await response.body?.cancel();
-		throw new Error(`${method} ${url} returned ${response.status}; expected ${status}`);
+		const RequestError = [404, 429, 502, 503, 504].includes(response.status) ? PropagationError : Error;
+		throw new RequestError(`${method} ${url} returned ${response.status}; expected ${status}`);
 	}
 	return response;
 }
@@ -66,22 +70,24 @@ async function hashResponse(response) {
 	return { sha256: hash.digest('hex'), bytes };
 }
 
-async function verifyBundle(slug, expectedInventory, full) {
-	const base = `${site}/research/bundles/${slug}/`;
-	const inventory = Buffer.from(await (await request(base + 'SHA256SUMS')).arrayBuffer());
-	if (sha256(inventory) !== expectedInventory) throw new Error(`Live RO inventory differs from the reviewed pin: ${slug}`);
+async function verifyBundle(slug, expectedInventory, full, urlFor) {
+	const base = `/research/bundles/${slug}/`;
+	const inventory = Buffer.from(await (await request(urlFor(base + 'SHA256SUMS'))).arrayBuffer());
+	if (sha256(inventory) !== expectedInventory) {
+		throw new PropagationError(`Live RO inventory differs from the reviewed pin: ${slug}`);
+	}
 	const entries = parseChecksums(inventory.toString('utf8'));
-	const manifestBytes = Buffer.from(await (await request(base + 'bundle-manifest.json')).arrayBuffer());
+	const manifestBytes = Buffer.from(await (await request(urlFor(base + 'bundle-manifest.json'))).arrayBuffer());
 	if (sha256(manifestBytes) !== entries.get('bundle-manifest.json')) {
 		throw new Error(`Published RO manifest checksum mismatch: ${slug}`);
 	}
 	validateBundleManifest(slug, manifestBytes, entries);
-	await checkStatus(base, 200);
+	await checkStatus(urlFor(base), 200);
 	const members = [...entries];
 	for (let offset = 0; offset < members.length; offset += 4) {
 		await Promise.all(members.slice(offset, offset + 4).map(async ([member, expected]) => {
 			if (member === 'bundle-manifest.json') return;
-			const url = base + member;
+			const url = urlFor(base + member);
 			if (!full) return checkStatus(url, 200, 'HEAD');
 			const { sha256 } = await hashResponse(await request(url));
 			if (sha256 !== expected) throw new Error(`Published RO bundle checksum mismatch: ${url}`);
@@ -125,50 +131,63 @@ async function draftInventory(readObject, slug) {
 
 export async function verify({ expectedCommit, storage = false, pins = releasePins } = {}) {
 	if (expectedCommit && !/^[a-f0-9]{40}$/.test(expectedCommit)) throw new Error('Invalid release commit');
-	const [discovery, version, sitemap] = await Promise.all([
-		request(site + '/index.json').then(response => response.json()),
-		request(site + '/version.json').then(response => response.json()),
-		request(site + '/sitemap.xml').then(response => response.text()),
-	]);
+	const audit = randomUUID();
+	const urlFor = path => {
+		const url = new URL(path, site);
+		url.searchParams.set('release-audit', audit);
+		return url.href;
+	};
+	const version = await request(urlFor('/version.json')).then(response => response.json());
 	if (expectedCommit && version.commit_sha !== expectedCommit) {
-		throw new Error(`Deployed website is at ${version.commit_sha}; expected ${expectedCommit}`);
+		throw new PropagationError(`Deployed website is at ${version.commit_sha}; expected ${expectedCommit}`);
 	}
+	const [discovery, sitemap] = await Promise.all([
+		request(urlFor('/index.json')).then(response => response.json()),
+		request(urlFor('/sitemap.xml')).then(response => response.text()),
+	]);
 	const entries = discovery.items.filter(item => item.section === 'research');
 	const listed = slug => entries.some(item => item.path === slug);
 	const inSitemap = slug => sitemap.includes(`<loc>${site}${slug}</loc>`);
 	if (!listed(paper) || !inSitemap(paper)) throw new Error('AIAA research preview is missing from discovery');
 	await Promise.all([
-		checkStatus(site + paper, 200),
-		checkStatus(site + privatePaper, 401),
+		checkStatus(urlFor(paper), 200),
+		checkStatus(urlFor(privatePaper), 401),
 		checkStatus(lineagePreview, 401),
 	]);
 
 	const eggPublished = listed(egg);
-	if (eggPublished !== inSitemap(egg)) throw new Error('Egg research discovery and sitemap disagree');
+	if (eggPublished !== inSitemap(egg)) {
+		throw new PropagationError('Egg research discovery and sitemap disagree');
+	}
 	if (!eggPublished) {
 		await Promise.all([
-			checkStatus(site + egg, 404),
-			checkStatus(site + egg + '?preview=1', 302),
-			checkStatus(`${site}/research/bundles/${eggBundle}/`, 404),
-			checkStatus(`${site}/lab/preview/bundles/${eggBundle}/ro-crate-metadata.json`, 404),
+			checkStatus(urlFor(egg), 404),
+			checkStatus(urlFor(egg + '?preview=1'), 302),
+			checkStatus(urlFor(`/research/bundles/${eggBundle}/`), 404),
+			checkStatus(urlFor(`/lab/preview/bundles/${eggBundle}/ro-crate-metadata.json`), 404),
 		]);
-	} else if (!entries.some(item => item.path === egg && item.ro_bundle === eggBundle)) {
-		throw new Error('Published egg research is missing its RO bundle declaration');
+	} else {
+		if (!entries.some(item => item.path === egg && item.ro_bundle?.toLowerCase() === eggBundle)) {
+			throw new Error('Published egg research is missing its RO bundle declaration');
+		}
+		await checkStatus(urlFor(egg), 200);
 	}
 
-	const bundles = [...new Set(entries.map(item => item.ro_bundle).filter(Boolean))];
+	const bundles = [...new Set(entries.map(item => item.ro_bundle?.toLowerCase()).filter(Boolean))];
 	if (!pins || typeof pins !== 'object' || Array.isArray(pins)) throw new Error('Invalid RO release pins');
 	const approved = new Map(Object.entries(pins));
 	for (const [slug, inventory] of approved) {
 		if (!bundleSlug.test(slug) || typeof inventory !== 'string' || !/^[a-f0-9]{64}$/.test(inventory)) {
 			throw new Error(`Invalid RO release pin: ${slug}`);
 		}
-		if (!bundles.includes(slug)) throw new Error(`Pinned RO bundle is missing from discovery: ${slug}`);
+		if (!bundles.includes(slug)) {
+			throw new PropagationError(`Pinned RO bundle is missing from discovery: ${slug}`);
+		}
 	}
 	const verified = [];
 	for (const slug of bundles) {
 		if (!approved.has(slug)) throw new Error(`Published RO bundle has no reviewed inventory pin: ${slug}`);
-		verified.push(await verifyBundle(slug, approved.get(slug), storage));
+		verified.push(await verifyBundle(slug, approved.get(slug), storage, urlFor));
 	}
 	const paperEvidence = { publicPreview: paper, signedOutStatus: 401 };
 	const eggEvidence = { status: eggPublished ? 'published' : 'draft', bundle: eggBundle };
@@ -180,10 +199,22 @@ export async function verify({ expectedCommit, storage = false, pins = releasePi
 	return { commit: version.commit_sha, paper: paperEvidence, egg: eggEvidence, bundles: verified };
 }
 
+export async function verifyAfterActivation(options) {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await verify(options);
+		} catch (error) {
+			if (!options.expectedCommit || !(error instanceof PropagationError) || attempt === 9) throw error;
+			console.error(`Waiting for deployment propagation: ${error.message}`);
+			await delay(3000);
+		}
+	}
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
 	const args = process.argv.slice(2);
 	const commit = args.find(arg => arg.startsWith('--commit='))?.slice(9);
-	verify({ expectedCommit: commit, storage: args.includes('--storage') })
+	verifyAfterActivation({ expectedCommit: commit, storage: args.includes('--storage') })
 		.then(result => console.log(JSON.stringify(result, null, 2)))
 		.catch(error => {
 			console.error(error.message);
