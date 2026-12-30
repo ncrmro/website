@@ -51,25 +51,27 @@ const editions = [
       {editions.map(({ id, title }) => <a href={`#${id}`}>{title}</a>)}
     </nav>
 
-    {editions.map(({ id, title, href, label, height }) => (
-      <section class="item" aria-labelledby={`${id}-heading`} id={id}>
-        <div class="item-heading">
-          <h2 id={`${id}-heading`}>{title}</h2>
-          <a href={href}>{label} ↗</a>
-        </div>
-        <iframe class={height} src={href} title={`Autonomous Spacecraft Recovery — ${title}`} loading="lazy"></iframe>
-      </section>
-    ))}
+    <div class="artifacts">
+      {editions.map(({ id, title, href, label, height }) => (
+        <section class="item" aria-labelledby={`${id}-heading`} id={id}>
+          <div class="item-heading">
+            <h2 id={`${id}-heading`}>{title}</h2>
+            <a href={href}>{label} ↗</a>
+          </div>
+          <iframe class={height} src={href} title={`Autonomous Spacecraft Recovery — ${title}`} loading="lazy"></iframe>
+        </section>
+      ))}
+    </div>
   </div>
 </BaseLayout>
 
 <style>
-  .edition { width: 100%; max-width: 66rem; margin: auto; padding: 1.5rem 0 3rem; }
+  .edition { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); padding: 1.5rem 0 3rem; }
   .masthead { border-block-start: 2px solid currentColor; border-block-end: 1px solid color-mix(in srgb, currentColor 24%, transparent); padding: 1rem 0 1.5rem; }
   .masthead > p:first-child, .contents, .item-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1.25rem; }
   .masthead > p:first-child, .contents, .item-heading a { font: 600 .8rem/1.35 system-ui, sans-serif; }
   h1, h2, .standfirst, .summary p, dd { font-family: Georgia, serif; }
-  h1 { max-width: 20ch; margin: .7rem 0; font-weight: 700; font-size: clamp(2.2rem, 6vw, 4.8rem); line-height: 1.01; letter-spacing: -.04em; }
+  h1 { text-wrap: balance; margin: .7rem 0; font-weight: 700; font-size: clamp(2.2rem, 6vw, 4.8rem); line-height: 1.01; letter-spacing: -.04em; }
   .standfirst { max-width: 56ch; margin: 0; font-size: clamp(1.15rem, 2.4vw, 1.55rem); line-height: 1.35; }
   .summary { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(12rem, 1fr); gap: 1.5rem 3rem; padding: 1.5rem 0; }
   h2 { margin: 0; font-size: 1.65rem; font-weight: 700; }
@@ -80,11 +82,17 @@ const editions = [
   dd { margin: 0; white-space: nowrap; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
   .contents { padding: .8rem 0; border-block: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
   a { text-decoration: underline; text-underline-offset: .18em; }
-  .item { margin-top: 2rem; scroll-margin-top: 1rem; }
+  .artifacts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; margin-top: 2rem; }
+  .item { min-width: 0; scroll-margin-top: 1rem; }
   .item-heading { justify-content: space-between; margin-bottom: .5rem; }
   iframe { display: block; width: 100%; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
-  .deck { aspect-ratio: 16 / 9; min-height: 16rem; }
+  .deck { aspect-ratio: 16 / 9; }
   .paper, .post { height: min(75vh, 52rem); min-height: 26rem; }
+  @media (min-width: 72rem) {
+    .artifacts { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+    #blog { grid-column: 1 / -1; }
+    .deck, .paper { height: clamp(28rem, 56vh, 42rem); }
+  }
   @media (max-width: 40rem) {
     .summary { grid-template-columns: 1fr; }
   }

@@ -14,7 +14,8 @@
     "deploy": "astro build && bash scripts/deploy.sh",
     "cf-typegen": "wrangler types",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "check": "astro check"
+    "check": "astro check",
+    "snapshot:spacecraft-edition": "pnpm --dir scripts/spacecraft-snapshot install --frozen-lockfile && node scripts/spacecraft-snapshot/snapshot.mjs"
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.3.3",

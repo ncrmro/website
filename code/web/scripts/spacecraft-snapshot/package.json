@@ -1,0 +1,9 @@
+{
+  "name": "spacecraft-edition-snapshot",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.12.4",
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
