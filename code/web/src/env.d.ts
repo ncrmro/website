@@ -5,5 +5,7 @@ declare const __BUILD_COMMIT_SHA__: string;
 declare const __BUILD_DEPLOYED_AT__: string;
 
 declare namespace App {
-	interface Locals extends Runtime {}
+	interface Locals extends Runtime {
+		isAdmin?: boolean;
+	}
 }

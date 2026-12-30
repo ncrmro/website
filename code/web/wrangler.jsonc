@@ -34,6 +34,8 @@
     "enabled": true
   },
   "vars": {
+    "RESIDENT_OVERLAY_LOADER_URL": "https://lineage.ncrmro.com/ks/overlay/resident-overlay-loader.js",
+    "RESIDENT_OVERLAY_API_BASE": "https://lineage.ncrmro.com",
     "PUBLISH_OIDC_ISSUER": "https://git.ncrmro.com/api/actions",
     "PUBLISH_OIDC_ALLOWED_REPOS": "ncrmro/research=research:read+research:edit+research:publish",
     "PUBLISH_OIDC_JWKS": "{\"keys\":[{\"alg\":\"RS256\",\"e\":\"AQAB\",\"kid\":\"0J1w-hi4MEG1Zce2cRVHX6uoGLgH0qcm9Qrobb_lpCE\",\"kty\":\"RSA\",\"n\":\"vd_NEUSfyrz55X-eIS8RXvlPG--vCc12U8s9mAPjw7x3CV2fzNpT9ndjNad8cIpS4-NG51ivry9sZfzrTph9jQrezXbTGDGPGtEApJeHQhxuizIEAR0L6fkCnTe50YaMfjDF8BbUVESpMddW6nAG20pHJmT55r8y81MhIOA4gJkHLdNp1x9DvcxFCg5Cz-0V6KICiFslb9zeowIk_nIeHT7Cb3htcQ3Uv4YJtEHs1UpcF4W_Cz2b4T7Mq4K3QFUNYTOfdaCxr2V7QI5Spx7oKADCHM9vLYMXYvZRQJuauEw9rosw5xekTlt91q2_wH2-k0VZ-ElLT0fOX_z6xBbnDQ\",\"use\":\"sig\"}]}"

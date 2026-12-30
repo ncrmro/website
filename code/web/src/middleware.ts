@@ -33,9 +33,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const labMovement = path === "/lab/movement" || path.startsWith("/lab/movement/");
   const labIndex = path === "/lab" || path === "/lab/" || path === "/web/lab" || path.startsWith("/web/lab/");
   const privateLab = aiaaPage || labPreview || labMovement || labIndex;
-  const privateRoute = connector || editor || api || trips || privateLab || researchPreview || path.startsWith("/_server-islands/");
+  const isAdmin = context.request.headers.has("cookie")
+    ? await hasAdminSession(context.request)
+    : false;
+  context.locals.isAdmin = isAdmin;
+  const privateRoute = isAdmin || connector || editor || api || trips || privateLab || researchPreview || path.startsWith("/_server-islands/");
   if (privateRoute) context.cache.set(false);
-  if (researchPreview && !(await hasAdminSession(context.request))) {
+  if (researchPreview && !isAdmin) {
     const signedIn = draftResearchPage && (await hasSignedInSession(context.request));
     const response = draftResearchPage && !signedIn
       ? context.redirect(`/connect/login?returnTo=${encodeURIComponent(path + context.url.search)}`)
@@ -93,6 +97,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const headers = new Headers(response.headers);
   if (mdMatch) headers.append("Vary", "Accept");
   if (privateRoute) headers.set("Cache-Control", "private, no-store");
+  if (isAdmin) headers.append("Vary", "Cookie");
   if (connector) {
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("Content-Security-Policy", "frame-ancestors 'none'");
