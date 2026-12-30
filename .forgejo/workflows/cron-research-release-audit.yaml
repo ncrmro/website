@@ -1,4 +1,7 @@
 name: Cron
+concurrency:
+  group: cron-${{ forgejo.workflow }}-${{ forgejo.ref }}
+  cancel-in-progress: false
 
 on:
   schedule:
