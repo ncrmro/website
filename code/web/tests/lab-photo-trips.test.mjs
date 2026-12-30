@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("Trip Explorer links point to canonical /lab/photo-trips/ worker and no stale vendored demo exists", () => {
+test("trip-fotos links point to canonical /lab/trip-fotos/ worker and no stale vendored demo exists", () => {
 	const staleDemoDir = path.join(WEB_ROOT, "public/projects/chronograph/demo");
 	assert.equal(
 		fs.existsSync(staleDemoDir),
 		false,
-		"public/projects/chronograph/demo must not exist; /lab/photo-trips/ is served by the standalone photo-trips-lab Worker"
+		"public/projects/chronograph/demo must not exist; /lab/trip-fotos/ is served by the standalone photo-trips-lab Worker"
 	);
 
 	const checkedFiles = [
@@ -24,8 +24,8 @@ test("Trip Explorer links point to canonical /lab/photo-trips/ worker and no sta
 		const content = fs.readFileSync(path.join(WEB_ROOT, relPath), "utf8");
 		assert.match(
 			content,
-			/\/lab\/photo-trips\//,
-			`${relPath} should link to /lab/photo-trips/`
+			/\/lab\/trip-fotos\//,
+			`${relPath} should link to /lab/trip-fotos/`
 		);
 		assert.doesNotMatch(
 			content,
@@ -37,7 +37,12 @@ test("Trip Explorer links point to canonical /lab/photo-trips/ worker and no sta
 	const astroConfig = fs.readFileSync(path.join(WEB_ROOT, "astro.config.mjs"), "utf8");
 	assert.match(
 		astroConfig,
-		/['"]\/projects\/chronograph\/demo\/['"]\s*:\s*['"]\/lab\/photo-trips\/['"]/,
-		"astro.config.mjs should redirect /projects/chronograph/demo/ to /lab/photo-trips/"
+		/['"]\/projects\/chronograph\/demo\/['"]\s*:\s*['"]\/lab\/trip-fotos\/['"]/,
+		"astro.config.mjs should redirect /projects/chronograph/demo/ to /lab/trip-fotos/"
+	);
+	assert.match(
+		astroConfig,
+		/['"]\/lab\/photo-trips\/['"]\s*:\s*['"]\/lab\/trip-fotos\/['"]/,
+		"astro.config.mjs should redirect /lab/photo-trips/ to /lab/trip-fotos/"
 	);
 });

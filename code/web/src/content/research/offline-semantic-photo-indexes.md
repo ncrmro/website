@@ -86,6 +86,6 @@ A personal photo archive mixes shareable travel photography with private everyda
 ## 5. Live Product Surfaces
 
 - **Project Overview:** [Chronograph (Working Codename)](/projects/chronograph)
-- **Public Offline Web Demo (Zero Login):** [Try it on any local photo folder (`/lab/photo-trips/`)](/lab/photo-trips/)
+- **Public Offline Web Demo (Zero Login):** [Try `trip-fotos` on any local photo folder (`/lab/trip-fotos/`)](/lab/trip-fotos/)
 - **Personal Trip Stories:** [/trips](/trips)
 - **Design Partners:** [EONMUN](https://eonmun.com/) (gallery & exhibition posts) · [Loveland Yoga](https://lovelandyoga.com/) (studio outings & community stories)

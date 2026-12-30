@@ -8,9 +8,9 @@ export interface Project {
 export const projects: Project[] = [
 	{
 		slug: 'chronograph',
-		title: 'Chronograph (Working Codename)',
-		description: 'Offline-first personal photo corpus, trip timelines, and privacy-preserving story studio (Web PWA + native Apple)',
-		url: '/lab/photo-trips/',
+		title: 'trip-fotos',
+		description: 'Offline-first personal photo corpus, trip timelines, layered history, and RO-Crate 1.1 export studio (Web PWA + native Apple)',
+		url: '/lab/trip-fotos/',
 	},
 	{ slug: 'meze', title: 'Meze', description: 'meze.fyi', url: 'https://meze.fyi' },
 	{ slug: 'keystone', title: 'Keystone', description: 'GitHub ncrmro/keystone', url: 'https://github.com/ncrmro/keystone' },
