@@ -12,18 +12,21 @@ import {
 	RESEARCH_HISTORY_LIMIT,
 	loadResearchGitHistory,
 	loadResearchRevisionBody,
+	staticResearchDraft,
 	writingResearchPapers,
 } from '../../writing/public-research';
 
-const slug = Astro.params.slug;
-const papers = await writingResearchPapers(Astro.url.origin, Astro.cache);
-const paper = papers.find((entry) => entry.slug === slug);
+const slug = Astro.params.slug ?? '';
+const preview = Astro.url.searchParams.get('preview') === '1';
+const paper = preview
+  ? await staticResearchDraft(slug)
+  : (await writingResearchPapers(Astro.url.origin, Astro.cache)).find((entry) => entry.slug === slug);
 
 if (!paper) {
 	return new Response('Not found', { status: 404 });
 }
 
-const { commits, revisions } = await loadResearchGitHistory(paper, RESEARCH_HISTORY_LIMIT);
+const { commits, revisions } = preview ? { commits: [], revisions: [] } : await loadResearchGitHistory(paper, RESEARCH_HISTORY_LIMIT);
 const latestSha = commits[0]?.sha;
 const requestedRev = Astro.url.searchParams.get('rev')?.trim() ?? '';
 const historicalRevision =
@@ -78,12 +81,16 @@ const {
 	ai_assistance,
 } = paper.data;
 const badge = statusMeta(status);
+const bundlePath = preview ? '/lab/preview/bundles' : '/research/bundles';
+const bundleUrl = ro_bundle ? `${bundlePath}/${encodeURIComponent(ro_bundle)}/` : null;
 const hasAmendments = revisions.length > 0 || amendments.length > 0 || Boolean(supersedes);
 ---
 <BaseLayout
 	title={title}
 	description={description}
 	type="article"
+	noindex={preview}
+	noAnalytics={preview}
 	publishedTime={publish_date.toISOString()}
 	modifiedTime={updated_date?.toISOString()}
 >
@@ -96,6 +103,8 @@ const hasAmendments = revisions.length > 0 || amendments.length > 0 || Boolean(s
 				← All Research
 			</a>
 		</div>
+
+		{preview && <p class="mb-4 text-sm font-medium">Private research preview</p>}
 
 		{historicalRevision && (
 			<div class="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200">
@@ -187,16 +196,16 @@ const hasAmendments = revisions.length > 0 || amendments.length > 0 || Boolean(s
 						Interactive Lab ↗
 					</a>
 				)}
-				{ro_bundle && (
+				{bundleUrl && (
 					<>
 						<a
-							href={`/research/bundles/${encodeURIComponent(ro_bundle)}/`}
+							href={bundleUrl}
 							class="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50/70 px-3 py-1.5 text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-900/50"
 						>
 							Interactive RO Bundle ↗
 						</a>
 						<a
-							href={`/research/bundles/${encodeURIComponent(ro_bundle)}/ro-crate-metadata.json`}
+							href={`${bundleUrl}ro-crate-metadata.json`}
 							class="inline-flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
 						>
 							RO-Crate Metadata

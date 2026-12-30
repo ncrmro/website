@@ -40,7 +40,7 @@ const amendmentSchema = z.object({
 });
 
 const research = defineCollection({
-	loader: glob({ base: './src/content/research', pattern: '**/*.md' }),
+	loader: glob({ base: './src/content/research', pattern: '*.md' }),
 	schema: z.object({
 		title: z.string(),
 		description: z.string(),
@@ -49,7 +49,7 @@ const research = defineCollection({
 		status: z.enum(['working-paper', 'preprint', 'concluded']),
 		publish_date: z.coerce.date(),
 		updated_date: z.coerce.date().optional(),
-		published: z.boolean().default(true),
+		published: z.boolean().default(false),
 		tags: z.array(z.string()).default([]),
 		pdf: z.string().optional(),
 		lab_url: z.string().optional(),
@@ -58,7 +58,7 @@ const research = defineCollection({
 		supersedes: z.string().optional(),
 		data_boundary: z
 			.enum(['sanitized-external-ok', 'upstream-ok', 'self-hosted-only', 'local-only'])
-			.default('sanitized-external-ok'),
+			.default('local-only'),
 		history_mode: z
 			.enum(['git+frontmatter', 'frontmatter-only', 'off'])
 			.default('git+frontmatter'),

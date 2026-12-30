@@ -49,3 +49,16 @@ still auto-deploy; PR previews are read-only. See
 [quiescent-concept.md](quiescent-concept.md) for bindings, credentials, migration
 verification and the deployment gate. Never deploy the full cutover until the
 repository token and migrated public/private data and originals are verified.
+
+## File-backed research
+
+Add a Markdown file at `code/web/src/content/research/<slug>.md`. Astro loads the
+`code/web/src/content/research/*.md` glob. A push to `main` that changes a matching file
+triggers the normal website deployment. Set the YAML boolean `published: true` and use a
+public data boundary to include the paper in `/research/` and in site discovery. Omit
+`published` or set `published: false` to keep it in draft.
+
+The owner can open a deployed draft with a public data boundary at `/research/<slug>/?preview=1`. The preview uses the
+same paper template and links to owner-only copies of any staged RO-Crate assets. Upload
+the sanitized bundle separately before reviewing its files. The controlled local dev
+server can also render the preview without configuring Google sign-in.

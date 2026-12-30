@@ -1,4 +1,4 @@
-import { getCollection, type CollectionEntry } from "astro:content";
+import { getCollection, getEntry, type CollectionEntry } from "astro:content";
 import { env } from "quiescent:runtime";
 import type { RouteCache } from "@quiescent/astro";
 import configuration from "../../quiescent.config.json" with { type: "json" };
@@ -146,6 +146,59 @@ function effectivePaperDate(paper: PublicResearchPaper): number {
   return (paper.data.updated_date ?? paper.data.publish_date).valueOf();
 }
 
+function staticResearchPaper(entry: CollectionEntry<"research">): PublicResearchPaper {
+  const amendments = entry.data.amendments ?? [];
+  const updatedDate = latestAmendmentDate(
+    entry.data.publish_date,
+    entry.data.updated_date,
+    amendments,
+  );
+  return {
+    slug: entry.id,
+    source: "static",
+    entry,
+    data: {
+      title: entry.data.title,
+      description: entry.data.description,
+      abstract: entry.data.abstract,
+      rq_id: entry.data.rq_id,
+      status: entry.data.status,
+      publish_date: entry.data.publish_date,
+      updated_date: updatedDate,
+      published: entry.data.published,
+      tags: entry.data.tags ?? [],
+      pdf: sanitizePdfUrl(entry.data.pdf),
+      lab_url: sanitizePdfUrl(entry.data.lab_url),
+      ro_bundle:
+        typeof entry.data.ro_bundle === "string" && /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(entry.data.ro_bundle)
+          ? entry.data.ro_bundle
+          : undefined,
+      repo_url: sanitizeHttpsUrl(entry.data.repo_url),
+      supersedes: entry.data.supersedes,
+      history_mode: asHistoryMode(entry.data.history_mode),
+      source_revision: entry.data.source_revision,
+      amendments,
+      authors: entry.data.authors,
+      ai_assistance: entry.data.ai_assistance ?? [],
+    },
+  };
+}
+
+function isStaticResearchDraft(entry: CollectionEntry<"research">): boolean {
+  return !entry.data.published &&
+    isPubliclyDisclosableResearch({ ...entry.data, published: true });
+}
+
+export async function staticResearchDraft(slug: string): Promise<PublicResearchPaper | undefined> {
+  const entry = await getEntry("research", slug);
+  if (entry && isStaticResearchDraft(entry)) return staticResearchPaper(entry);
+}
+
+export async function hasStaticResearchDraftBundle(slug: string): Promise<boolean> {
+  const drafts = await getCollection("research", isStaticResearchDraft);
+  return drafts.some((entry) => entry.data.ro_bundle?.toLowerCase() === slug);
+}
+
 /**
  * Merge static Astro content papers with published quiescent `research` documents.
  * Dynamically published papers override static entries with the same slug so
@@ -158,42 +211,9 @@ export async function writingResearchPapers(
   const bySlug = new Map<string, PublicResearchPaper>();
 
   for (const entry of await getCollection("research")) {
-    if (!isPubliclyDisclosableResearch(entry.data as unknown as Record<string, unknown>)) continue;
-    const amendments = entry.data.amendments ?? [];
-    const updatedDate = latestAmendmentDate(
-      entry.data.publish_date,
-      entry.data.updated_date,
-      amendments,
-    );
-    bySlug.set(entry.id, {
-      slug: entry.id,
-      source: "static",
-      entry,
-      data: {
-        title: entry.data.title,
-        description: entry.data.description,
-        abstract: entry.data.abstract,
-        rq_id: entry.data.rq_id,
-        status: entry.data.status,
-        publish_date: entry.data.publish_date,
-        updated_date: updatedDate,
-        published: true,
-        tags: entry.data.tags ?? [],
-        pdf: sanitizePdfUrl(entry.data.pdf),
-        lab_url: sanitizePdfUrl(entry.data.lab_url),
-        ro_bundle:
-          typeof entry.data.ro_bundle === "string" && /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(entry.data.ro_bundle)
-            ? entry.data.ro_bundle
-            : undefined,
-        repo_url: sanitizeHttpsUrl(entry.data.repo_url),
-        supersedes: entry.data.supersedes,
-        history_mode: asHistoryMode(entry.data.history_mode),
-        source_revision: entry.data.source_revision,
-        amendments,
-        authors: entry.data.authors,
-        ai_assistance: entry.data.ai_assistance ?? [],
-      },
-    });
+    if (entry.data.published === true && isPubliclyDisclosableResearch(entry.data)) {
+      bySlug.set(entry.id, staticResearchPaper(entry));
+    }
   }
 
   if (env.SERVICE_TOKEN) {

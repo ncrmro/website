@@ -3,7 +3,7 @@ import { defineMiddleware } from "astro:middleware";
 import { env } from "cloudflare:workers";
 import { NOINDEX_ROBOTS_VALUE, shouldSendNoindexHeader } from "./lib/discovery";
 import { prefersMarkdown } from "./lib/quiescent-md";
-import { hasSignedInSession, localSeedConfigured, writingAuthor } from "./writing/auth";
+import { hasAdminSession, hasSignedInSession, localSeedConfigured, writingAuthor } from "./writing/auth";
 
 function withNoindex(response: Response, noindex: boolean): Response {
   if (!noindex) return response;
@@ -18,7 +18,11 @@ function withNoindex(response: Response, noindex: boolean): Response {
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const path = context.url.pathname;
-  const sendNoindex = shouldSendNoindexHeader(path, context.url.hostname);
+  const draftResearchPage = context.routePattern === "/research/[slug]" &&
+    context.url.searchParams.get("preview") === "1";
+  const draftResearchBundle = context.routePattern === "/lab/preview/bundles/[slug]/[...path]";
+  const researchPreview = draftResearchPage || draftResearchBundle;
+  const sendNoindex = researchPreview || shouldSendNoindexHeader(path, context.url.hostname);
   const editor = path === "/admin" || path.startsWith("/admin/");
   const api = path.startsWith("/api/documents/") || path.startsWith("/api/tags/");
   const connector = path === "/mcp" || path.startsWith("/api/auth/") || path.startsWith("/connect/");
@@ -29,8 +33,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const labMovement = path === "/lab/movement" || path.startsWith("/lab/movement/");
   const labIndex = path === "/lab" || path === "/lab/" || path === "/web/lab" || path.startsWith("/web/lab/");
   const privateLab = aiaaPage || labPreview || labMovement || labIndex;
-  const privateRoute = connector || editor || api || trips || privateLab || path.startsWith("/_server-islands/");
+  const privateRoute = connector || editor || api || trips || privateLab || researchPreview || path.startsWith("/_server-islands/");
   if (privateRoute) context.cache.set(false);
+  if (researchPreview && !(await hasAdminSession(context.request))) {
+    const signedIn = draftResearchPage && (await hasSignedInSession(context.request));
+    const response = draftResearchPage && !signedIn
+      ? context.redirect(`/connect/login?returnTo=${encodeURIComponent(path + context.url.search)}`)
+      : new Response("Preview unavailable", { status: 404 });
+    response.headers.set("Cache-Control", "private, no-store");
+    return withNoindex(response, true);
+  }
   if (aiaaPage && !(await hasSignedInSession(context.request))) {
     const response = path.startsWith("/lab/aiaa/assets/")
       ? new Response("Sign in required", { status: 401 })
@@ -66,7 +78,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     context.cache.set(false);
     return withNoindex(new Response("Posts are temporarily unavailable while the repository connection is configured.", {status: 503, headers: {"Cache-Control": "no-store"}}), sendNoindex);
   }
-  const mdMatch = (context.request.method === "GET" || context.request.method === "HEAD")
+  const mdMatch = !researchPreview && (context.request.method === "GET" || context.request.method === "HEAD")
     ? path.match(/^\/(posts|research)\/([^/.]+)\/?$/)
     : null;
   if (mdMatch && prefersMarkdown(context.request)) {
