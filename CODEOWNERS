@@ -1,3 +1,5 @@
 # BEGIN FOUNDRY MANAGED CODEOWNERS
-.* @ncrmro @foundry-review
+.* @foundry-review
+^(\.release/.*|cliff\.toml)$ @ncrmro
+^(CODEOWNERS|docs/CODEOWNERS|\.gitea/.*|\.forgejo/.*|\.github/.*|AGENTS\.md|CLAUDE\.md|\.agents/.*)$ @ncrmro
 # END FOUNDRY MANAGED CODEOWNERS
