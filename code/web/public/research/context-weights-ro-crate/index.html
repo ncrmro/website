@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Quiescent Context Weights &amp; Shared-Prefix KV Cache Workbench (RO-Crate 1.1)</title>
+  <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --surface: #121a2a;
+      --surface-2: #182338;
+      --border: #253452;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    .subtitle { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .badge.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.35); }
+    main { max-width: 1440px; margin: 0 auto; padding: 20px 24px 48px; }
+    .agent-tabs, .inspector-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    button.tab {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button.tab.active, button.tab:hover {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--accent);
+    }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .kpi-val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(560px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 12px;
+    }
+    .card-title { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+    .card-tag { font-size: 11px; font-family: ui-monospace, monospace; color: var(--muted); }
+    .chart { width: 100%; min-height: 240px; }
+    pre.code {
+      margin: 0;
+      padding: 14px;
+      background: #080c14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      max-height: 420px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      margin-top: 10px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .num { text-align: right; font-family: ui-monospace, monospace; }
+    @media (max-width: 680px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Quiescent Context Weights &amp; Shared-Prefix KV Cache Workbench</h1>
+      <div class="subtitle">Unlisted RO-Crate 1.1 · Vega-Lite · Collapsed Markdown AST · Live k=3 Shared-Prefix Benchmark (Sanitized Synthetic Fixtures)</div>
+    </div>
+    <div class="badges">
+      <span class="badge ok">NOINDEX · UNLISTED</span>
+      <a class="badge" href="./ro-crate-metadata.json">ro-crate-metadata.json</a>
+      <a class="badge" href="./data.json">data.json</a>
+      <a class="badge" href="./SHA256SUMS">SHA256SUMS</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="agent-tabs" id="agentTabs"></div>
+    <div class="kpi-row" id="kpiRow"></div>
+
+    <div class="grid">
+      <section class="card">
+        <div class="card-header">
+          <span class="card-title" id="recallTitle">1. Agent Recall Score vs. Context Arm</span>
+          <span class="card-tag">VEGA-LITE</span>
+        </div>
+        <div class="chart" id="chartRecall"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <span class="card-title">2. Live k=3 Shared-Prefix KV Cache Hit % (Transformer vs. Hybrid Mamba)</span>
+          <span class="card-tag">LIVE K=3 BENCH</span>
+        </div>
+        <div class="chart" id="chartKv"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <span class="card-title">3. Markdown AST Collapse Savings (Characters)</span>
+          <span class="card-tag">AST COMPILER</span>
+        </div>
+        <div class="chart" id="chartCollapse"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <span class="card-title">4. Active Policy Effective Weights (node × doc_class)</span>
+          <span class="card-tag">YAML POLICY</span>
+        </div>
+        <div class="chart" id="chartWeights"></div>
+      </section>
+    </div>
+
+    <section class="card" style="margin-bottom: 24px;">
+      <div class="card-header">
+        <span class="card-title">Live k=3 Shared-Prefix KV Cache Table (Same-Agent vs. Cross-Agent Branching)</span>
+        <span class="card-tag" id="vllmDeltaTag"></span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table id="kvTable">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Regime</th>
+              <th>Branch</th>
+              <th class="num">Prompt Tok</th>
+              <th class="num">Cached Tok</th>
+              <th class="num">Hit %</th>
+              <th class="num">Cold TTFT</th>
+              <th class="num">Warm TTFT</th>
+              <th class="num">Speedup</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <span class="card-title">Artifact &amp; Compiled Prefix Inspector</span>
+        <span class="card-tag">SANITIZED FIXTURES</span>
+      </div>
+      <div class="inspector-tabs" id="inspectorTabs">
+        <button class="tab active" data-tab="l0">Flat L0 (Global Prefix)</button>
+        <button class="tab" data-tab="l1">Flat L1 (Selected Agent)</button>
+        <button class="tab" data-tab="yaml">YAML Policy &amp; Weights</button>
+        <button class="tab" data-tab="atif">Pointer-Only ATIF-v1.8</button>
+      </div>
+      <pre class="code" id="inspectorBody"></pre>
+    </section>
+  </main>
+
+  <script>
+    const DARK_CONFIG = {
+      background: "transparent",
+      axis: { labelColor: "#93a4c3", titleColor: "#cbd5e1", gridColor: "#1f2c46", domainColor: "#253452" },
+      legend: { labelColor: "#cbd5e1", titleColor: "#93a4c3" },
+      view: { stroke: "transparent" }
+    };
+
+    let DATA = null;
+    let selectedAgentId = "alpha";
+    let selectedInspector = "l0";
+
+    function renderAgentTabs() {
+      const el = document.getElementById("agentTabs");
+      el.replaceChildren();
+      for (const a of DATA.agents) {
+        const btn = document.createElement("button");
+        btn.className = a.id === selectedAgentId ? "tab active" : "tab";
+        btn.dataset.agent = a.id;
+        btn.textContent = `${a.name} · ${a.role}`;
+        btn.addEventListener("click", () => {
+          selectedAgentId = a.id;
+          renderAgentView();
+        });
+        el.appendChild(btn);
+      }
+    }
+
+    function makeKpiCard(label, value, sub, colorVar) {
+      const card = document.createElement("div");
+      card.className = "kpi";
+      const lbl = document.createElement("div");
+      lbl.className = "kpi-label";
+      lbl.textContent = label;
+      const val = document.createElement("div");
+      val.className = "kpi-val";
+      if (colorVar) val.style.color = colorVar;
+      val.textContent = value;
+      const subEl = document.createElement("div");
+      subEl.className = "kpi-sub";
+      subEl.textContent = sub;
+      card.append(lbl, val, subEl);
+      return card;
+    }
+
+    function renderAgentView() {
+      const agent = DATA.agents.find((a) => a.id === selectedAgentId) || DATA.agents[0];
+      renderAgentTabs();
+      const armA = agent.arms[0];
+      const armC = agent.arms[agent.arms.length - 1];
+      document.getElementById("recallTitle").textContent = `1. ${agent.name} Recall Score vs. Context Arm`;
+      const kpiRow = document.getElementById("kpiRow");
+      kpiRow.replaceChildren(
+        makeKpiCard(
+          `${agent.name} Best Recall (Arm C)`,
+          `${armC.recall_pct}%`,
+          `+${armC.recall_pct - armA.recall_pct}pp over baseline (${armA.recall_pct}%)`,
+          "var(--green)"
+        ),
+        makeKpiCard(
+          "Arm C Prompt Budget",
+          `${armC.prompt_tokens.toLocaleString()} tok`,
+          `${Math.round((armC.cached_tokens / armC.prompt_tokens) * 100)}% byte-stable cached prefix`,
+          null
+        ),
+        makeKpiCard(
+          "Qwen3-14B Cross-Agent Reuse",
+          "91.8% – 94.7%",
+          "10.0× – 14.5× TTFT speedup on L0 branch",
+          "var(--accent)"
+        ),
+        makeKpiCard(
+          "GLM-5.3 Baseline Mamba Align",
+          "0% (<7,168) → 49.3%",
+          "1.92× speedup once prompt crosses 2×3,584 floor",
+          "var(--amber)"
+        )
+      );
+
+      vegaEmbed("#chartRecall", {
+        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        width: "container",
+        height: 220,
+        config: DARK_CONFIG,
+        data: { values: agent.arms },
+        mark: { type: "bar", cornerRadiusTopLeft: 4, cornerRadiusTopRight: 4 },
+        encoding: {
+          x: { field: "arm", type: "nominal", title: null, axis: { labelAngle: 0 } },
+          y: { field: "recall_pct", type: "quantitative", title: "Recall Score (%)", scale: { domain: [0, 100] } },
+          color: {
+            field: "verdict",
+            type: "nominal",
+            scale: { domain: ["pass", "partial", "fail"], range: ["#34d399", "#fbbf24", "#f87171"] }
+          },
+          tooltip: [
+            { field: "arm", title: "Arm" },
+            { field: "recall_pct", title: "Recall %" },
+            { field: "prompt_tokens", title: "Prompt Tokens" },
+            { field: "cached_tokens", title: "Cached Tokens" }
+          ]
+        }
+      }, { actions: false });
+
+      renderInspector();
+    }
+
+    function renderStaticCharts() {
+      vegaEmbed("#chartKv", {
+        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        width: "container",
+        height: 220,
+        config: DARK_CONFIG,
+        data: { values: DATA.kv_prefix_benchmark.rows },
+        mark: { type: "bar", cornerRadiusTopLeft: 3, cornerRadiusTopRight: 3 },
+        encoding: {
+          x: { field: "regime", type: "nominal", title: null, axis: { labelAngle: 0 } },
+          xOffset: { field: "model" },
+          y: { field: "cache_hit_pct", type: "quantitative", title: "KV Cache Hit (%)", scale: { domain: [0, 100] } },
+          color: {
+            field: "model",
+            type: "nominal",
+            scale: { range: ["#38bdf8", "#f59e0b"] }
+          },
+          opacity: { field: "branch", type: "nominal", scale: { range: [1.0, 0.55] } },
+          tooltip: [
+            { field: "model" }, { field: "regime" }, { field: "branch" },
+            { field: "prompt_tokens", title: "Prompt Tok" },
+            { field: "cached_tokens", title: "Cached Tok" },
+            { field: "cache_hit_pct", title: "Hit %" },
+            { field: "warm_ttft_ms", title: "Warm TTFT (ms)" },
+            { field: "speedup_x", title: "Speedup (x)" }
+          ]
+        }
+      }, { actions: false });
+
+      vegaEmbed("#chartCollapse", {
+        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        width: "container",
+        height: 220,
+        config: DARK_CONFIG,
+        data: { values: DATA.collapse_savings },
+        mark: "bar",
+        encoding: {
+          y: { field: "doc", type: "nominal", title: null, sort: "-x" },
+          x: { field: "chars", type: "quantitative", title: "Characters" },
+          color: {
+            field: "bucket",
+            type: "nominal",
+            scale: { domain: ["output_chars", "saved_by_collapse"], range: ["#60a5fa", "#f59e0b"] }
+          }
+        }
+      }, { actions: false });
+
+      vegaEmbed("#chartWeights", {
+        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        width: "container",
+        height: 220,
+        config: DARK_CONFIG,
+        data: { values: DATA.active_weights },
+        mark: { type: "bar", cornerRadiusTopRight: 4, cornerRadiusBottomRight: 4 },
+        encoding: {
+          y: { field: "node", type: "nominal", title: null, sort: "-x" },
+          x: { field: "effective_weight", type: "quantitative", title: "Effective Weight (node × doc_class)" },
+          color: { field: "doc_class", type: "nominal" }
+        }
+      }, { actions: false });
+
+      const delta = DATA.kv_prefix_benchmark.vllm_server_metrics_delta;
+      document.getElementById("vllmDeltaTag").textContent =
+        `vLLM hits delta: +${delta.prefix_cache_hits_delta.toLocaleString()} tok (3 × 3,584)`;
+
+      const tbody = document.querySelector("#kvTable tbody");
+      tbody.replaceChildren();
+      for (const r of DATA.kv_prefix_benchmark.rows) {
+        const tr = document.createElement("tr");
+        const cells = [
+          { text: r.model, num: false },
+          { text: r.regime, num: false },
+          { text: r.branch, num: false },
+          { text: r.prompt_tokens.toLocaleString(), num: true },
+          { text: r.cached_tokens.toLocaleString(), num: true },
+          { text: `${r.cache_hit_pct.toFixed(1)}%`, num: true },
+          { text: `${r.cold_ttft_ms.toLocaleString()} ms`, num: true },
+          { text: `${r.warm_ttft_ms.toLocaleString()} ms`, num: true },
+          { text: `${r.speedup_x.toFixed(2)}×`, num: true },
+        ];
+        for (const c of cells) {
+          const td = document.createElement("td");
+          if (c.num) td.className = "num";
+          td.textContent = c.text;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+    }
+
+    function renderInspector() {
+      const agent = DATA.agents.find((a) => a.id === selectedAgentId) || DATA.agents[0];
+      const body = document.getElementById("inspectorBody");
+      if (selectedInspector === "l0") body.textContent = DATA.layer0_sample;
+      else if (selectedInspector === "l1") body.textContent = agent.layer1_preview;
+      else if (selectedInspector === "yaml") body.textContent = DATA.policy_yaml;
+      else body.textContent = JSON.stringify(DATA.pointer_atif_example, null, 2);
+    }
+
+    document.querySelectorAll("#inspectorTabs button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#inspectorTabs button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        selectedInspector = btn.dataset.tab;
+        renderInspector();
+      });
+    });
+
+    fetch("./data.json")
+      .then((r) => r.json())
+      .then((json) => {
+        DATA = json;
+        renderStaticCharts();
+        renderAgentView();
+      });
+  </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "@context": "https://w3id.org/ro/crate/1.1/context",
+  "@graph": [
+    {
+      "@type": "CreativeWork",
+      "@id": "ro-crate-metadata.json",
+      "conformsTo": { "@id": "https://w3id.org/ro/crate/1.1" },
+      "about": { "@id": "./" }
+    },
+    {
+      "@type": "Dataset",
+      "@id": "./",
+      "name": "Quiescent Context Weights, Collapsed Markdown AST & Shared-Prefix KV Cache Workbench",
+      "description": "Unlisted, sanitized RO-Crate 1.1 evaluation bundle comparing Markdown AST section collapsing, YAML context weighting, and live k=3 shared-prefix KV cache reuse across Transformer and Hybrid Mamba-Attention models.",
+      "datePublished": "2026-12-31",
+      "license": "https://opensource.org/licenses/MIT",
+      "hasPart": [
+        { "@id": "index.html" },
+        { "@id": "data.json" },
+        { "@id": "SHA256SUMS" }
+      ]
+    },
+    {
+      "@type": "File",
+      "@id": "index.html",
+      "name": "Interactive Vega-Lite v6 Workbench",
+      "encodingFormat": "text/html"
+    },
+    {
+      "@type": "File",
+      "@id": "data.json",
+      "name": "Sanitized Context Weights & k=3 Shared-Prefix KV Cache Results",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "File",
+      "@id": "SHA256SUMS",
+      "name": "Artifact SHA-256 Checksums",
+      "encodingFormat": "text/plain"
+    }
+  ]
+}

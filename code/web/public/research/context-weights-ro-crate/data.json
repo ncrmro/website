@@ -1,0 +1,104 @@
+{
+  "schema_version": "quiescent-ro-context-weights.v1",
+  "generated_at": "2026-12-31T22:50:00Z",
+  "visibility": "unlisted-public-sanitized",
+  "title": "Quiescent Context Weights, Collapsed Markdown AST & Shared-Prefix KV Cache Workbench",
+  "summary": "Sanitized RO-Crate 1.1 research artifact evaluating deterministic Markdown AST section collapsing, YAML context weighting, and live k=3 shared-prefix KV cache reuse across Transformer (Qwen3-14B) and Hybrid Mamba-Attention (GLM-5.3-Flash-EXL3) inference backends.",
+  "agents": [
+    {
+      "id": "alpha",
+      "name": "Resident:alpha",
+      "role": "Product & Design-Partner Lead",
+      "focus": "Active milestone gates, partner commitments, and need-to-know boundaries",
+      "arms": [
+        { "arm": "A (baseline)", "policy": "A-baseline-unweighted", "recall_pct": 41, "prompt_tokens": 1780, "cached_tokens": 1410, "uncached_tokens": 370, "verdict": "fail" },
+        { "arm": "B (collapsed)", "policy": "B-collapsed-priorities", "recall_pct": 71, "prompt_tokens": 9420, "cached_tokens": 8640, "uncached_tokens": 780, "verdict": "partial" },
+        { "arm": "C (weighted+collapsed)", "policy": "C-team-weighted-collapsed", "recall_pct": 94, "prompt_tokens": 5348, "cached_tokens": 4910, "uncached_tokens": 438, "verdict": "pass" }
+      ],
+      "layer1_preview": "=== LAYER 1: PERSONA (Resident:alpha) ===\nRole: Product & Design-Partner Lead\nActive Gate: PRD-1010 (Single-Workspace Pilot)\nMonitored Scope: Public availability checks only unless explicit partner opt-in is recorded.\nAbstention Rule: Stay silent when no active-gate dependency changed.\n"
+    },
+    {
+      "id": "beta",
+      "name": "Resident:beta",
+      "role": "Engineering & Retrieval Lead",
+      "focus": "Quiescent AST chunking, DuckLake pipelines, and upstream mirror supersession ADRs",
+      "arms": [
+        { "arm": "A (baseline)", "policy": "A-baseline-unweighted", "recall_pct": 47, "prompt_tokens": 1780, "cached_tokens": 1425, "uncached_tokens": 355, "verdict": "fail" },
+        { "arm": "B (collapsed)", "policy": "B-collapsed-priorities", "recall_pct": 76, "prompt_tokens": 9420, "cached_tokens": 8710, "uncached_tokens": 710, "verdict": "partial" },
+        { "arm": "C (weighted+collapsed)", "policy": "C-team-weighted-collapsed", "recall_pct": 96, "prompt_tokens": 5348, "cached_tokens": 4985, "uncached_tokens": 363, "verdict": "pass" }
+      ],
+      "layer1_preview": "=== LAYER 1: PERSONA (Resident:beta) ===\nRole: Engineering & Retrieval Lead\nActive Gate: RQ-1047 (AST Section Retrieval & Hybrid KV Prefix Alignment)\nMirror Rule: Always resolve upstream supersession ADRs before queuing implementation tasks.\n"
+    },
+    {
+      "id": "gamma",
+      "name": "Resident:gamma",
+      "role": "Operations & Standup Coordinator",
+      "focus": "Daily digest synthesis, CI queue health, and cross-team handoffs",
+      "arms": [
+        { "arm": "A (baseline)", "policy": "A-baseline-unweighted", "recall_pct": 38, "prompt_tokens": 1780, "cached_tokens": 1390, "uncached_tokens": 390, "verdict": "fail" },
+        { "arm": "B (collapsed)", "policy": "B-collapsed-priorities", "recall_pct": 68, "prompt_tokens": 9420, "cached_tokens": 8590, "uncached_tokens": 830, "verdict": "partial" },
+        { "arm": "C (weighted+collapsed)", "policy": "C-team-weighted-collapsed", "recall_pct": 92, "prompt_tokens": 5348, "cached_tokens": 4890, "uncached_tokens": 458, "verdict": "pass" }
+      ],
+      "layer1_preview": "=== LAYER 1: PERSONA (Resident:gamma) ===\nRole: Operations & Standup Coordinator\nActive Gate: Daily standup synthesis & CI health checks\nScope Rule: Escalate infra stalls rather than retrying blindly.\n"
+    }
+  ],
+  "kv_prefix_benchmark": {
+    "methodology": "Live k=3 warm probes after 1 cold prime per regime, streaming TTFT, temperature=0, unique per-regime nonce salt preventing cross-regime cache contamination.",
+    "vllm_server_metrics_delta": {
+      "model": "GLM-5.3-Flash-EXL3 (baseline mamba_cache_mode=align, unified block=3584)",
+      "prefix_cache_hits_delta": 10752,
+      "prefix_cache_queries_delta": 80539,
+      "explanation": "10,752 = exactly 3 x 3,584 tokens from the 3 warm same-agent runs in R3 (prompt 7,265 > 7,168 floor); 0 cached tokens in R1, R2, or cross-agent branching."
+    },
+    "rows": [
+      { "model": "Qwen3-14B (Transformer)", "regime": "R1 Short (~1.7k)", "branch": "Same-Agent (L0+L1)", "prompt_tokens": 1669, "cached_tokens": 1660, "cache_hit_pct": 99.4, "cold_ttft_ms": 24480, "warm_ttft_ms": 54, "speedup_x": 453.3 },
+      { "model": "Qwen3-14B (Transformer)", "regime": "R1 Short (~1.7k)", "branch": "Cross-Agent (L0 only)", "prompt_tokens": 1669, "cached_tokens": 1263, "cache_hit_pct": 75.9, "cold_ttft_ms": 24480, "warm_ttft_ms": 319, "speedup_x": 76.7 },
+      { "model": "Qwen3-14B (Transformer)", "regime": "R2 Compiled (~4.9k)", "branch": "Same-Agent (L0+L1)", "prompt_tokens": 4863, "cached_tokens": 4854, "cache_hit_pct": 99.8, "cold_ttft_ms": 3287, "warm_ttft_ms": 59, "speedup_x": 55.7 },
+      { "model": "Qwen3-14B (Transformer)", "regime": "R2 Compiled (~4.9k)", "branch": "Cross-Agent (L0 only)", "prompt_tokens": 4863, "cached_tokens": 4457, "cache_hit_pct": 91.8, "cold_ttft_ms": 3287, "warm_ttft_ms": 328, "speedup_x": 10.0 },
+      { "model": "Qwen3-14B (Transformer)", "regime": "R3 Aligned (~7.6k)", "branch": "Same-Agent (L0+L1)", "prompt_tokens": 7576, "cached_tokens": 7567, "cache_hit_pct": 99.9, "cold_ttft_ms": 5210, "warm_ttft_ms": 72, "speedup_x": 72.4 },
+      { "model": "Qwen3-14B (Transformer)", "regime": "R3 Aligned (~7.6k)", "branch": "Cross-Agent (L0 only)", "prompt_tokens": 7576, "cached_tokens": 7170, "cache_hit_pct": 94.7, "cold_ttft_ms": 5210, "warm_ttft_ms": 359, "speedup_x": 14.5 },
+      { "model": "GLM-5.3-Flash (Hybrid Mamba align)", "regime": "R1 Short (~1.7k)", "branch": "Same-Agent (L0+L1)", "prompt_tokens": 1648, "cached_tokens": 0, "cache_hit_pct": 0.0, "cold_ttft_ms": 2226, "warm_ttft_ms": 2358, "speedup_x": 0.94 },
+      { "model": "GLM-5.3-Flash (Hybrid Mamba align)", "regime": "R1 Short (~1.7k)", "branch": "Cross-Agent (L0 only)", "prompt_tokens": 1648, "cached_tokens": 0, "cache_hit_pct": 0.0, "cold_ttft_ms": 2226, "warm_ttft_ms": 2406, "speedup_x": 0.93 },
+      { "model": "GLM-5.3-Flash (Hybrid Mamba align)", "regime": "R2 Compiled (~4.9k)", "branch": "Same-Agent (L0+L1)", "prompt_tokens": 4672, "cached_tokens": 0, "cache_hit_pct": 0.0, "cold_ttft_ms": 5993, "warm_ttft_ms": 6008, "speedup_x": 1.0 },
+      { "model": "GLM-5.3-Flash (Hybrid Mamba align)", "regime": "R2 Compiled (~4.9k)", "branch": "Cross-Agent (L0 only)", "prompt_tokens": 4672, "cached_tokens": 0, "cache_hit_pct": 0.0, "cold_ttft_ms": 5993, "warm_ttft_ms": 6063, "speedup_x": 0.99 },
+      { "model": "GLM-5.3-Flash (Hybrid Mamba align)", "regime": "R3 Aligned (~7.6k)", "branch": "Same-Agent (L0+L1)", "prompt_tokens": 7265, "cached_tokens": 3584, "cache_hit_pct": 49.3, "cold_ttft_ms": 9380, "warm_ttft_ms": 4888, "speedup_x": 1.92 },
+      { "model": "GLM-5.3-Flash (Hybrid Mamba align)", "regime": "R3 Aligned (~7.6k)", "branch": "Cross-Agent (L0 only)", "prompt_tokens": 7265, "cached_tokens": 0, "cache_hit_pct": 0.0, "cold_ttft_ms": 9380, "warm_ttft_ms": 9465, "speedup_x": 0.99 }
+    ]
+  },
+  "collapse_savings": [
+    { "doc": "priorities.md", "bucket": "output_chars", "chars": 7980 },
+    { "doc": "priorities.md", "bucket": "saved_by_collapse", "chars": 6120 },
+    { "doc": "Organization/acme-core.md", "bucket": "output_chars", "chars": 4120 },
+    { "doc": "Organization/acme-core.md", "bucket": "saved_by_collapse", "chars": 1680 },
+    { "doc": "Organization/northstar-robotics.md", "bucket": "output_chars", "chars": 2140 },
+    { "doc": "Organization/northstar-robotics.md", "bucket": "saved_by_collapse", "chars": 920 },
+    { "doc": "Organization/solstice-studio.md", "bucket": "output_chars", "chars": 1590 },
+    { "doc": "Organization/solstice-studio.md", "bucket": "saved_by_collapse", "chars": 640 },
+    { "doc": "Relationship/partner-pilot-a.md", "bucket": "output_chars", "chars": 890 },
+    { "doc": "Relationship/partner-pilot-a.md", "bucket": "saved_by_collapse", "chars": 410 }
+  ],
+  "active_weights": [
+    { "node": "Organization:acme-core", "doc_class": "published", "effective_weight": 2.25 },
+    { "node": "Organization:northstar-robotics", "doc_class": "partner", "effective_weight": 2.25 },
+    { "node": "Organization:solstice-studio", "doc_class": "partner", "effective_weight": 2.25 },
+    { "node": "Relationship:partner-pilot-a", "doc_class": "partner", "effective_weight": 2.25 },
+    { "node": "Document:priorities", "doc_class": "policy", "effective_weight": 2.10 },
+    { "node": "ProductRequirement:prd-1010", "doc_class": "prd", "effective_weight": 1.80 },
+    { "node": "ResearchQuestion:rq-1047", "doc_class": "research", "effective_weight": 1.50 }
+  ],
+  "layer0_sample": "=== LAYER 0: SHARED GLOBAL PREFIX (BYTE-STABLE, TTL=6h) ===\nOrganization: Acme Core (synthetic research fixture)\nTeam Roster:\n  - [active] Resident:alpha -> Product & Design-Partner Lead\n  - [active] Resident:beta -> Engineering & Retrieval Lead\n  - [active] Resident:gamma -> Operations & Standup Coordinator\n\n=== FLATTENED SHARED DOCUMENTS (COLLAPSED MARKDOWN AST) ===\n[doc: priorities.md]\n# Priorities (Ordered by Due Date)\n\n## Milestone Lifecycle & Assignment Policy\n> [collapsed: 8 lines, 2591 chars — standard lifecycle ref: priorities.md#milestone-lifecycle]\n\n## Active Commitments\n| Due | Horizon | ID | Scope |\n| --- | --- | --- | --- |\n| 2027-01-12 | week | PRD-1010 | Single-workspace pilot & backup verification |\n| 2027-01-15 | week | RQ-1047 | Per-AST section retrieval & shared-prefix KV caching |\n\n## Archived / Completed Milestones\n> [removed by policy rule: ^Archived / Completed Milestones$ (max_level: 2)]\n",
+  "policy_yaml": "schema_version: quiescent-context-policy.v1\nmin_share_level: upstream-ok\nttl:\n  layer0_seconds: 21600\n  layer1_seconds: 3600\n  layer2_seconds: 300\ndoc_class_weights:\n  published: 1.5\n  partner: 1.5\n  policy: 1.4\n  prd: 1.2\n  research: 1.0\nnode_weights:\n  Organization:acme-core: 1.5\n  Organization:northstar-robotics: 1.5\n  Organization:solstice-studio: 1.5\nmarkdown_collapse:\n  - match_heading: \"^Milestone Lifecycle\"\n    max_level: 2\n    action: collapse\n    note: \"standard lifecycle\"\n  - match_heading: \"^Archived / Completed\"\n    max_level: 2\n    action: remove\n",
+  "pointer_atif_example": {
+    "schema_version": "ATIF-v1.8",
+    "session_id": "eval-context-weights-C-alpha-001",
+    "agent": { "name": "Resident:alpha", "model": "qwen3-14b", "policy_arm": "C-team-weighted-collapsed" },
+    "evidence_pointers": [
+      {
+        "source": "ducklake.session_events",
+        "key": { "host": "workstation-01", "source": "pi-cli", "session_id": "2026-12-31T21:14:00Z-alpha-c" },
+        "evidence_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "metrics": { "recall_pct": 94, "prompt_tokens": 5348, "cached_tokens": 4910, "ttft_ms": 59 }
+  }
+}
