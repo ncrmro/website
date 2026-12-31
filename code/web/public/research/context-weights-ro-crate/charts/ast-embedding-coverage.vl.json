@@ -1,0 +1,34 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "description": "Production DuckLake per-AST int8 embedding coverage vs live interactive query-embedding outcomes (RQ-0284).",
+  "usermeta": {
+    "rq_id": "RQ-0284",
+    "metric_id": "quiescent_ast_embedding_prod_status",
+    "grain": "1 row = 1 production pipeline stage / status bucket",
+    "data_boundary": "sanitized-external-ok"
+  },
+  "data": {
+    "values": [
+      { "stage": "DuckLake AST Chunks Covered", "status": "ok", "pct": 97.2, "detail": "49,868 / 51,307 eligible chunks" },
+      { "stage": "Prod Search Using AST Vectors", "status": "gap", "pct": 0.0, "detail": "0 readers wired (v2.bundle 554 docs only)" },
+      { "stage": "wiki-search Embed 200 OK (24h)", "status": "ok", "pct": 72.0, "detail": "85 / 118 calls succeeded" },
+      { "stage": "wiki-search Embed Timeout (24h)", "status": "abort", "pct": 28.0, "detail": "33 / 118 aborted at 1200ms" },
+      { "stage": "wiki-search Embed Timeout (6h)", "status": "abort", "pct": 52.9, "detail": "18 / 34 aborted at 1200ms" }
+    ]
+  },
+  "mark": { "type": "bar", "cornerRadiusTopRight": 4, "cornerRadiusBottomRight": 4 },
+  "encoding": {
+    "y": { "field": "stage", "type": "nominal", "title": null, "sort": null },
+    "x": { "field": "pct", "type": "quantitative", "title": "Share (%)", "scale": { "domain": [0, 100] } },
+    "color": {
+      "field": "status",
+      "type": "nominal",
+      "scale": { "domain": ["ok", "gap", "abort"], "range": ["#34d399", "#fbbf24", "#f87171"] }
+    },
+    "tooltip": [
+      { "field": "stage", "title": "Stage" },
+      { "field": "pct", "title": "%" },
+      { "field": "detail", "title": "Measured Evidence" }
+    ]
+  }
+}

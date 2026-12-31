@@ -4,10 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Quiescent Context Weights &amp; Shared-Prefix KV Cache Workbench (RO-Crate 1.1)</title>
-  <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
-  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
-  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
+  <title>Quiescent Context Weights, AST Embeddings &amp; Shared-Prefix KV Cache Workbench (RO-Crate 1.1 · Vega-Lite v6)</title>
+  <script src="https://cdn.jsdelivr.net/npm/vega@6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@7"></script>
   <style>
     :root {
       --bg: #0b101b;
@@ -144,13 +144,16 @@
 <body>
   <header>
     <div>
-      <h1>Quiescent Context Weights &amp; Shared-Prefix KV Cache Workbench</h1>
-      <div class="subtitle">Unlisted RO-Crate 1.1 · Vega-Lite · Collapsed Markdown AST · Live k=3 Shared-Prefix Benchmark (Sanitized Synthetic Fixtures)</div>
+      <h1>Quiescent Context Weights, AST Embeddings &amp; Shared-Prefix KV Cache Workbench</h1>
+      <div class="subtitle">Unlisted RO-Crate 1.1 · Vega-Lite v6 · RQ-0282 / RQ-0283 / RQ-0284 · MiaAI DGX Spark &amp; Workstation Benchmarks (Sanitized Fixtures)</div>
     </div>
     <div class="badges">
       <span class="badge ok">NOINDEX · UNLISTED</span>
       <a class="badge" href="./ro-crate-metadata.json">ro-crate-metadata.json</a>
       <a class="badge" href="./data.json">data.json</a>
+      <a class="badge" href="./charts/kv-prefix-hit.vl.json">kv-prefix-hit.vl.json</a>
+      <a class="badge" href="./charts/ast-collapse-savings.vl.json">ast-collapse-savings.vl.json</a>
+      <a class="badge" href="./charts/ast-embedding-coverage.vl.json">ast-embedding-coverage.vl.json</a>
       <a class="badge" href="./SHA256SUMS">SHA256SUMS</a>
     </div>
   </header>
@@ -187,9 +190,17 @@
       <section class="card">
         <div class="card-header">
           <span class="card-title">4. Active Policy Effective Weights (node × doc_class)</span>
-          <span class="card-tag">YAML POLICY</span>
+          <span class="card-tag">YAML POLICY · RQ-0283</span>
         </div>
         <div class="chart" id="chartWeights"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <span class="card-title">5. Prod Per-AST int8 Coverage vs. Query Timeouts (RQ-0284)</span>
+          <span class="card-tag">VEGA-LITE V6 · DUCKLAKE + LOKI</span>
+        </div>
+        <div class="chart" id="chartAstProd"></div>
       </section>
     </div>
 
@@ -313,7 +324,7 @@
       );
 
       vegaEmbed("#chartRecall", {
-        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        $schema: "https://vega.github.io/schema/vega-lite/v6.json",
         width: "container",
         height: 220,
         config: DARK_CONFIG,
@@ -341,7 +352,7 @@
 
     function renderStaticCharts() {
       vegaEmbed("#chartKv", {
-        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        $schema: "https://vega.github.io/schema/vega-lite/v6.json",
         width: "container",
         height: 220,
         config: DARK_CONFIG,
@@ -369,7 +380,7 @@
       }, { actions: false });
 
       vegaEmbed("#chartCollapse", {
-        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        $schema: "https://vega.github.io/schema/vega-lite/v6.json",
         width: "container",
         height: 220,
         config: DARK_CONFIG,
@@ -387,7 +398,7 @@
       }, { actions: false });
 
       vegaEmbed("#chartWeights", {
-        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        $schema: "https://vega.github.io/schema/vega-lite/v6.json",
         width: "container",
         height: 220,
         config: DARK_CONFIG,
@@ -399,6 +410,10 @@
           color: { field: "doc_class", type: "nominal" }
         }
       }, { actions: false });
+
+      fetch("./charts/ast-embedding-coverage.vl.json")
+        .then((r) => r.json())
+        .then((spec) => vegaEmbed("#chartAstProd", { ...spec, width: "container", height: 220, config: DARK_CONFIG }, { actions: false }));
 
       const delta = DATA.kv_prefix_benchmark.vllm_server_metrics_delta;
       document.getElementById("vllmDeltaTag").textContent =

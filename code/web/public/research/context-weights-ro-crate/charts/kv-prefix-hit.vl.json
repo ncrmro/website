@@ -1,0 +1,29 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "description": "Live k=3 shared-prefix KV cache hit rate (%) across Transformer (Qwen3-14B) and Hybrid Mamba-Attention (GLM-5.3-Flash-EXL3 baseline align) models.",
+  "usermeta": {
+    "rq_id": "RQ-0282",
+    "metric_id": "swarm_shared_prefix_kv_cache_hit_pct",
+    "grain": "1 row = 1 (model, prompt_regime, branch_mode) median over k=3 warm probes",
+    "data_boundary": "sanitized-external-ok"
+  },
+  "data": { "url": "../data.json", "format": { "type": "json", "property": "kv_prefix_benchmark.rows" } },
+  "mark": { "type": "bar", "cornerRadiusTopLeft": 3, "cornerRadiusTopRight": 3 },
+  "encoding": {
+    "x": { "field": "regime", "type": "nominal", "title": "Prompt Scale Regime", "axis": { "labelAngle": 0 } },
+    "xOffset": { "field": "model" },
+    "y": { "field": "cache_hit_pct", "type": "quantitative", "title": "KV Cache Hit (%)", "scale": { "domain": [0, 100] } },
+    "color": { "field": "model", "type": "nominal", "scale": { "range": ["#38bdf8", "#f59e0b"] } },
+    "opacity": { "field": "branch", "type": "nominal", "scale": { "range": [1.0, 0.55] } },
+    "tooltip": [
+      { "field": "model", "title": "Model" },
+      { "field": "regime", "title": "Regime" },
+      { "field": "branch", "title": "Branch" },
+      { "field": "prompt_tokens", "title": "Prompt Tok" },
+      { "field": "cached_tokens", "title": "Cached Tok" },
+      { "field": "cache_hit_pct", "title": "Hit %" },
+      { "field": "warm_ttft_ms", "title": "Warm TTFT (ms)" },
+      { "field": "speedup_x", "title": "Speedup (x)" }
+    ]
+  }
+}

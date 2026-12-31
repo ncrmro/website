@@ -10,33 +10,24 @@
     {
       "@type": "Dataset",
       "@id": "./",
-      "name": "Quiescent Context Weights, Collapsed Markdown AST & Shared-Prefix KV Cache Workbench",
-      "description": "Unlisted, sanitized RO-Crate 1.1 evaluation bundle comparing Markdown AST section collapsing, YAML context weighting, and live k=3 shared-prefix KV cache reuse across Transformer and Hybrid Mamba-Attention models.",
+      "name": "Quiescent Context Weights, AST Embeddings & Shared-Prefix KV Cache Workbench (RQ-0282, RQ-0283, RQ-0284)",
+      "description": "Unlisted, sanitized RO-Crate 1.1 evaluation bundle with Vega-Lite v6 charts covering shared-prefix KV caching on Transformer and MiaAI DGX Spark hardware (RQ-0282), deterministic Markdown AST collapsing and YAML weights (RQ-0283), and DuckLake int8 per-AST section embedding coverage (RQ-0284).",
       "datePublished": "2026-12-31",
       "license": "https://opensource.org/licenses/MIT",
       "hasPart": [
         { "@id": "index.html" },
         { "@id": "data.json" },
+        { "@id": "charts/kv-prefix-hit.vl.json" },
+        { "@id": "charts/ast-collapse-savings.vl.json" },
+        { "@id": "charts/ast-embedding-coverage.vl.json" },
         { "@id": "SHA256SUMS" }
       ]
     },
-    {
-      "@type": "File",
-      "@id": "index.html",
-      "name": "Interactive Vega-Lite v6 Workbench",
-      "encodingFormat": "text/html"
-    },
-    {
-      "@type": "File",
-      "@id": "data.json",
-      "name": "Sanitized Context Weights & k=3 Shared-Prefix KV Cache Results",
-      "encodingFormat": "application/json"
-    },
-    {
-      "@type": "File",
-      "@id": "SHA256SUMS",
-      "name": "Artifact SHA-256 Checksums",
-      "encodingFormat": "text/plain"
-    }
+    { "@type": "File", "@id": "index.html", "name": "Interactive Vega-Lite v6 Workbench", "encodingFormat": "text/html" },
+    { "@type": "File", "@id": "data.json", "name": "Sanitized Context Weights & k=3 Shared-Prefix KV Cache Results", "encodingFormat": "application/json" },
+    { "@type": "File", "@id": "charts/kv-prefix-hit.vl.json", "name": "Vega-Lite v6 Chart: Shared-Prefix KV Cache Hit Rate (RQ-0282)", "encodingFormat": "application/json" },
+    { "@type": "File", "@id": "charts/ast-collapse-savings.vl.json", "name": "Vega-Lite v6 Chart: Markdown AST Collapse Savings (RQ-0283)", "encodingFormat": "application/json" },
+    { "@type": "File", "@id": "charts/ast-embedding-coverage.vl.json", "name": "Vega-Lite v6 Chart: Prod Per-AST int8 Embedding Coverage & Timeouts (RQ-0284)", "encodingFormat": "application/json" },
+    { "@type": "File", "@id": "SHA256SUMS", "name": "Artifact SHA-256 Checksums", "encodingFormat": "text/plain" }
   ]
 }

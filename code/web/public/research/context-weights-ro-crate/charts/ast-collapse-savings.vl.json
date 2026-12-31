@@ -1,0 +1,21 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "description": "Markdown AST collapsing character savings across core synthetic org and priority documents (RQ-0283).",
+  "usermeta": {
+    "rq_id": "RQ-0283",
+    "metric_id": "quiescent_ast_collapse_chars",
+    "grain": "1 row = 1 (document, bucket) character count",
+    "data_boundary": "sanitized-external-ok"
+  },
+  "data": { "url": "../data.json", "format": { "type": "json", "property": "collapse_savings" } },
+  "mark": "bar",
+  "encoding": {
+    "y": { "field": "doc", "type": "nominal", "title": null, "sort": "-x" },
+    "x": { "field": "chars", "type": "quantitative", "title": "Characters" },
+    "color": {
+      "field": "bucket",
+      "type": "nominal",
+      "scale": { "domain": ["output_chars", "saved_by_collapse"], "range": ["#60a5fa", "#f59e0b"] }
+    }
+  }
+}
