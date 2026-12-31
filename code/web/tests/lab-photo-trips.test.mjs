@@ -45,4 +45,24 @@ test("trip-fotos links point to canonical /lab/trip-fotos/ worker and no stale v
 		/['"]\/lab\/photo-trips\/['"]\s*:\s*['"]\/lab\/trip-fotos\/['"]/,
 		"astro.config.mjs should redirect /lab/photo-trips/ to /lab/trip-fotos/"
 	);
+
+	const pins = JSON.parse(
+		fs.readFileSync(path.join(WEB_ROOT, "research-release-pins.json"), "utf8")
+	);
+	assert.match(
+		pins["trip-fotos-semantic-index"] ?? "",
+		/^[a-f0-9]{64}$/,
+		"research-release-pins.json must pin trip-fotos-semantic-index"
+	);
+
+	const researchDoc = fs.readFileSync(
+		path.join(WEB_ROOT, "src/content/research/offline-semantic-photo-indexes.md"),
+		"utf8"
+	);
+	assert.match(researchDoc, /ro_bundle:\s*"trip-fotos-semantic-index"/);
+	assert.match(researchDoc, /\/research\/bundles\/trip-fotos-semantic-index\/images\//);
+
+	const labIndex = fs.readFileSync(path.join(WEB_ROOT, "src/pages/lab/index.astro"), "utf8");
+	assert.match(labIndex, /\/research\/bundles\/trip-fotos-semantic-index\//);
+	assert.match(labIndex, /\/research\/offline-semantic-photo-indexes\//);
 });

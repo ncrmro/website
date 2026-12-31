@@ -1,0 +1,60 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "title": "Tiered Vision Gate + Local VLM achieved 1.0000 reward with 0 screenshot false positives",
+  "usermeta": {
+    "metric_id": "offline_photo_semantics_mean_reward_v1",
+    "chart_form": "bar-comparison",
+    "grain": "eval_arm",
+    "source_repo": "ncrmro/evals",
+    "source_commit": "f14c6444d53441cb74545b800da69483be2f6ec2",
+    "source_path": "results/dag/offline-photo-semantics/conclusion.json"
+  },
+  "width": "container",
+  "height": 220,
+  "data": {
+    "values": [
+      { "label": "Control: No-op", "mean_reward": 0.0, "mean_screenshot_fp": 0.0, "trials": 1 },
+      { "label": "Tier 1: Apple Vision", "mean_reward": 0.6198, "mean_screenshot_fp": 0.0, "trials": 1 },
+      { "label": "Tier 3: VLM only", "mean_reward": 0.9456, "mean_screenshot_fp": 0.3333, "trials": 3 },
+      { "label": "Tiered: Vision + VLM", "mean_reward": 1.0, "mean_screenshot_fp": 0.0, "trials": 3 },
+      { "label": "Control: Oracle", "mean_reward": 1.0, "mean_screenshot_fp": 0.0, "trials": 1 }
+    ]
+  },
+  "mark": {
+    "type": "bar",
+    "cornerRadiusEnd": 4
+  },
+  "encoding": {
+    "y": {
+      "field": "label",
+      "type": "nominal",
+      "sort": [
+        "Control: No-op",
+        "Tier 1: Apple Vision",
+        "Tier 3: VLM only",
+        "Tiered: Vision + VLM",
+        "Control: Oracle"
+      ],
+      "title": null
+    },
+    "x": {
+      "field": "mean_reward",
+      "type": "quantitative",
+      "title": "Mean composite reward (k=3 pilot)",
+      "scale": { "domain": [0, 1] }
+    },
+    "color": {
+      "condition": {
+        "test": "datum.label === 'Tiered: Vision + VLM'",
+        "value": "#0f766e"
+      },
+      "value": "#64748b"
+    },
+    "tooltip": [
+      { "field": "label", "title": "Arm" },
+      { "field": "mean_reward", "title": "Mean reward", "format": ".4f" },
+      { "field": "mean_screenshot_fp", "title": "Mean screenshot FP", "format": ".4f" },
+      { "field": "trials", "title": "Trials" }
+    ]
+  }
+}

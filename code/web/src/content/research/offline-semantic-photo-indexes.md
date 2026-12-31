@@ -5,7 +5,9 @@ abstract: "Personal photo archives capture lived history that should never be up
 rq_id: "RQ-0130 / RQ-0132"
 status: "working-paper"
 publish_date: 2026-12-20
+updated_date: 2026-12-31
 published: true
+ro_bundle: "trip-fotos-semantic-index"
 data_boundary: "sanitized-external-ok"
 tags:
   - local-ai
@@ -83,8 +85,30 @@ A personal photo archive mixes shareable travel photography with private everyda
 
 ---
 
-## 5. Live Product Surfaces
+## 5. Published R2-Backed `trip-fotos` Example Corpus (RO-Crate 1.1)
 
+To make `RQ-0132` and `trip-fotos` directly inspectable without exposing private personal archives, the [public R2-backed RO-Crate bundle (`/research/bundles/trip-fotos-semantic-index/`)](/research/bundles/trip-fotos-semantic-index/) publishes four synthetic travel fixtures (`sanitized-external-ok`) embedded with genuine EXIF GPS coordinates and `DateTimeOriginal` headers, alongside their `ncrmro.semantics` (`v: 1`) records, Vega-Lite v6 benchmark chart, Apache Parquet table, and SHA-256 inventory.
+
+Download the four JPEGs below into any local folder and open that folder in [`/lab/trip-fotos/`](/lab/trip-fotos/) to verify offline EXIF trip clustering with zero cloud uploads:
+
+| Example Photo (R2-Backed) | EXIF GPS & Timestamp | Tier 1 Apple Vision | Tiered Vision + Local VLM (`ncrmro.semantics` v1) |
+| --- | --- | --- | --- |
+| ![Red Camellia japonica in a Kyoto temple courtyard](/research/bundles/trip-fotos-semantic-index/images/01-kyoto-camellia-courtyard.jpg) | `2026-03-18 09:14:22` · `35.0168° N, 135.6713° E` (Kyoto) | `plant`, `flower`, `outdoor` | `plant.species: ["Camellia japonica"]`, `mossy Kyoto temple courtyard`, `stone lantern` |
+| ![View from a scenic train window over Hozugawa canyon in Arashiyama](/research/bundles/trip-fotos-semantic-index/images/02-arashiyama-canyon-train.jpg) | `2026-03-18 11:42:05` · `35.0195° N, 135.6620° E` (Arashiyama) | `outdoor`, `structure`, `water` | `vintage scenic railway car window`, `forested canyon cliffs`, `emerald river valley` |
+| ![Steaming bowl of shoyu ramen on a hinoki cedar counter in Kyoto](/research/bundles/trip-fotos-semantic-index/images/03-kyoto-shoyu-ramen-counter.jpg) | `2026-03-18 13:18:40` · `35.0142° N, 135.6776° E` (Kyoto) | `food`, `bowl`, `indoor` | `food.items: ["shoyu ramen", "soft-boiled egg", "chashu pork", "scallions"]` |
+| ![Distant cattle grazing in a West Texas desert pasture near Marfa](/research/bundles/trip-fotos-semantic-index/images/04-marfa-desert-pasture-cattle.jpg) | `2026-03-24 17:36:10` · `30.3095° N, 104.0206° W` (Marfa, TX) | `outdoor`, `landscape` *(missed wildlife)* | `animal.species: ["cattle"]`, `Davis Mountains mesas at golden hour` |
+
+### Query the published benchmark table
+
+```bash
+duckdb -c "SELECT label, trials, mean_reward, mean_screenshot_fp FROM 'https://ncrmro.com/research/bundles/trip-fotos-semantic-index/data/tier_benchmark.parquet' ORDER BY mean_reward DESC;"
+```
+
+---
+
+## 6. Live Product Surfaces
+
+- **Published Example Photos & RO-Crate Bundle (R2):** [trip-fotos Semantic Index Examples (`/research/bundles/trip-fotos-semantic-index/`)](/research/bundles/trip-fotos-semantic-index/)
 - **Project Overview:** [Chronograph (Working Codename)](/projects/chronograph)
 - **Public Offline Web Demo (Zero Login):** [Try `trip-fotos` on any local photo folder (`/lab/trip-fotos/`)](/lab/trip-fotos/)
 - **Personal Trip Stories:** [/trips](/trips)

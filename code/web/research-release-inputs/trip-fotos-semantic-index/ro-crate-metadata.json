@@ -1,0 +1,113 @@
+{
+  "@context": "https://w3id.org/ro/crate/1.1/context",
+  "@graph": [
+    {
+      "@id": "ro-crate-metadata.json",
+      "@type": "CreativeWork",
+      "conformsTo": {
+        "@id": "https://w3id.org/ro/crate/1.1"
+      },
+      "about": {
+        "@id": "./"
+      }
+    },
+    {
+      "@id": "./",
+      "@type": "Dataset",
+      "name": "trip-fotos Semantic Index Examples (RQ-0132)",
+      "description": "Public synthetic travel photo fixtures with genuine EXIF GPS/timestamps, ncrmro.semantics v1 records, and three-tier offline semantic index pilot benchmark results.",
+      "datePublished": "2026-12-31",
+      "hasPart": [
+        {
+          "@id": "charts/tier-benchmark.vl.json"
+        },
+        {
+          "@id": "data/tier_benchmark.json"
+        },
+        {
+          "@id": "data/tier_benchmark.parquet"
+        },
+        {
+          "@id": "data/trip_examples.json"
+        },
+        {
+          "@id": "images/01-kyoto-camellia-courtyard.jpg"
+        },
+        {
+          "@id": "images/02-arashiyama-canyon-train.jpg"
+        },
+        {
+          "@id": "images/03-kyoto-shoyu-ramen-counter.jpg"
+        },
+        {
+          "@id": "images/04-marfa-desert-pasture-cattle.jpg"
+        },
+        {
+          "@id": "index.html"
+        },
+        {
+          "@id": "viewer.js"
+        }
+      ],
+      "citation": {
+        "@id": "https://git.ncrmro.com/ncrmro/research/issues/132"
+      }
+    },
+    {
+      "@id": "charts/tier-benchmark.vl.json",
+      "@type": "File"
+    },
+    {
+      "@id": "data/tier_benchmark.json",
+      "@type": "File"
+    },
+    {
+      "@id": "data/tier_benchmark.parquet",
+      "@type": "File"
+    },
+    {
+      "@id": "data/trip_examples.json",
+      "@type": "File"
+    },
+    {
+      "@id": "images/01-kyoto-camellia-courtyard.jpg",
+      "@type": [
+        "File",
+        "ImageObject"
+      ],
+      "encodingFormat": "image/jpeg"
+    },
+    {
+      "@id": "images/02-arashiyama-canyon-train.jpg",
+      "@type": [
+        "File",
+        "ImageObject"
+      ],
+      "encodingFormat": "image/jpeg"
+    },
+    {
+      "@id": "images/03-kyoto-shoyu-ramen-counter.jpg",
+      "@type": [
+        "File",
+        "ImageObject"
+      ],
+      "encodingFormat": "image/jpeg"
+    },
+    {
+      "@id": "images/04-marfa-desert-pasture-cattle.jpg",
+      "@type": [
+        "File",
+        "ImageObject"
+      ],
+      "encodingFormat": "image/jpeg"
+    },
+    {
+      "@id": "index.html",
+      "@type": "File"
+    },
+    {
+      "@id": "viewer.js",
+      "@type": "File"
+    }
+  ]
+}

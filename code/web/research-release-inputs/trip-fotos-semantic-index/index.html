@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>trip-fotos Semantic Index Examples · RQ-0132</title>
+<style>
+  body { font: 1rem/1.55 system-ui, -apple-system, sans-serif; max-width: 58rem; margin: 2rem auto; padding: 0 1rem; color: #182026; background: #fff; }
+  h1, h2, h3 { line-height: 1.2; }
+  a { color: #0f766e; }
+  .lede { color: #465257; max-width: 46rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.25rem 0 2rem; }
+  .btn { display: inline-block; padding: .5rem .9rem; border-radius: .375rem; border: 1px solid #cbd5e1; text-decoration: none; font-weight: 500; color: #182026; font-size: .9rem; }
+  .btn.primary { background: #182026; border-color: #182026; color: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.25rem; margin: 1.5rem 0 2rem; }
+  .card { border: 1px solid #e2e8f0; border-radius: .5rem; overflow: hidden; display: flex; flex-direction: column; }
+  .card img { width: 100%; height: auto; display: block; aspect-ratio: 3 / 2; object-fit: cover; }
+  .card-body { padding: .9rem 1rem 1rem; font-size: .88rem; display: flex; flex-direction: column; gap: .45rem; }
+  .meta { font-family: ui-monospace, SFMono-Regular, monospace; font-size: .78rem; color: #475569; }
+  .tags { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .2rem; }
+  .tag { background: #f1f5f9; color: #0f172a; padding: .15rem .45rem; border-radius: 999px; font-size: .75rem; }
+  .tag.vlm { background: #ccfbf1; color: #115e59; }
+  figure { margin: 2rem 0; }
+  figcaption { color: #465257; font-size: .9rem; margin-top: .5rem; }
+  li { margin: .35rem 0; }
+</style>
+<h1>trip-fotos Semantic Index Examples (RQ-0132)</h1>
+<p class="lede">
+  Public, R2-backed RO-Crate 1.1 example corpus for <strong>trip-fotos</strong> and <strong>RQ-0132</strong>.
+  Each JPEG below is a synthetic travel fixture (<code>sanitized-external-ok</code>, zero personal photos) embedded with genuine EXIF GPS coordinates and <code>DateTimeOriginal</code> headers.
+  Download all four into a local folder and open that folder in <a href="/lab/trip-fotos/">/lab/trip-fotos/</a> to see offline EXIF clustering on a map and timeline with zero cloud uploads.
+</p>
+<div class="actions">
+  <a class="btn primary" href="/lab/trip-fotos/">Launch trip-fotos</a>
+  <a class="btn" href="/research/offline-semantic-photo-indexes/">Read RQ-0132 Paper</a>
+  <a class="btn" href="ro-crate-metadata.json">RO-Crate 1.1 Metadata</a>
+</div>
+
+<h2>Published R2-Backed Example Trip Photos</h2>
+<div id="examples-grid" class="grid">
+  <article class="card">
+    <a href="images/01-kyoto-camellia-courtyard.jpg"><img src="images/01-kyoto-camellia-courtyard.jpg" alt="Red Camellia japonica blooming in a Kyoto temple courtyard" width="960" height="640" loading="lazy"></a>
+    <div class="card-body">
+      <strong>1. Camellia in Kyoto Temple Courtyard</strong>
+      <div class="meta">2026-03-18 09:14:22 · 35.0168° N, 135.6713° E</div>
+      <div>Tier 1 Vision: <code>plant</code>, <code>flower</code> · Tiered VLM: <code>Camellia japonica</code>, <code>stone lantern</code></div>
+      <div class="tags"><span class="tag">plant_species</span><span class="tag vlm">Camellia japonica</span><a href="images/01-kyoto-camellia-courtyard.jpg" download>Download EXIF JPEG</a></div>
+    </div>
+  </article>
+  <article class="card">
+    <a href="images/02-arashiyama-canyon-train.jpg"><img src="images/02-arashiyama-canyon-train.jpg" alt="View from a scenic train window over forested Hozugawa canyon cliffs in Arashiyama" width="960" height="640" loading="lazy"></a>
+    <div class="card-body">
+      <strong>2. Scenic Train Over Hozugawa Canyon</strong>
+      <div class="meta">2026-03-18 11:42:05 · 35.0195° N, 135.6620° E</div>
+      <div>Tier 1 Vision: <code>outdoor</code>, <code>structure</code> · Tiered VLM: <code>scenic railway window</code>, <code>forested canyon cliffs</code></div>
+      <div class="tags"><span class="tag">travel_scene</span><span class="tag vlm">canyon railway</span><a href="images/02-arashiyama-canyon-train.jpg" download>Download EXIF JPEG</a></div>
+    </div>
+  </article>
+  <article class="card">
+    <a href="images/03-kyoto-shoyu-ramen-counter.jpg"><img src="images/03-kyoto-shoyu-ramen-counter.jpg" alt="Steaming bowl of shoyu ramen with soft-boiled egg on a hinoki cedar counter in Kyoto" width="960" height="640" loading="lazy"></a>
+    <div class="card-body">
+      <strong>3. Shoyu Ramen on Hinoki Counter</strong>
+      <div class="meta">2026-03-18 13:18:40 · 35.0142° N, 135.6776° E</div>
+      <div>Tier 1 Vision: <code>food</code>, <code>bowl</code> · Tiered VLM: <code>shoyu ramen</code>, <code>soft-boiled egg</code>, <code>chashu pork</code></div>
+      <div class="tags"><span class="tag">food_dish</span><span class="tag vlm">shoyu ramen</span><a href="images/03-kyoto-shoyu-ramen-counter.jpg" download>Download EXIF JPEG</a></div>
+    </div>
+  </article>
+  <article class="card">
+    <a href="images/04-marfa-desert-pasture-cattle.jpg"><img src="images/04-marfa-desert-pasture-cattle.jpg" alt="Distant cattle grazing across golden West Texas high-desert pastureland near Marfa" width="960" height="640" loading="lazy"></a>
+    <div class="card-body">
+      <strong>4. Cattle in West Texas High-Desert Pasture</strong>
+      <div class="meta">2026-03-24 17:36:10 · 30.3095° N, 104.0206° W</div>
+      <div>Tier 1 Vision: <code>outdoor</code>, <code>landscape</code> (missed wildlife) · Tiered VLM: <code>cattle</code>, <code>Davis Mountains mesas</code></div>
+      <div class="tags"><span class="tag">animal_wildlife</span><span class="tag vlm">cattle</span><a href="images/04-marfa-desert-pasture-cattle.jpg" download>Download EXIF JPEG</a></div>
+    </div>
+  </article>
+</div>
+
+<h2>Three-Tier Offline Semantic Benchmark (RQ-0132 Pilot)</h2>
+<figure>
+  <div id="benchmark"></div>
+  <figcaption>Pinned <code>k=3</code> non-Harbor pilot benchmark from <code>ncrmro/evals@f14c6444</code> (<code>results/dag/offline-photo-semantics/conclusion.json</code>). Pairing Apple Vision as a Layer-1 screenshot gate with local VLM extraction eliminated the 0.3333 screenshot false-positive rate of VLM-only runs while preserving species and wildlife recall.</figcaption>
+</figure>
+
+<h2>Download Data, Schema &amp; Verification</h2>
+<ul>
+  <li>Example corpus &amp; <code>ncrmro.semantics</code> v1 records: <a href="data/trip_examples.json">JSON</a></li>
+  <li>Benchmark arms: <a href="data/tier_benchmark.parquet">Parquet</a> · <a href="data/tier_benchmark.json">JSON</a> · <a href="charts/tier-benchmark.vl.json">Vega-Lite v6</a></li>
+  <li>Integrity &amp; provenance: <a href="ro-crate-metadata.json">RO-Crate metadata</a> · <a href="bundle-manifest.json">Release manifest</a> · <a href="SHA256SUMS">SHA256SUMS</a></li>
+</ul>
+
+<script defer src="https://cdn.jsdelivr.net/npm/vega@6.2.0/build/vega.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/vega-lite@6.4.1/build/vega-lite.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/vega-embed@7.1.0/build/vega-embed.min.js"></script>
+<script defer src="viewer.js"></script>
+</html>

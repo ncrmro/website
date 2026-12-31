@@ -1,0 +1,55 @@
+{
+  "slug": "trip-fotos-semantic-index",
+  "public_redacted": true,
+  "research_question": "RQ-0132",
+  "data_boundary": "sanitized-external-ok",
+  "source_digests": {
+    "ncrmro/evals@f14c6444:results/dag/offline-photo-semantics/conclusion.json": "f14c6444d53441cb74545b800da69483be2f6ec2"
+  },
+  "artifacts": [
+    {
+      "rel_path": "charts/tier-benchmark.vl.json",
+      "sha256": "cf7aebe59cb42f78a4494b85c2c1322089b74352bc505bcf353fc5c099a8d307"
+    },
+    {
+      "rel_path": "data/tier_benchmark.json",
+      "sha256": "12d17fe430be8840168a5896cbdcdf9b31eaa29c00a513686f8a100aad3e10b9"
+    },
+    {
+      "rel_path": "data/tier_benchmark.parquet",
+      "sha256": "ccae267ad001c3aafb045c550414b6ea23305cb71bf87556de32ff87321dd589"
+    },
+    {
+      "rel_path": "data/trip_examples.json",
+      "sha256": "28bf98230d11f05248cb8c117ddfe449832f2620445975030ad3b81ee4021503"
+    },
+    {
+      "rel_path": "images/01-kyoto-camellia-courtyard.jpg",
+      "sha256": "dabec6c89423ceae031e69312d8f66dd27fc59534b717cf139a575229e531ce2"
+    },
+    {
+      "rel_path": "images/02-arashiyama-canyon-train.jpg",
+      "sha256": "92aa777ed8730f5ed3a2b2cf7f1a99fa5a619cb1c5c2a606cf8163236bf88a7f"
+    },
+    {
+      "rel_path": "images/03-kyoto-shoyu-ramen-counter.jpg",
+      "sha256": "e1e6fa98f3a10f6181258b7ba8c1ea78947bc2116e53f6cd287efb5719880541"
+    },
+    {
+      "rel_path": "images/04-marfa-desert-pasture-cattle.jpg",
+      "sha256": "2ac704a3ef4c6e95598da9f35c81634b130809f984336222fbe60ec7394a8618"
+    },
+    {
+      "rel_path": "index.html",
+      "sha256": "32415321fa8a93a75c1654794627c194560fb6bfac42ef2d8e2d3ecdf2c0388b"
+    },
+    {
+      "rel_path": "ro-crate-metadata.json",
+      "sha256": "97458a36ff8e84f4a9ab1e8d0e592490a0ba030000918d812eb4a0ef6f1f80bb"
+    },
+    {
+      "rel_path": "viewer.js",
+      "sha256": "a3a0345345b61b38bb8924ec6a72b4cf8007856c1127ea2a93054a9d52f68129"
+    }
+  ]
+}

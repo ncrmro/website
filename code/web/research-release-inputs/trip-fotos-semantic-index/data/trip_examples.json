@@ -1,0 +1,155 @@
+{
+  "schema": "ncrmro.trip-fotos.examples.v1",
+  "research_question": "RQ-0132",
+  "data_boundary": "sanitized-external-ok",
+  "synthetic_fixtures": true,
+  "note": "All four JPEG images are synthetic travel fixtures embedded with genuine EXIF GPS and DateTimeOriginal headers so they can be downloaded into a local folder and clustered directly inside /lab/trip-fotos/ with zero private personal photos exposed.",
+  "trips": [
+    {
+      "trip_id": "kyoto-arashiyama-2026-03-18",
+      "title": "Arashiyama & Kyoto Courtyard Day",
+      "region": "Kyoto, Japan",
+      "start_day": "2026-03-18",
+      "end_day": "2026-03-18",
+      "photo_count": 3
+    },
+    {
+      "trip_id": "marfa-west-texas-2026-03-24",
+      "title": "Marfa High-Desert Pasture",
+      "region": "Marfa, Texas, USA",
+      "start_day": "2026-03-24",
+      "end_day": "2026-03-24",
+      "photo_count": 1
+    }
+  ],
+  "photos": [
+    {
+      "id": "01-kyoto-camellia-courtyard.jpg",
+      "rel_path": "images/01-kyoto-camellia-courtyard.jpg",
+      "trip_id": "kyoto-arashiyama-2026-03-18",
+      "title": "Camellia in Kyoto Temple Courtyard",
+      "category": "plant_species",
+      "exif": {
+        "timestamp": "2026-03-18T09:14:22",
+        "day": "2026-03-18",
+        "lat": 35.0168,
+        "lon": 135.6713
+      },
+      "tier1_apple_vision": {
+        "is_screenshot": false,
+        "labels": ["plant", "flower", "outdoor", "foliage"],
+        "species_hit": false
+      },
+      "tiered_semantics_v1": {
+        "v": 1,
+        "tier": "tiered_vision_plus_vlm",
+        "model": "VNClassifyImageRequest + qwen3-vl-8b",
+        "is_screenshot": false,
+        "faces": { "count": 0, "named_people": [] },
+        "categories": {
+          "plant": { "present": true, "species": ["Camellia japonica"] },
+          "animal": { "present": false, "species": [] },
+          "food": { "present": false, "items": [] }
+        },
+        "scenes": ["blooming red camellia flower", "mossy Kyoto temple courtyard", "stone lantern"],
+        "confidence": "high"
+      }
+    },
+    {
+      "id": "02-arashiyama-canyon-train.jpg",
+      "rel_path": "images/02-arashiyama-canyon-train.jpg",
+      "trip_id": "kyoto-arashiyama-2026-03-18",
+      "title": "Scenic Train Over Hozugawa Canyon",
+      "category": "travel_scene",
+      "exif": {
+        "timestamp": "2026-03-18T11:42:05",
+        "day": "2026-03-18",
+        "lat": 35.0195,
+        "lon": 135.662
+      },
+      "tier1_apple_vision": {
+        "is_screenshot": false,
+        "labels": ["outdoor", "structure", "water", "trees"],
+        "species_hit": false
+      },
+      "tiered_semantics_v1": {
+        "v": 1,
+        "tier": "tiered_vision_plus_vlm",
+        "model": "VNClassifyImageRequest + qwen3-vl-8b",
+        "is_screenshot": false,
+        "faces": { "count": 0, "named_people": [] },
+        "categories": {
+          "plant": { "present": true, "species": [] },
+          "animal": { "present": false, "species": [] },
+          "food": { "present": false, "items": [] }
+        },
+        "scenes": ["vintage scenic railway car window", "forested canyon cliffs", "emerald river valley"],
+        "confidence": "high"
+      }
+    },
+    {
+      "id": "03-kyoto-shoyu-ramen-counter.jpg",
+      "rel_path": "images/03-kyoto-shoyu-ramen-counter.jpg",
+      "trip_id": "kyoto-arashiyama-2026-03-18",
+      "title": "Shoyu Ramen on Hinoki Counter",
+      "category": "food_dish",
+      "exif": {
+        "timestamp": "2026-03-18T13:18:40",
+        "day": "2026-03-18",
+        "lat": 35.0142,
+        "lon": 135.6776
+      },
+      "tier1_apple_vision": {
+        "is_screenshot": false,
+        "labels": ["food", "bowl", "indoor"],
+        "species_hit": false
+      },
+      "tiered_semantics_v1": {
+        "v": 1,
+        "tier": "tiered_vision_plus_vlm",
+        "model": "VNClassifyImageRequest + qwen3-vl-8b",
+        "is_screenshot": false,
+        "faces": { "count": 0, "named_people": [] },
+        "categories": {
+          "plant": { "present": false, "species": [] },
+          "animal": { "present": false, "species": [] },
+          "food": { "present": true, "items": ["shoyu ramen", "soft-boiled egg", "chashu pork", "scallions"] }
+        },
+        "scenes": ["quiet Kyoto ramen shop", "hinoki cedar counter"],
+        "confidence": "high"
+      }
+    },
+    {
+      "id": "04-marfa-desert-pasture-cattle.jpg",
+      "rel_path": "images/04-marfa-desert-pasture-cattle.jpg",
+      "trip_id": "marfa-west-texas-2026-03-24",
+      "title": "Cattle in West Texas High-Desert Pasture",
+      "category": "animal_wildlife",
+      "exif": {
+        "timestamp": "2026-03-24T17:36:10",
+        "day": "2026-03-24",
+        "lat": 30.3095,
+        "lon": -104.0206
+      },
+      "tier1_apple_vision": {
+        "is_screenshot": false,
+        "labels": ["outdoor", "landscape", "sky", "dry grass"],
+        "species_hit": false
+      },
+      "tiered_semantics_v1": {
+        "v": 1,
+        "tier": "tiered_vision_plus_vlm",
+        "model": "VNClassifyImageRequest + qwen3-vl-8b",
+        "is_screenshot": false,
+        "faces": { "count": 0, "named_people": [] },
+        "categories": {
+          "plant": { "present": true, "species": ["mesquite", "bunchgrass"] },
+          "animal": { "present": true, "species": ["cattle"] },
+          "food": { "present": false, "items": [] }
+        },
+        "scenes": ["West Texas high-desert pastureland", "Davis Mountains mesas at golden hour", "cedar fence line"],
+        "confidence": "high"
+      }
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+[
+  {
+    "arm": "nop",
+    "label": "Control: No-op",
+    "trials": 1,
+    "mean_reward": 0.0,
+    "mean_screenshot_fp": 0.0,
+    "species_hits": 0,
+    "animal_tp": 0
+  },
+  {
+    "arm": "tier1_apple_vision",
+    "label": "Tier 1: Apple Vision (ANE)",
+    "trials": 1,
+    "mean_reward": 0.6198,
+    "mean_screenshot_fp": 0.0,
+    "species_hits": 0,
+    "animal_tp": 0
+  },
+  {
+    "arm": "tier3_vlm_only",
+    "label": "Tier 3: Workstation VLM only",
+    "trials": 3,
+    "mean_reward": 0.9456,
+    "mean_screenshot_fp": 0.3333,
+    "species_hits": 1,
+    "animal_tp": 1
+  },
+  {
+    "arm": "tiered_vision_plus_vlm",
+    "label": "Tiered: Vision Gate + Local VLM",
+    "trials": 3,
+    "mean_reward": 1.0,
+    "mean_screenshot_fp": 0.0,
+    "species_hits": 1,
+    "animal_tp": 1
+  },
+  {
+    "arm": "oracle",
+    "label": "Control: Oracle",
+    "trials": 1,
+    "mean_reward": 1.0,
+    "mean_screenshot_fp": 0.0,
+    "species_hits": 1,
+    "animal_tp": 1
+  }
+]
