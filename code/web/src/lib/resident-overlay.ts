@@ -47,3 +47,38 @@ export function resolveAdminOverlayConfig(opts: {
     mode: "always",
   };
 }
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+export function renderAdminOverlayScript(config: AdminOverlayConfig): string {
+  const attrs = [
+    `async`,
+    `data-ks-resident-overlay="true"`,
+    `src="${escapeHtmlAttr(config.loaderUrl)}"`,
+  ];
+  if (config.apiBase) {
+    attrs.push(`data-api-base="${escapeHtmlAttr(config.apiBase)}"`);
+  }
+  attrs.push(`data-mode="${escapeHtmlAttr(config.mode)}"`);
+  return `<script ${attrs.join(" ")}></script>`;
+}
+
+export function injectAdminOverlayHtml(html: string, config: AdminOverlayConfig): string {
+  if (html.includes('data-ks-resident-overlay="true"') || html.includes(config.loaderUrl)) {
+    return html;
+  }
+  const tag = renderAdminOverlayScript(config);
+  if (/<\/head>/i.test(html)) {
+    return html.replace(/<\/head>/i, `${tag}</head>`);
+  }
+  if (/<\/body>/i.test(html)) {
+    return html.replace(/<\/body>/i, `${tag}</body>`);
+  }
+  return `${html}\n${tag}`;
+}

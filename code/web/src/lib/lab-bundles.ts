@@ -45,6 +45,11 @@ export const LAB_MIME_TYPES: Record<string, string> = {
 	".pdf": "application/pdf",
 };
 
+import {
+	injectAdminOverlayHtml,
+	type AdminOverlayConfig,
+} from "./resident-overlay.ts";
+
 export interface LabBundleObject {
 	body: ReadableStream | ArrayBuffer | Uint8Array | string | null;
 	contentType?: string;
@@ -629,8 +634,9 @@ export async function handleLabBundleRequest(params: {
 	rawPath: string | undefined;
 	store: LabBundleStore | null;
 	prefix?: string;
+	adminOverlay?: AdminOverlayConfig | null;
 }): Promise<Response> {
-	const { request, slug, rawPath, store } = params;
+	const { request, slug, rawPath, store, adminOverlay = null } = params;
 	const method = request.method.toUpperCase();
 	if (method !== "GET" && method !== "HEAD") {
 		return new Response("Method Not Allowed", {
@@ -708,14 +714,34 @@ export async function handleLabBundleRequest(params: {
 		? matchedKey.slice(keyPrefix.length + 1)
 		: matchedKey;
 
+	const mimeType = resolveLabMimeType(relKey, matchedObject.contentType);
+	const injectOverlay = Boolean(adminOverlay && mimeType.startsWith("text/html"));
+
 	const headers = new Headers();
-	headers.set("Content-Type", resolveLabMimeType(relKey, matchedObject.contentType));
-	headers.set("Cache-Control", resolveLabCacheControl(relKey));
+	headers.set("Content-Type", mimeType);
+	headers.set("Cache-Control", injectOverlay ? "private, no-store" : resolveLabCacheControl(relKey));
 	headers.set("X-Content-Type-Options", "nosniff");
 	headers.set("X-Lab-Bundle-Store", store.kind);
+	if (injectOverlay) {
+		headers.set("Vary", "Cookie");
+	}
 
 	if (isServiceWorkerKey(relKey)) {
 		headers.set("Service-Worker-Allowed", canonicalRoot);
+	}
+
+	if (injectOverlay && adminOverlay) {
+		if (method === "HEAD") {
+			if (matchedObject.body && typeof (matchedObject.body as ReadableStream).cancel === "function") {
+				await (matchedObject.body as ReadableStream).cancel();
+			}
+			return new Response(null, { status: 200, headers });
+		}
+		const html = await new Response(matchedObject.body as BodyInit | null).text();
+		return new Response(injectAdminOverlayHtml(html, adminOverlay), {
+			status: 200,
+			headers,
+		});
 	}
 
 	const etag = normalizeEtag(matchedObject.etag);
