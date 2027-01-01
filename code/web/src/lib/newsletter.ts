@@ -41,6 +41,13 @@ export interface AnalyticsEvent {
   };
 }
 
+export interface SubscribeOptions {
+  now?: () => Date;
+  createId?: () => string;
+  turnstileSecret?: string;
+  fetchImpl?: typeof fetch;
+}
+
 export interface UnsubscribeOptions {
   secret?: string;
   now?: () => Date;
@@ -53,6 +60,8 @@ export interface UnsubscribeOptions {
 const NO_STORE_HEADERS = {
   "Cache-Control": "private, no-store",
 } as const;
+
+const TURNSTILE_SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 const LOCAL_PART_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
 const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -268,10 +277,45 @@ async function parseRequestBody(request: Request): Promise<Record<string, unknow
   return null;
 }
 
+export async function verifyTurnstileToken(
+  token: string,
+  secret: string,
+  remoteIp?: string | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true } | { ok: false; reason: "missing" | "invalid" | "unavailable" }> {
+  const trimmedToken = token.trim();
+  if (!trimmedToken) {
+    return { ok: false, reason: "missing" };
+  }
+
+  const form = new URLSearchParams();
+  form.set("secret", secret);
+  form.set("response", trimmedToken);
+  if (remoteIp && remoteIp.trim()) {
+    form.set("remoteip", remoteIp.trim());
+  }
+
+  try {
+    const resp = await fetchImpl(TURNSTILE_SITEVERIFY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) {
+      return { ok: false, reason: "unavailable" };
+    }
+    const payload = (await resp.json().catch(() => null)) as { success?: boolean } | null;
+    return payload?.success === true ? { ok: true } : { ok: false, reason: "invalid" };
+  } catch {
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
 export async function handleSubscribeRequest(
   request: Request,
   db: NewsletterDatabase | undefined,
-  options?: { now?: () => Date; createId?: () => string },
+  options?: SubscribeOptions,
 ): Promise<Response> {
   const rawBody = await parseRequestBody(request);
   if (!rawBody) {
@@ -292,6 +336,32 @@ export async function handleSubscribeRequest(
       { ok: false, error: "Please enter a valid email address." },
       { status: 400, headers: NO_STORE_HEADERS },
     );
+  }
+
+  const turnstileSecret = options?.turnstileSecret?.trim();
+  if (turnstileSecret) {
+    const turnstileToken = readString(
+      rawBody["cf-turnstile-response"] ?? rawBody.turnstile_token,
+    ).trim();
+    const remoteIp = request.headers.get("CF-Connecting-IP");
+    const verification = await verifyTurnstileToken(
+      turnstileToken,
+      turnstileSecret,
+      remoteIp,
+      options?.fetchImpl,
+    );
+    if (!verification.ok) {
+      if (verification.reason === "unavailable") {
+        return Response.json(
+          { ok: false, error: "Verification service unavailable. Please try again." },
+          { status: 503, headers: NO_STORE_HEADERS },
+        );
+      }
+      return Response.json(
+        { ok: false, error: "Please complete the verification check." },
+        { status: 400, headers: NO_STORE_HEADERS },
+      );
+    }
   }
 
   if (!db) {

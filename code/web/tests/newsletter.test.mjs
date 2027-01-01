@@ -566,3 +566,73 @@ test("sessionStorage attribution helper persists first-touch UTMs with zero PII 
     },
   );
 });
+
+test("POST /api/subscribe enforces Turnstile verification when turnstileSecret is configured", async () => {
+  const { d1: db, sqlite } = createTestD1();
+
+  // Missing token -> 400
+  const missingResp = await handleSubscribeRequest(
+    new Request("https://ncrmro.com/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "bot@example.com" }),
+    }),
+    db,
+    { turnstileSecret: "test-secret" },
+  );
+  assert.equal(missingResp.status, 400);
+
+  // Invalid token -> 400 and no DB write
+  const invalidResp = await handleSubscribeRequest(
+    new Request("https://ncrmro.com/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.10" },
+      body: JSON.stringify({ email: "bot@example.com", "cf-turnstile-response": "bad-token" }),
+    }),
+    db,
+    {
+      turnstileSecret: "test-secret",
+      fetchImpl: async () => Response.json({ success: false }),
+    },
+  );
+  assert.equal(invalidResp.status, 400);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) as n FROM newsletter_subscribers").get().n, 0);
+
+  // Upstream failure -> 503
+  const downResp = await handleSubscribeRequest(
+    new Request("https://ncrmro.com/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "human@example.com", "cf-turnstile-response": "ok-token" }),
+    }),
+    db,
+    {
+      turnstileSecret: "test-secret",
+      fetchImpl: async () => new Response("error", { status: 502 }),
+    },
+  );
+  assert.equal(downResp.status, 503);
+
+  // Valid token -> 200 and writes to D1
+  let seenBody = "";
+  const okResp = await handleSubscribeRequest(
+    new Request("https://ncrmro.com/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.10" },
+      body: JSON.stringify({ email: "human@example.com", "cf-turnstile-response": "valid-token" }),
+    }),
+    db,
+    {
+      turnstileSecret: "test-secret",
+      fetchImpl: async (_url, init) => {
+        seenBody = String(init?.body ?? "");
+        return Response.json({ success: true });
+      },
+    },
+  );
+  assert.equal(okResp.status, 200);
+  assert.ok(seenBody.includes("secret=test-secret"));
+  assert.ok(seenBody.includes("response=valid-token"));
+  assert.ok(seenBody.includes("remoteip=203.0.113.10"));
+  assert.equal(sqlite.prepare("SELECT COUNT(*) as n FROM newsletter_subscribers").get().n, 1);
+});

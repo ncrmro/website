@@ -4,5 +4,7 @@ import { handleSubscribeRequest } from "../../lib/newsletter";
 
 export const POST: APIRoute = async ({ request, cache }) => {
   cache.set(false);
-  return handleSubscribeRequest(request, env.MCP_AUTH);
+  return handleSubscribeRequest(request, env.MCP_AUTH, {
+    turnstileSecret: env.TURNSTILE_SECRET_KEY,
+  });
 };

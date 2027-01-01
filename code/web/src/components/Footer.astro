@@ -1,5 +1,8 @@
 ---
+import { env } from "cloudflare:workers";
+
 const year = new Date().getFullYear();
+const turnstileSiteKey = (env.TURNSTILE_SITE_KEY ?? "").trim();
 ---
 <footer class="mt-14 w-full border-t border-gray-200 pt-6 pb-8 text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400 md:max-w-3xl">
 	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -13,36 +16,49 @@ const year = new Date().getFullYear();
 			method="post"
 			action="/api/subscribe"
 			data-newsletter-form
-			class="flex flex-col gap-2 sm:flex-row sm:items-center"
+			class="flex flex-col gap-2"
 		>
-			<label for="footer-newsletter-email" class="sr-only">Email address</label>
-			<input
-				id="footer-newsletter-email"
-				name="email"
-				type="email"
-				required
-				autocomplete="email"
-				placeholder="you@example.com"
-				class="w-full rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-slate-500 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 sm:w-56"
-			/>
-			<input
-				name="website"
-				type="text"
-				tabindex="-1"
-				autocomplete="off"
-				aria-hidden="true"
-				class="sr-only"
-			/>
-			<input type="hidden" name="surface" value="site_newsletter" />
-			<input type="hidden" name="segment" value="newsletter" />
-			<button
-				type="submit"
-				class="cursor-pointer rounded border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
-			>
-				Subscribe
-			</button>
+			<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+				<label for="footer-newsletter-email" class="sr-only">Email address</label>
+				<input
+					id="footer-newsletter-email"
+					name="email"
+					type="email"
+					required
+					autocomplete="email"
+					placeholder="you@example.com"
+					class="w-full rounded border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-slate-500 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 sm:w-56"
+				/>
+				<input
+					name="website"
+					type="text"
+					tabindex="-1"
+					autocomplete="off"
+					aria-hidden="true"
+					class="sr-only"
+				/>
+				<input type="hidden" name="surface" value="site_newsletter" />
+				<input type="hidden" name="segment" value="newsletter" />
+				<button
+					type="submit"
+					class="cursor-pointer rounded border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+				>
+					Subscribe
+				</button>
+			</div>
+			{turnstileSiteKey && (
+				<div
+					class="cf-turnstile"
+					data-sitekey={turnstileSiteKey}
+					data-appearance="interaction-only"
+					data-theme="auto"
+				/>
+			)}
 		</form>
 	</div>
+	{turnstileSiteKey && (
+		<script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+	)}
 	<p
 		data-newsletter-status
 		role="status"
@@ -63,6 +79,9 @@ const year = new Date().getFullYear();
 			posthog?: {
 				capture?: (event: string, properties?: Record<string, unknown>) => void;
 			};
+			turnstile?: {
+				reset?: (widget?: string | HTMLElement) => void;
+			};
 		}
 	}
 
@@ -81,6 +100,7 @@ const year = new Date().getFullYear();
 				const website = String(data.get("website") ?? "");
 				const surface = String(data.get("surface") ?? "site_newsletter");
 				const segment = String(data.get("segment") ?? "newsletter");
+				const turnstileToken = String(data.get("cf-turnstile-response") ?? "").trim();
 				const attribution = getCurrentAttribution();
 				const formReleaseId = String(data.get("release_id") ?? "").trim();
 				const releaseId = formReleaseId || attribution.release_id;
@@ -97,6 +117,7 @@ const year = new Date().getFullYear();
 							segment,
 							surface,
 							website,
+							...(turnstileToken ? { "cf-turnstile-response": turnstileToken } : {}),
 							...(attribution.utm_source ? { utm_source: attribution.utm_source } : {}),
 							...(attribution.utm_medium ? { utm_medium: attribution.utm_medium } : {}),
 							...(attribution.utm_campaign ? { utm_campaign: attribution.utm_campaign } : {}),
@@ -114,6 +135,7 @@ const year = new Date().getFullYear();
 						if (status) {
 							status.textContent = payload?.error ?? "Unable to subscribe right now.";
 						}
+						window.turnstile?.reset?.();
 						return;
 					}
 
@@ -130,8 +152,10 @@ const year = new Date().getFullYear();
 					}
 
 					form.reset();
+					window.turnstile?.reset?.();
 					if (status) status.textContent = "Subscribed.";
 				} catch {
+					window.turnstile?.reset?.();
 					if (status) status.textContent = "Unable to subscribe right now.";
 				} finally {
 					if (submitButton) submitButton.disabled = false;

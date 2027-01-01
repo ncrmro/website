@@ -5,6 +5,8 @@ interface Env {
  AUTH_GOOGLE_ID?: string;
  AUTH_GOOGLE_SECRET?: string;
  NEWSLETTER_UNSUBSCRIBE_SECRET?: string;
+ TURNSTILE_SITE_KEY?: string;
+ TURNSTILE_SECRET_KEY?: string;
  POSTHOG_KEY?: string;
  POSTHOG_HOST?: string;
  LAB_BUNDLES?: R2Bucket;
