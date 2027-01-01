@@ -45,6 +45,8 @@ export interface SubscribeOptions {
   now?: () => Date;
   createId?: () => string;
   turnstileSecret?: string;
+  allowBypassTurnstile?: boolean;
+  expectedHostname?: string;
   fetchImpl?: typeof fetch;
 }
 
@@ -282,6 +284,7 @@ export async function verifyTurnstileToken(
   secret: string,
   remoteIp?: string | null,
   fetchImpl: typeof fetch = fetch,
+  expectedHostname?: string,
 ): Promise<{ ok: true } | { ok: false; reason: "missing" | "invalid" | "unavailable" }> {
   const trimmedToken = token.trim();
   if (!trimmedToken) {
@@ -305,8 +308,21 @@ export async function verifyTurnstileToken(
     if (!resp.ok) {
       return { ok: false, reason: "unavailable" };
     }
-    const payload = (await resp.json().catch(() => null)) as { success?: boolean } | null;
-    return payload?.success === true ? { ok: true } : { ok: false, reason: "invalid" };
+    const payload = (await resp.json().catch(() => null)) as {
+      success?: boolean;
+      hostname?: string;
+    } | null;
+    if (payload?.success !== true) {
+      return { ok: false, reason: "invalid" };
+    }
+    if (
+      expectedHostname &&
+      payload.hostname &&
+      payload.hostname.toLowerCase() !== expectedHostname.toLowerCase()
+    ) {
+      return { ok: false, reason: "invalid" };
+    }
+    return { ok: true };
   } catch {
     return { ok: false, reason: "unavailable" };
   }
@@ -338,8 +354,14 @@ export async function handleSubscribeRequest(
     );
   }
 
-  const turnstileSecret = options?.turnstileSecret?.trim();
-  if (turnstileSecret) {
+  const turnstileSecret = options?.turnstileSecret?.trim() ?? "";
+  if (!options?.allowBypassTurnstile) {
+    if (!turnstileSecret) {
+      return Response.json(
+        { ok: false, error: "Verification is not configured." },
+        { status: 503, headers: NO_STORE_HEADERS },
+      );
+    }
     const turnstileToken = readString(
       rawBody["cf-turnstile-response"] ?? rawBody.turnstile_token,
     ).trim();
@@ -349,6 +371,7 @@ export async function handleSubscribeRequest(
       turnstileSecret,
       remoteIp,
       options?.fetchImpl,
+      options?.expectedHostname,
     );
     if (!verification.ok) {
       if (verification.reason === "unavailable") {
@@ -359,7 +382,7 @@ export async function handleSubscribeRequest(
       }
       return Response.json(
         { ok: false, error: "Please complete the verification check." },
-        { status: 400, headers: NO_STORE_HEADERS },
+        { status: 403, headers: NO_STORE_HEADERS },
       );
     }
   }

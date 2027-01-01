@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -105,7 +106,7 @@ test("POST /api/subscribe persists attribution fields, upserts idempotently, and
       }),
     }),
     d1,
-    { now: () => timestamps[idx++], createId: () => "sub-1" },
+    { allowBypassTurnstile: true, now: () => timestamps[idx++], createId: () => "sub-1" },
   );
 
   assert.equal(first.status, 200);
@@ -126,7 +127,7 @@ test("POST /api/subscribe persists attribution fields, upserts idempotently, and
       }),
     }),
     d1,
-    { now: () => timestamps[idx++], createId: () => "sub-2" },
+    { allowBypassTurnstile: true, now: () => timestamps[idx++], createId: () => "sub-2" },
   );
 
   assert.equal(second.status, 200);
@@ -182,7 +183,7 @@ test("POST /api/subscribe preserves existing first-touch UTMs when re-subscribin
       }),
     }),
     d1,
-    { now: () => timestamps[idx++], createId: () => "sub-ft-1" },
+    { allowBypassTurnstile: true, now: () => timestamps[idx++], createId: () => "sub-ft-1" },
   );
   assert.equal(first.status, 200);
 
@@ -202,7 +203,7 @@ test("POST /api/subscribe preserves existing first-touch UTMs when re-subscribin
       }),
     }),
     d1,
-    { now: () => timestamps[idx++], createId: () => "sub-ft-2" },
+    { allowBypassTurnstile: true, now: () => timestamps[idx++], createId: () => "sub-ft-2" },
   );
   assert.equal(second.status, 200);
 
@@ -243,6 +244,7 @@ test("POST /api/subscribe accepts form-encoded body", async () => {
       body,
     }),
     d1,
+    { allowBypassTurnstile: true },
   );
 
   assert.equal(res.status, 200);
@@ -279,6 +281,7 @@ test("POST /api/subscribe silently accepts honeypot without writing to D1", asyn
       }),
     }),
     d1,
+    { allowBypassTurnstile: true },
   );
 
   assert.equal(res.status, 200);
@@ -300,6 +303,7 @@ test("POST /api/subscribe rejects invalid email and malformed body with 400", as
       body: JSON.stringify({ email: "not-valid" }),
     }),
     d1,
+    { allowBypassTurnstile: true },
   );
   assert.equal(badEmail.status, 400);
   assert.equal((await badEmail.json()).ok, false);
@@ -311,6 +315,7 @@ test("POST /api/subscribe rejects invalid email and malformed body with 400", as
       body: "{bad",
     }),
     d1,
+    { allowBypassTurnstile: true },
   );
   assert.equal(badJson.status, 400);
   assert.equal((await badJson.json()).ok, false);
@@ -338,7 +343,7 @@ test("GET /api/unsubscribe verifies signed token, updates consent/unsubscribed_a
       }),
     }),
     d1,
-    { now: () => new Date("2026-06-01T12:00:00.000Z"), createId: () => "sub-unsub-1" },
+    { allowBypassTurnstile: true, now: () => new Date("2026-06-01T12:00:00.000Z"), createId: () => "sub-unsub-1" },
   );
 
   const token = await createUnsubscribeToken({ id: "sub-unsub-1" }, secret);
@@ -357,7 +362,7 @@ test("GET /api/unsubscribe verifies signed token, updates consent/unsubscribed_a
       headers: { Accept: "application/json" },
     }),
     d1,
-    {
+    { allowBypassTurnstile: true,
       secret,
       now: () => new Date("2026-06-03T09:15:00.000Z"),
       posthogKey: "phc_test_key",
@@ -422,7 +427,7 @@ test("POST /api/unsubscribe supports RFC 8058 one-click List-Unsubscribe-Post", 
       }),
     }),
     d1,
-    { now: () => new Date("2026-06-01T12:00:00.000Z"), createId: () => "sub-8058" },
+    { allowBypassTurnstile: true, now: () => new Date("2026-06-01T12:00:00.000Z"), createId: () => "sub-8058" },
   );
 
   // Token bound to normalized email
@@ -436,7 +441,7 @@ test("POST /api/unsubscribe supports RFC 8058 one-click List-Unsubscribe-Post", 
       body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }),
     }),
     d1,
-    {
+    { allowBypassTurnstile: true,
       secret,
       now: () => new Date("2026-06-04T10:00:00.000Z"),
       onEvent: (ev) => events.push(ev),
@@ -476,7 +481,7 @@ test("unsubscribe rejects tampered, wrong-secret, and missing tokens with 400 wi
       }),
     }),
     d1,
-    { now: () => new Date("2026-06-01T12:00:00.000Z"), createId: () => "sub-protected" },
+    { allowBypassTurnstile: true, now: () => new Date("2026-06-01T12:00:00.000Z"), createId: () => "sub-protected" },
   );
 
   const validToken = await createUnsubscribeToken({ id: "sub-protected" }, secret);
@@ -567,10 +572,21 @@ test("sessionStorage attribution helper persists first-touch UTMs with zero PII 
   );
 });
 
-test("POST /api/subscribe enforces Turnstile verification when turnstileSecret is configured", async () => {
+test("POST /api/subscribe fails closed on missing secret (503) and invalid Turnstile token (403)", async () => {
   const { d1: db, sqlite } = createTestD1();
 
-  // Missing token -> 400
+  // Fail closed when Turnstile secret is missing in production (allowBypassTurnstile not set)
+  const unconfiguredResp = await handleSubscribeRequest(
+    new Request("https://ncrmro.com/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "human@example.com", "cf-turnstile-response": "tok" }),
+    }),
+    db,
+  );
+  assert.equal(unconfiguredResp.status, 503);
+
+  // Missing token -> 403
   const missingResp = await handleSubscribeRequest(
     new Request("https://ncrmro.com/api/subscribe", {
       method: "POST",
@@ -580,9 +596,9 @@ test("POST /api/subscribe enforces Turnstile verification when turnstileSecret i
     db,
     { turnstileSecret: "test-secret" },
   );
-  assert.equal(missingResp.status, 400);
+  assert.equal(missingResp.status, 403);
 
-  // Invalid token -> 400 and no DB write
+  // Invalid token -> 403 and no DB write
   const invalidResp = await handleSubscribeRequest(
     new Request("https://ncrmro.com/api/subscribe", {
       method: "POST",
@@ -595,8 +611,24 @@ test("POST /api/subscribe enforces Turnstile verification when turnstileSecret i
       fetchImpl: async () => Response.json({ success: false }),
     },
   );
-  assert.equal(invalidResp.status, 400);
+  assert.equal(invalidResp.status, 403);
   assert.equal(sqlite.prepare("SELECT COUNT(*) as n FROM newsletter_subscribers").get().n, 0);
+
+  // Hostname mismatch -> 403
+  const mismatchResp = await handleSubscribeRequest(
+    new Request("https://ncrmro.com/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "bot@example.com", "cf-turnstile-response": "other-host" }),
+    }),
+    db,
+    {
+      turnstileSecret: "test-secret",
+      expectedHostname: "ncrmro.com",
+      fetchImpl: async () => Response.json({ success: true, hostname: "evil.example" }),
+    },
+  );
+  assert.equal(mismatchResp.status, 403);
 
   // Upstream failure -> 503
   const downResp = await handleSubscribeRequest(
@@ -613,7 +645,7 @@ test("POST /api/subscribe enforces Turnstile verification when turnstileSecret i
   );
   assert.equal(downResp.status, 503);
 
-  // Valid token -> 200 and writes to D1
+  // Valid token + matching hostname -> 200 and writes to D1
   let seenBody = "";
   const okResp = await handleSubscribeRequest(
     new Request("https://ncrmro.com/api/subscribe", {
@@ -624,9 +656,10 @@ test("POST /api/subscribe enforces Turnstile verification when turnstileSecret i
     db,
     {
       turnstileSecret: "test-secret",
+      expectedHostname: "ncrmro.com",
       fetchImpl: async (_url, init) => {
         seenBody = String(init?.body ?? "");
-        return Response.json({ success: true });
+        return Response.json({ success: true, hostname: "ncrmro.com" });
       },
     },
   );
@@ -635,4 +668,10 @@ test("POST /api/subscribe enforces Turnstile verification when turnstileSecret i
   assert.ok(seenBody.includes("response=valid-token"));
   assert.ok(seenBody.includes("remoteip=203.0.113.10"));
   assert.equal(sqlite.prepare("SELECT COUNT(*) as n FROM newsletter_subscribers").get().n, 1);
+});
+
+test("vendored Drizzle D1 newsletter schema matches canonical foundry contract digest", () => {
+  const bytes = readFileSync(new URL("../src/db/newsletter-schema.ts", import.meta.url));
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  assert.equal(sha, "8044b6678a719b7004a7412a5b175736e6c0bda451464faab9bcce30b5a72484");
 });
