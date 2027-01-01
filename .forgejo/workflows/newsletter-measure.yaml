@@ -13,13 +13,16 @@ on:
 
 jobs:
   measure-newsletter:
-    uses: ks/actions/.forgejo/workflows/d1-query-measure.yaml@47e733c05bc3d18f43209a021eb96fed519615ad
+    uses: https://git.ncrmro.com/ks/actions/.forgejo/workflows/d1-query-measure.yaml@a39fa06a99b8805f69726910200b5e6ed8c988ea
     with:
       site: ncrmro.com
       owner: ncrmro
+      mkt_id: MKT-097
+      marketing_repo: ncrmro/marketing
       cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'cd7618208c116e5b6947e6cc0d02b53f' }}
       d1_database_id: ${{ vars.NEWSLETTER_D1_ID || 'dcd876b8-0ebf-475b-aa2f-57bd3ab89eca' }}
       metric: ${{ inputs.metric || 'newsletter.active.v1' }}
       runs_on: ${{ vars.CI_RUNNER || 'ubuntu-slim' }}
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      MARKETING_RELEASE_TOKEN: ${{ secrets.MARKETING_RELEASE_TOKEN }}
