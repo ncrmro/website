@@ -31,7 +31,7 @@ for (const [name, source] of Object.entries(images)) {
 }
 const imageUrl = (filename: string) => responsive.get(filename) ?? documentMediaUrl(document.id, filename, {revision: post.headSha});
 ---
-<BaseLayout title={title} description={description} type="article" publishedTime={date.toISOString()}>
+<BaseLayout title={title} description={description} type="article" publishedTime={date.toISOString()} mktId={document.frontmatter.mkt_id}>
   <article class="w-full md:max-w-4xl">
     <header class="pt-6 pb-5">
       <h1 class="text-xl font-semibold text-gray-900 dark:text-white">{title}</h1>
