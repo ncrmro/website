@@ -11,6 +11,7 @@ interface Props {
 	type?: 'website' | 'article';
 	publishedTime?: string;
 	modifiedTime?: string;
+	mktId?: string | null;
 	bodyClass?: string;
 	fullScreen?: boolean;
 	useClientRouter?: boolean;
@@ -25,6 +26,7 @@ const {
 	type,
 	publishedTime,
 	modifiedTime,
+	mktId,
 	bodyClass,
 	fullScreen = false,
 	useClientRouter = false,
@@ -42,6 +44,7 @@ const {
 			type={type}
 			publishedTime={publishedTime}
 			modifiedTime={modifiedTime}
+			mktId={mktId}
 			noAnalytics={noAnalytics}
 			noindex={noindex}
 		/>

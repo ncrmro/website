@@ -9,6 +9,7 @@ export interface ExampleMetadata extends Frontmatter {
   headerImage: string | null;
   publish_date?: string | null;
   places?: string[];
+  mkt_id?: string | null;
 }
 export interface ResearchAuthorMetadata {
   name: string;

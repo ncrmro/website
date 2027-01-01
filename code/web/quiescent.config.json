@@ -93,6 +93,52 @@
           },
           "syndication": {
             "type": "array"
+          },
+          "mkt_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Marketing Campaign ID",
+            "pattern": "^MKT-[0-9]{3,4}$"
+          },
+          "updated_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "title": "Last amended date"
+          },
+          "amendments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "date",
+                "summary"
+              ],
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "supersedes": {
+                  "type": "string"
+                },
+                "commit_sha": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{40}$"
+                },
+                "source_ref": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

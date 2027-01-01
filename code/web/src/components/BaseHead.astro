@@ -19,6 +19,7 @@ interface Props {
 	type?: 'website' | 'article';
 	publishedTime?: string;
 	modifiedTime?: string;
+	mktId?: string | null;
 	noAnalytics?: boolean;
 	noindex?: boolean;
 }
@@ -33,6 +34,7 @@ const {
 	type = 'website',
 	publishedTime,
 	modifiedTime,
+	mktId,
 	noAnalytics = false,
 	noindex = false,
 } = Astro.props;
@@ -89,6 +91,7 @@ const adminOverlay = resolveAdminOverlayConfig({
 <title>{title}</title>
 <meta name="title" content={title} />
 <meta name="description" content={description} />
+{mktId && <meta name="mkt-id" content={mktId} />}
 
 <meta property="og:type" content={type} />
 <meta property="og:url" content={canonicalURL} />
